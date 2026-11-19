@@ -8,7 +8,7 @@
 
 use std::{
     panic::{self, AssertUnwindSafe},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::atomic::AtomicBool,
     time::Instant,
 };
@@ -83,10 +83,14 @@ pub enum EmbeddedOutcome {
     Internal,
 }
 
-/// Runs the journal tool `name`; `None` when it is not a journal tool. The
-/// signing identity is loaded only for tools that append an event, after the
-/// RUST-018 identity-store backup gate, so a missing identity fails that call
-/// and never the embedding server.
+/// Runs the journal tool `name`; `None` when it is not a journal tool. A tool
+/// that appends an event first requires an initialized room (a readable
+/// `room.toml`, read like the handlers do): the default room is the embedding
+/// server's working directory, and `symdesk room mcp` keeps the recorded Go
+/// behaviour of letting `room_artifact_link` sign into any directory, which an
+/// embedded server must not inherit. The signing identity is loaded only after
+/// that, behind the RUST-018 identity-store backup gate, so a missing identity
+/// fails that call and never the embedding server.
 pub fn call_tool(
     room: &EmbeddedRoom,
     name: &str,
@@ -98,6 +102,12 @@ pub fn call_tool(
         return None;
     }
     let identity = if is_mutating(name) {
+        if let Err(error) = symroom_core::room_config::read(&room.room_dir) {
+            return Some(EmbeddedOutcome::ToolError(not_a_room(
+                &room.room_dir,
+                &error,
+            )));
+        }
         match embedded_identity() {
             Ok(identity) => Some(identity),
             Err(message) => return Some(EmbeddedOutcome::ToolError(message)),
@@ -122,6 +132,14 @@ pub fn call_tool(
         Ok(Err(Failure::Tool(message))) => EmbeddedOutcome::ToolError(message),
         Ok(Err(Failure::Panic)) | Err(_) => EmbeddedOutcome::Internal,
     })
+}
+
+fn not_a_room(room_dir: &Path, cause: &str) -> String {
+    let shown = std::path::absolute(room_dir).unwrap_or_else(|_| room_dir.to_path_buf());
+    format!(
+        "not a room: {} ({cause}); nothing was written. Set SYMROOM_ROOM_DIR to an initialized room (symdesk room init)",
+        shown.display()
+    )
 }
 
 fn embedded_identity() -> Result<symroom_core::identity::Identity, String> {

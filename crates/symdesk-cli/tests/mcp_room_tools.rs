@@ -371,6 +371,110 @@ fn a_directory_without_a_room_is_a_tool_error() {
     assert_eq!((rest.as_str(), code), ("", Some(0)));
 }
 
+/// Every file and directory below `dir` (directories as `None`): an empty
+/// `journal/` directory counts as a change.
+fn listing(dir: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
+    fn walk(base: &Path, dir: &Path, out: &mut std::collections::BTreeMap<String, Option<Vec<u8>>>) {
+        for entry in fs::read_dir(dir).expect("read dir") {
+            let path = entry.expect("entry").path();
+            let name = path
+                .strip_prefix(base)
+                .expect("below base")
+                .to_string_lossy()
+                .into_owned();
+            if path.is_dir() {
+                out.insert(name, None);
+                walk(base, &path, out);
+            } else {
+                out.insert(name, Some(fs::read(&path).expect("read file")));
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// A directory that is no room: empty, or full of files (a vault, `$HOME`)
+/// with a file the artifact tool could link.
+fn non_rooms(fixture: &Fixture) -> Vec<(&'static str, std::path::PathBuf)> {
+    let empty = fixture.room("empty");
+    fs::create_dir_all(&empty).expect("empty dir");
+    let busy = fixture.room("busy");
+    fs::create_dir_all(busy.join("sub")).expect("busy dir");
+    fs::write(busy.join("notes.txt"), "not a journal artifact\n").expect("file");
+    fs::write(busy.join("sub").join("deep.md"), "# deep\n").expect("file");
+    vec![("empty", empty), ("with files", busy)]
+}
+
+fn write_arguments(name: &str, dir: &Path) -> Value {
+    match name {
+        "room_note_post" => json!({"text": "must not land anywhere"}),
+        "room_artifact_link" => json!({"path": dir.join("notes.txt"), "title": "t"}),
+        "room_run_request" => json!({"title": "must not land anywhere"}),
+        _ => json!({"run_id": "run_x", "question": "q"}),
+    }
+}
+
+#[test]
+fn write_tools_change_nothing_in_a_directory_that_is_not_a_room() {
+    let fixture = Fixture::new("room-keep-out");
+    for (label, dir) in non_rooms(&fixture) {
+        let before = listing(&dir);
+        // The room directory is named explicitly ...
+        let mut named = fixture.symdesk_mcp(&dir, true, true);
+        // ... or left to the default, the server's working directory.
+        let mut command = fixture.sandbox.command(&["mcp", "--allow-write"]);
+        command
+            .env("SYMROOM_IDENTITY_KEY", IDENTITY_KEY)
+            .env("SYMROOM_DEFAULT_IDENTITY", "x")
+            .current_dir(&dir);
+        let mut by_cwd = Session::start(command);
+        for (how, session) in [("SYMROOM_ROOM_DIR", &mut named), ("cwd", &mut by_cwd)] {
+            for name in WRITE_TOOLS {
+                let frame = session.call(name, write_arguments(name, &dir));
+                let (text, is_error) = tool_text(&frame);
+                assert!(is_error, "{label} via {how}: {name}: {text}");
+                assert!(
+                    text.contains("not a room") && text.contains("SYMROOM_ROOM_DIR"),
+                    "{label} via {how}: {name}: {text}"
+                );
+                assert_eq!(listing(&dir), before, "{label} via {how}: {name} wrote");
+            }
+        }
+        for session in [named, by_cwd] {
+            let (rest, stderr, code) = session.finish();
+            assert_eq!(
+                (rest.as_str(), code),
+                ("", Some(0)),
+                "{}",
+                String::from_utf8_lossy(&stderr)
+            );
+        }
+    }
+}
+
+#[test]
+fn symdesk_room_mcp_keeps_note_run_and_checkpoint_out_of_a_directory_that_is_not_a_room() {
+    // `symdesk room mcp` keeps the recorded Go behaviour byte for byte
+    // (testdata/port/room/mcp-mutations.json, `mutation_no_room`), which still
+    // lets `room_artifact_link` sign into a directory without `room.toml`; the
+    // room is an explicit `--room` flag there. The other three tools refuse.
+    let fixture = Fixture::new("room-keep-out-reference");
+    for (label, dir) in non_rooms(&fixture) {
+        let before = listing(&dir);
+        let mut server = fixture.room_mcp(&dir);
+        for name in ["room_note_post", "room_run_request", "room_checkpoint_request"] {
+            let (text, is_error) = tool_text(&server.call(name, write_arguments(name, &dir)));
+            assert!(is_error, "{label}: {name}: {text}");
+            assert!(text.contains("room.toml"), "{label}: {name}: {text}");
+            assert_eq!(listing(&dir), before, "{label}: {name} wrote");
+        }
+        let (rest, _, code) = server.finish();
+        assert_eq!((rest.as_str(), code), ("", Some(0)));
+    }
+}
+
 #[test]
 fn framed_transport_answers_with_a_matching_content_length() {
     use std::io::Write;

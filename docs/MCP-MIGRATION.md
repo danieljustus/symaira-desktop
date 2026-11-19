@@ -73,6 +73,12 @@ journal's usual chain (`SYMROOM_DEFAULT_IDENTITY`, `.symroom.toml`, global
 config). A missing identity fails the write call, not the server. No tool grants
 an approval: `room_run_request` requests, `room_run_wait` only waits.
 
+The working directory is a risky default. When it is not an initialized room (no
+`room.toml`), every write tool fails with `not a room` and writes nothing, so a server
+started in `$HOME` or a vault never creates a `journal/` there. Set `SYMROOM_ROOM_DIR`
+in the MCP registration to use the journal tools. (`symdesk room mcp` keeps the
+recorded behaviour: its room is the explicit `--room` flag.)
+
 ## Summary
 
 25 legacy tools → **12 aliases**, **3 sidecar (CLI)**, **4 successors**,

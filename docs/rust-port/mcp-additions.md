@@ -63,6 +63,23 @@ global config), loaded lazily on the first write call after the RUST-018 identit
 backup gate. A missing identity is a tool error of that call, not a startup failure
 (`symdesk mcp` keeps serving its other tools; `symdesk room mcp` still fails fast).
 
+**Room rule.** The default room directory is the server's working directory, which
+the launcher rarely chooses on purpose (`$HOME`, a vault). Every mutating room tool
+in `symdesk mcp` therefore first reads the room's `room.toml` (the function the
+handlers use) and, when the directory is not an initialized room, fails with a tool
+error `not a room: ...; set SYMROOM_ROOM_DIR` and writes nothing: no `journal/`
+directory, no event, no artifact path or hash. Before this rule `room_artifact_link`
+alone skipped the room check and would have signed the path and SHA-256 of any file
+under the working directory into a new `./journal/`. The check runs before the
+identity is loaded. Register `symdesk mcp` with `SYMROOM_ROOM_DIR` set when journal
+tools are wanted. `symdesk room mcp` is unchanged: its room is the explicit `--room`
+flag, and the recorded Go behaviour (`mutation_no_room` in
+`testdata/port/room/mcp-mutations.json`, frozen) lets `room_artifact_link` sign into a
+directory without `room.toml`; note, run and checkpoint already refuse there. Tested
+by `write_tools_change_nothing_in_a_directory_that_is_not_a_room` (all four write
+tools, empty and populated directory, room by variable and by working directory,
+byte-for-byte listing before and after) and the `room mcp` counterpart.
+
 Signing, observer-role refusal and approval state stay in the library. No added tool
 grants an approval; `room_run_request` requests, `room_run_wait` waits. The agentic
 loop (`agent_catalog`) still sees the recorded read-only catalog only.

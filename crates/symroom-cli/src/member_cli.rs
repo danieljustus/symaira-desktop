@@ -253,6 +253,28 @@ pub(crate) fn resolve_identity(name: &str) -> Result<identity::Identity, ExitCod
     })
 }
 
+/// `resolve_identity` for a caller that is not the `symroom` process (the
+/// `symdesk mcp` embedding): the same lookup and the same error texts, as a
+/// message instead of a printed line and an exit code.
+pub(crate) fn load_identity(name: &str) -> Result<identity::Identity, String> {
+    let name = if name.is_empty() {
+        match default_identity() {
+            Ok(name) if !name.is_empty() => name,
+            Ok(_) => {
+                return Err(
+                    "--identity is required when default_identity is not configured \
+                     (set SYMROOM_DEFAULT_IDENTITY or .symroom.toml)"
+                        .to_owned(),
+                );
+            }
+            Err(error) => return Err(format!("Error loading configuration: {error}")),
+        }
+    } else {
+        name.to_owned()
+    };
+    identity::load(&name).map_err(|error| format!("Error loading identity {name}: {error}"))
+}
+
 pub(crate) fn default_identity() -> Result<String, String> {
     let home = home_dir()?;
     let global_path = home.join(".config/symroom/config.toml");

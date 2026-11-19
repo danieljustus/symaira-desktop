@@ -170,7 +170,7 @@ impl Write for GoStdout {
     }
 }
 
-fn tools() -> Value {
+pub(crate) fn tools() -> Value {
     json!([
         {"name":"room_status","description":"Return room metadata and journal statistics","inputSchema":{"type":"object","properties":{}}},
         {"name":"room_journal_tail","description":"Return the merged signed journal tail","inputSchema":{"type":"object","properties":{"limit":{"type":"integer"}}}},
@@ -1603,7 +1603,7 @@ fn guarded_call(
 }
 
 /// A failing tool handler: either a tool error result or a Go-style panic.
-enum Failure {
+pub(crate) enum Failure {
     Tool(String),
     Panic,
 }
@@ -1703,14 +1703,61 @@ fn call(
             return render_error(id, -32602, &format!("Invalid params: {message}"));
         }
     };
-    if !tools()
-        .as_array()
-        .is_some_and(|items| items.iter().any(|item| item["name"] == name.as_str()))
-    {
+    if !is_room_tool(&name) {
         return render_error(id, -32601, &format!("Unknown tool: {name}"));
     }
-    let mut args = GoObject::decode(arguments.as_deref());
-    let outcome: Result<String, Failure> = match name.as_str() {
+    let outcome = run_tool(
+        &name,
+        arguments.as_deref(),
+        room_dir,
+        artifact_root,
+        identity,
+        search_path,
+        cancelled,
+        received,
+    );
+    match outcome {
+        Ok(text) => tool_result(id, text),
+        Err(Failure::Tool(message)) => tool_error(id, message),
+        Err(Failure::Panic) => render_error(id, -32603, "Internal error: handler panicked"),
+    }
+}
+
+pub(crate) fn is_room_tool(name: &str) -> bool {
+    tools()
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item["name"] == name))
+}
+
+/// The tools that append a signed event; every other tool only reads.
+#[cfg_attr(
+    test,
+    allow(dead_code, reason = "used by the embedding in the library build")
+)]
+pub(crate) fn is_mutating(name: &str) -> bool {
+    matches!(
+        name,
+        "room_note_post" | "room_artifact_link" | "room_run_request" | "room_checkpoint_request"
+    )
+}
+
+/// One known tool's handler (`name` is a catalog name, checked by the caller).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the handlers need every piece of the serve context"
+)]
+pub(crate) fn run_tool(
+    name: &str,
+    arguments: Option<&str>,
+    room_dir: &Path,
+    artifact_root: &Path,
+    identity: Option<&symroom_core::identity::Identity>,
+    search_path: Option<&OsStr>,
+    cancelled: &AtomicBool,
+    received: Instant,
+) -> Result<String, Failure> {
+    let mut args = GoObject::decode(arguments);
+    match name {
         "room_status" => room_status(room_dir).map_err(Failure::Tool),
         "room_journal_tail" => journal_tail(room_dir, &mut args),
         "room_artifact_list" => artifact_list(room_dir, artifact_root).map_err(Failure::Tool),
@@ -1721,11 +1768,6 @@ fn call(
         }
         "room_run_request" => mutate_run(room_dir, &mut args, identity),
         _ => mutate_checkpoint(room_dir, &mut args, identity),
-    };
-    match outcome {
-        Ok(text) => tool_result(id, text),
-        Err(Failure::Tool(message)) => tool_error(id, message),
-        Err(Failure::Panic) => render_error(id, -32603, "Internal error: handler panicked"),
     }
 }
 

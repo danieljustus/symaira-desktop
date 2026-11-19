@@ -10,6 +10,8 @@ use std::{fs, path::PathBuf, time::Duration};
 
 #[path = "support/isolated_root.rs"]
 mod isolated_root;
+#[path = "support/mcp_additions.rs"]
+mod mcp_additions;
 #[path = "../../symdesk-protocol/tests/support/mcp_cases.rs"]
 mod mcp_cases;
 #[path = "support/mcp_run.rs"]
@@ -74,6 +76,9 @@ fn raw_protocol_transcripts_match_go() {
     );
     let mut executed = 0;
     let mut failures = Vec::new();
+    // Recorded full catalogs are expected as "recorded + declared additions"
+    // (docs/rust-port/mcp-additions.md); every other case stays byte-strict.
+    let mut rewritten = Vec::new();
     for case in &fixture.cases {
         let root = isolated_root::create("symdesk-mcp-protocol");
         mcp_run::make_dirs(&root);
@@ -100,6 +105,10 @@ fn raw_protocol_transcripts_match_go() {
         fs::remove_dir_all(&root).unwrap();
         executed += 1;
         let stdout = normalize_stdout(&String::from_utf8(outcome.stdout).expect("UTF-8 stdout"));
+        let (expected, changed) = mcp_additions::with_additions(&case.stdout, case.allow_write);
+        if changed > 0 {
+            rewritten.push(case.id.as_str());
+        }
         let stderr = String::from_utf8(outcome.stderr)
             .expect("UTF-8 stderr")
             .replace(&root_text, "$ROOT");
@@ -113,16 +122,21 @@ fn raw_protocol_transcripts_match_go() {
                 "{}: stderr {:?}, want {:?}",
                 case.id, stderr, case.stderr
             ));
-        } else if stdout != case.stdout {
+        } else if stdout != expected {
             failures.push(format!(
                 "{}: stdout {:?}, want {:?}",
                 case.id,
                 &stdout[..stdout.len().min(300)],
-                &case.stdout[..case.stdout.len().min(300)]
+                &expected[..expected.len().min(300)]
             ));
         }
     }
     assert_eq!(executed, fixture.cases.len());
+    assert_eq!(
+        rewritten,
+        ["method-id-17", "method-null-id-17", "line-five-mixed"],
+        "exactly the cases that embed the recorded catalog are rewritten"
+    );
     assert!(
         failures.is_empty(),
         "{} of {} cases differ:\n{}",

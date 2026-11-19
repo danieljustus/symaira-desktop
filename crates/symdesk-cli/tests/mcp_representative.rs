@@ -14,6 +14,8 @@ use process_env::IsolatedEnvironment;
 
 #[path = "support/isolated_root.rs"]
 mod isolated_root;
+#[path = "support/mcp_additions.rs"]
+mod mcp_additions;
 
 use std::{
     fs,
@@ -178,8 +180,10 @@ fn decode_frames(data: &[u8], framed: bool) -> Result<Vec<Value>, String> {
     Ok(frames)
 }
 
-/// Replay every case whose id starts with `prefix`; returns how many ran.
-fn replay(prefix: &str) -> usize {
+/// Replay every case whose id starts with `prefix`; returns how many ran and
+/// how many recorded catalogs the expectation had to extend with the declared
+/// additions (docs/rust-port/mcp-additions.md).
+fn replay(prefix: &str) -> (usize, usize) {
     let fixture: Fixture = serde_json::from_slice(
         &fs::read(testdata("representative.json")).expect("request fixture"),
     )
@@ -227,6 +231,7 @@ fn replay(prefix: &str) -> usize {
     let root_text = root.to_string_lossy().into_owned();
 
     let mut ran = 0;
+    let mut rewritten = 0;
     for (case, golden) in fixture.cases.iter().zip(&recording.cases) {
         if !case.id.starts_with(prefix) {
             continue;
@@ -261,15 +266,21 @@ fn replay(prefix: &str) -> usize {
                 case.id
             );
         }
+        let mut expected = golden.frames.clone();
+        let changed = mcp_additions::frames_with_additions(&mut expected, false);
+        if changed > 0 {
+            assert_eq!(case.id, "tools-list-line", "unexpected rewritten case");
+        }
+        rewritten += changed;
         assert_eq!(
-            frames, golden.frames,
+            frames, expected,
             "{}: response mismatch\nGo: {:?}\nRust: {:?}",
-            case.id, golden.frames, frames
+            case.id, expected, frames
         );
         ran += 1;
     }
     fs::remove_dir_all(&root).expect("remove replay root");
-    ran
+    (ran, rewritten)
 }
 
 /// MCP-001: initialize/ping/invalid-request framing cases (`make mcp-initialize-differential`).
@@ -277,8 +288,8 @@ fn replay(prefix: &str) -> usize {
 fn mcp001_cases_replay_the_go_recording() {
     assert_eq!(
         replay("mcp001-"),
-        7,
-        "the recording must retain all MCP-001 cases"
+        (7, 0),
+        "the recording must retain all MCP-001 cases, none embeds a catalog"
     );
 }
 
@@ -288,7 +299,7 @@ fn mcp001_cases_replay_the_go_recording() {
 fn surface_cases_replay_the_go_recording() {
     assert_eq!(
         replay(""),
-        23,
-        "the recording must retain every representative case"
+        (23, 1),
+        "the recording must retain every representative case; exactly one embeds the catalog"
     );
 }

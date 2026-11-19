@@ -1,5 +1,6 @@
 #![allow(clippy::module_name_repetitions)]
 
+mod additions;
 mod args;
 mod ingest_tools;
 mod pdf;
@@ -13,8 +14,13 @@ pub(crate) mod write;
 use std::{
     io::{self, BufRead, Write},
     path::PathBuf,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
+    time::Instant,
 };
 
 use crate::search_cli::{self, CliSearchHit};
@@ -59,6 +65,18 @@ struct ServerConfig {
     /// each re-ran WAL setup, migrations and backfill on a database nobody held
     /// open, which on Windows raced into SQLITE_PROTOCOL (#1190).
     sidecar_anchor: Mutex<Option<Sidecar>>,
+    /// Where the declared journal tools operate (docs/rust-port/mcp-additions.md).
+    room: symroom_cli::McpRoom,
+    /// Raised with `pdf_context.cancel()` so a waiting `room_run_wait` stops too.
+    cancelled: AtomicBool,
+}
+
+impl ServerConfig {
+    /// Aborts running tools: the PDF operations and journal waits.
+    fn cancel_calls(&self) {
+        self.pdf_context.cancel();
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -155,7 +173,7 @@ enum TransportEvent {
 
 impl ServerConfig {
     fn record_write_error(&self, error: &io::Error, events: &mpsc::SyncSender<TransportEvent>) {
-        self.pdf_context.cancel();
+        self.cancel_calls();
         let mut first = self.write_error.lock().unwrap_or_else(|e| e.into_inner());
         if first.is_none() {
             *first = Some(io::Error::new(error.kind(), error.to_string()));
@@ -207,6 +225,8 @@ where
         pdf_context: symdesk_render::pdfops::Context::default(),
         write_error: Mutex::new(None),
         sidecar_anchor: Mutex::new(None),
+        room: symroom_cli::McpRoom::from_environment(),
+        cancelled: AtomicBool::new(false),
     });
     let mut calls = Vec::new();
     let mut terminal_error = None;
@@ -302,7 +322,7 @@ where
                 }
             }
             Err(ReadFailure::Fatal(error)) => {
-                config.pdf_context.cancel();
+                config.cancel_calls();
                 input_finished = true;
                 // Go: fmt.Errorf("mcpserver: read error: %w", err).
                 terminal_error = Some(io::Error::new(
@@ -317,7 +337,7 @@ where
     // Clean EOF drains without cancellation. Fatal reads cancel before this
     // join; worker write failures cancel immediately, including during drain.
     let drain = join_calls(&mut calls, &output, &config);
-    config.pdf_context.cancel();
+    config.cancel_calls();
     drop(incoming);
     if input_finished {
         let _ = input.join();
@@ -365,7 +385,7 @@ where
             },
         };
         if let Err(error) = result {
-            config.pdf_context.cancel();
+            config.cancel_calls();
             first_error.get_or_insert(error);
         }
     }
@@ -412,6 +432,19 @@ where
     }
 }
 
+/// Whether a tool of the Go-recorded catalog (alias or canonical) is callable in
+/// this mode.
+fn recorded_tool_admitted(name: &str, config: &ServerConfig) -> bool {
+    matches!(
+        name,
+        "desk_status" | "desk_ls" | "desk_search" | "desk_ask" | "search_documents"
+    ) || read::supports(name)
+        || service_tools::supports(name, config.allow_write)
+        || ingest_tools::canonical(name)
+            .is_some_and(|tool| config.allow_write || !ingest_tools::is_write(tool))
+        || (config.allow_write && (pdf::canonical_name(name).is_some() || write::supports(name)))
+}
+
 fn dispatch_tool_call<W>(
     request: &Request,
     mode: ResponseMode,
@@ -437,15 +470,8 @@ where
         }
     };
     let name = name.as_str();
-    if !matches!(
-        name,
-        "desk_status" | "desk_ls" | "desk_search" | "desk_ask" | "search_documents"
-    ) && !read::supports(name)
-        && !service_tools::supports(name, config.allow_write)
-        && !ingest_tools::canonical(name)
-            .is_some_and(|tool| config.allow_write || !ingest_tools::is_write(tool))
-        && !(config.allow_write && (pdf::canonical_name(name).is_some() || write::supports(name)))
-    {
+    let recorded = recorded_tool_admitted(name, config);
+    if !recorded && !additions::admits(name, config.allow_write) {
         if !request.has_id {
             return Ok(());
         }
@@ -456,6 +482,40 @@ where
             METHOD_NOT_FOUND,
             format!("Unknown tool: {name}"),
         );
+    }
+
+    // Declared additions (the journal tools) are answered by their own library;
+    // a recorded name never reaches this branch because the table cannot shadow one.
+    if !recorded {
+        let outcome = symroom_cli::call_mcp_tool(
+            &config.room,
+            name,
+            request.raw_arguments.as_deref(),
+            &config.cancelled,
+            Instant::now(),
+        );
+        if !request.has_id {
+            return Ok(());
+        }
+        return match outcome {
+            Some(symroom_cli::McpRoomOutcome::Text(text)) => {
+                send_tool_result(output, mode, request.id.clone(), Value::String(text), false)
+            }
+            Some(symroom_cli::McpRoomOutcome::ToolError(message)) => send_tool_result(
+                output,
+                mode,
+                request.id.clone(),
+                Value::String(message),
+                true,
+            ),
+            Some(symroom_cli::McpRoomOutcome::Internal) | None => send_error(
+                output,
+                mode,
+                request.id.clone(),
+                INTERNAL_ERROR,
+                "Internal error: handler panicked".to_owned(),
+            ),
+        };
     }
 
     let result = call_tool(name, request.raw_arguments.as_deref(), config);
@@ -662,6 +722,8 @@ impl AgentToolRunner {
                 pdf_context: symdesk_render::pdfops::Context::default(),
                 write_error: Mutex::new(None),
                 sidecar_anchor: Mutex::new(None),
+                room: symroom_cli::McpRoom::from_environment(),
+                cancelled: AtomicBool::new(false),
             },
         }
     }
@@ -957,15 +1019,12 @@ fn send_tools_list<W: Write + Send + 'static>(
         id: Id,
         result: Box<RawValue>,
     }
-    let catalog = if allow_write {
-        include_str!("mcp/assets/tools-read-write.json")
-    } else {
-        include_str!("mcp/assets/tools-read-only.json")
-    };
+    // The recorded catalog bytes plus the declared additions behind them.
+    let catalog = additions::tools_list(allow_write).map_err(io::Error::other)?;
     let response = Response {
         jsonrpc: "2.0",
         id,
-        result: RawValue::from_string(catalog.trim_end().to_owned()).map_err(io::Error::other)?,
+        result: RawValue::from_string(catalog).map_err(io::Error::other)?,
     };
     let data = super::go_escape_json(serde_json::to_string(&response).map_err(io::Error::other)?);
     write_data(output, mode, data.as_bytes())
@@ -1177,7 +1236,12 @@ mod tests {
             json!({"name":"symdesk","version":super::super::VERSION})
         );
         let tools = responses[1]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 29);
+        // The 29 recorded read-only tools, then the declared read-only additions.
+        let added = additions::declared()
+            .iter()
+            .filter(|addition| addition.mode == additions::Mode::ReadOnly)
+            .count();
+        assert_eq!(tools.len(), 29 + added);
         assert_eq!(
             tools[..3]
                 .iter()
@@ -1286,6 +1350,8 @@ mod tests {
             pdf_context: symdesk_render::pdfops::Context::default(),
             write_error: Mutex::new(None),
             sidecar_anchor: Mutex::new(None),
+            room: symroom_cli::McpRoom::new(std::path::PathBuf::from(".")),
+            cancelled: AtomicBool::new(false),
         });
         let mut calls = vec![(
             ResponseMode::Framed,

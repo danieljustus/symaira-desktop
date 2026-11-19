@@ -24,12 +24,19 @@ mod index_cli;
 mod init_cli;
 mod log_cli;
 mod mcp;
+mod mcp_embed;
 mod member_cli;
 mod note_cli;
 mod run_cli;
 mod symdesk_inspect;
 mod verify_cli;
 mod watch_cli;
+
+pub use mcp_embed::{
+    EmbeddedOutcome as McpRoomOutcome, EmbeddedRoom as McpRoom,
+    ToolDefinition as McpToolDefinition, call_tool as call_mcp_tool,
+    tool_definitions as mcp_tool_definitions,
+};
 
 fn process_exit(code: CoreExitCode) -> ExitCode {
     ExitCode::from(code.as_u8())

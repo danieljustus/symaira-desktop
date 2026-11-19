@@ -1279,7 +1279,7 @@ mcp-secret-canary:
 .PHONY: mcp-conformance
 mcp-conformance: mcp-protocol-differential mcp-calls-differential mcp-aliases mcp-secret-canary
 	$(CARGO) test -p symdesk-protocol --test mcp_frame --locked
-	$(CARGO) test -p symdesk-cli --locked --test mcp_surface --test mcp_read --test mcp_write --test mcp_initialize
+	$(CARGO) test -p symdesk-cli --locked --test mcp_surface --test mcp_read --test mcp_write --test mcp_initialize --test mcp_additions --test mcp_room_tools --test mcp_no_input_surface
 
 .PHONY: note-doc-cli-differential
 note-doc-cli-differential:

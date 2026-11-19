@@ -79,7 +79,12 @@ fn pdf_catalog_and_status_respect_write_permission() {
         ))
         .unwrap();
         let tools = response["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), if allowed { 57 } else { 29 });
+        // Recorded catalog (57 / 29) plus the declared additions of the mode.
+        let added = super::additions::declared()
+            .iter()
+            .filter(|addition| allowed || addition.mode == super::additions::Mode::ReadOnly)
+            .count();
+        assert_eq!(tools.len(), if allowed { 57 } else { 29 } + added);
         let pdfs: Vec<_> = tools
             .iter()
             .filter(|tool| NAMES.contains(&tool["name"].as_str().unwrap()))

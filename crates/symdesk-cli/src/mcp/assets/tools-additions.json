@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "additions": [
+    {"name": "room_status", "mode": "read-only", "definition": {"source": "symroom"}},
+    {"name": "room_journal_tail", "mode": "read-only", "definition": {"source": "symroom"}},
+    {"name": "room_note_post", "mode": "write", "definition": {"source": "symroom"}},
+    {"name": "room_artifact_list", "mode": "read-only", "definition": {"source": "symroom"}},
+    {"name": "room_artifact_link", "mode": "write", "definition": {"source": "symroom"}},
+    {"name": "room_run_request", "mode": "write", "definition": {"source": "symroom"}},
+    {"name": "room_run_wait", "mode": "read-only", "definition": {"source": "symroom"}},
+    {"name": "room_checkpoint_request", "mode": "write", "definition": {"source": "symroom"}}
+  ]
+}

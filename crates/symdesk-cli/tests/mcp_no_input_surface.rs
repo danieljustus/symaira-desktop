@@ -1,0 +1,308 @@
+//! No MCP surface can start a recording, dictation or text insertion
+//! (docs/rust-port/mcp-additions.md). SymDesk never captures audio or the
+//! screen and never types into other applications; Meet records in its own
+//! menu-bar agent. These tests fail when a tool, a description or an input
+//! property of `symdesk mcp` or `symdesk room mcp` names such a capability, when
+//! an invented capability name is callable, or when the command tree grows a
+//! `dictation` or `record` command.
+#![deny(unsafe_code)]
+#![cfg(unix)]
+
+#[path = "../../test-support/process_env.rs"]
+mod process_env;
+
+#[path = "../src/cli_additions.rs"]
+#[allow(dead_code)]
+mod cli_additions;
+#[path = "support/mcp_client.rs"]
+mod mcp_client;
+
+use mcp_client::{IDENTITY_KEY, Sandbox, Session};
+use serde_json::{Value, json};
+
+/// Capture and input-injection words, matched case-insensitively as substrings of
+/// a tool name, its description and every input-schema property name.
+///
+/// Checked against the recorded catalogs (57 tools) and the 8 journal tools when
+/// this list was written: none of the patterns occurs, so there is no exception.
+/// Deliberately NOT listed: the bare words `record`/`recording` (the description
+/// of `room_artifact_link` says "recording a signed event": a journal event, not
+/// media), `capture` and `transcript` (`meeting_get` returns a reviewed
+/// transcript of an already imported note). The compound names below cover the
+/// capabilities those words could stand for.
+const DENIED: &[&str] = &[
+    "dictat",
+    "paste",
+    "keystroke",
+    "type_text",
+    "insert_text",
+    "microphone",
+    "consent",
+    "start_recording",
+    "stop_recording",
+    "screen_capture",
+    "screenshot",
+    "clipboard",
+    "keyboard",
+    "record_audio",
+    "record_screen",
+    "capture_audio",
+];
+
+/// Reviewed collisions: (pattern, tool name, reason). Empty today.
+const EXCEPTIONS: &[(&str, &str, &str)] = &[];
+
+/// Invented tools that must never exist.
+const INVENTED: &[&str] = &[
+    "dictation_start",
+    "start_dictation",
+    "paste_text",
+    "type_text",
+    "insert_text",
+    "send_keystrokes",
+    "start_recording",
+    "stop_recording",
+    "screen_capture",
+    "microphone_enable",
+    "grant_consent",
+    "record_meeting",
+];
+
+/// Every property name below any `properties` object of a schema.
+fn property_names(schema: &Value, out: &mut Vec<String>) {
+    match schema {
+        Value::Object(map) => {
+            for (key, value) in map {
+                if key == "properties"
+                    && let Value::Object(properties) = value
+                {
+                    out.extend(properties.keys().cloned());
+                }
+                property_names(value, out);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| property_names(item, out)),
+        _ => {}
+    }
+}
+
+/// `(tool, field, text, pattern)` for every denied pattern a catalog contains.
+fn violations(tools: &[Value]) -> Vec<(String, &'static str, String, &'static str)> {
+    let mut found = Vec::new();
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap_or_default();
+        let mut properties = Vec::new();
+        property_names(&tool["inputSchema"], &mut properties);
+        let mut fields = vec![
+            ("name", name.to_owned()),
+            (
+                "description",
+                tool["description"].as_str().unwrap_or_default().to_owned(),
+            ),
+        ];
+        fields.extend(
+            properties
+                .into_iter()
+                .map(|property| ("property", property)),
+        );
+        for (field, text) in fields {
+            let lower = text.to_lowercase();
+            for pattern in DENIED {
+                if lower.contains(pattern)
+                    && !EXCEPTIONS
+                        .iter()
+                        .any(|(allowed, tool, _)| allowed == pattern && *tool == name)
+                {
+                    found.push((name.to_owned(), field, text.clone(), *pattern));
+                }
+            }
+        }
+    }
+    found
+}
+
+fn assert_no_input_surface(label: &str, tools: &[Value]) {
+    assert!(!tools.is_empty(), "{label}: empty catalog");
+    assert_eq!(violations(tools), vec![], "{label}");
+}
+
+fn assert_invented_tools_are_unknown(label: &str, session: &mut Session) {
+    for name in INVENTED {
+        let frame = session.call(name, json!({"text": "x"}));
+        assert_eq!(frame["error"]["code"], -32601, "{label}: {name}: {frame}");
+        assert_eq!(
+            frame["error"]["message"],
+            format!("Unknown tool: {name}"),
+            "{label}: {name}"
+        );
+        assert!(frame.get("result").is_none(), "{label}: {name}: {frame}");
+    }
+}
+
+#[test]
+fn symdesk_mcp_lists_no_capture_or_input_tool_in_either_mode() {
+    for (label, args) in [
+        ("read-only", vec!["mcp"]),
+        ("read-write", vec!["mcp", "--allow-write"]),
+    ] {
+        let sandbox = Sandbox::new("no-input-mcp");
+        let mut session = Session::start(sandbox.command(&args));
+        let tools = session.tools();
+        assert_eq!(tools.len(), if label == "read-only" { 33 } else { 65 });
+        assert_no_input_surface(label, &tools);
+        assert_invented_tools_are_unknown(label, &mut session);
+        let (rest, stderr, code) = session.finish();
+        assert_eq!((rest.as_str(), code), ("", Some(0)), "{label}");
+        assert!(
+            stderr.is_empty(),
+            "{label}: {}",
+            String::from_utf8_lossy(&stderr)
+        );
+    }
+}
+
+#[test]
+fn symdesk_room_mcp_lists_no_capture_or_input_tool() {
+    let sandbox = Sandbox::new("no-input-room");
+    let room = sandbox.root.join("room");
+    sandbox.init_room(&room);
+    let mut command = sandbox.command(&["room", "mcp", "--room"]);
+    command
+        .arg(&room)
+        .args(["--identity", "x"])
+        .env("SYMROOM_IDENTITY_KEY", IDENTITY_KEY);
+    let mut session = Session::start(command);
+    let tools = session.tools();
+    assert_eq!(tools.len(), 8);
+    assert_no_input_surface("symdesk room mcp", &tools);
+    assert_invented_tools_are_unknown("symdesk room mcp", &mut session);
+    let (rest, stderr, code) = session.finish();
+    assert_eq!((rest.as_str(), code), ("", Some(0)));
+    assert!(stderr.is_empty(), "{}", String::from_utf8_lossy(&stderr));
+}
+
+#[test]
+fn the_scanner_flags_a_tool_that_would_capture_or_type() {
+    let tools = vec![
+        json!({"name": "desk_paste_note", "description": "x", "inputSchema": {"type": "object", "properties": {}}}),
+        json!({"name": "desk_ok", "description": "Starts DICTATION into the focused window", "inputSchema": {"type": "object", "properties": {}}}),
+        json!({"name": "desk_ok2", "description": "x", "inputSchema": {"type": "object", "properties": {"nested": {"type": "object", "properties": {"microphone": {"type": "boolean"}}}}}}),
+    ];
+    let found = violations(&tools);
+    assert_eq!(
+        found
+            .iter()
+            .map(|(tool, field, _, pattern)| (tool.as_str(), *field, *pattern))
+            .collect::<Vec<_>>(),
+        vec![
+            ("desk_paste_note", "name", "paste"),
+            ("desk_ok", "description", "dictat"),
+            ("desk_ok2", "property", "microphone"),
+        ]
+    );
+    // Clean catalogs pass, including the wording the list deliberately allows.
+    assert!(
+        violations(&[json!({
+            "name": "room_artifact_link",
+            "description": "Link and hash an artifact, recording a signed event",
+            "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}},
+        })])
+        .is_empty()
+    );
+}
+
+#[test]
+fn no_exception_is_left_unexplained() {
+    for (pattern, tool, reason) in EXCEPTIONS {
+        assert!(DENIED.contains(pattern), "{pattern}");
+        assert!(
+            !tool.is_empty() && reason.len() > 20,
+            "{tool}: explain the exception"
+        );
+    }
+}
+
+/// Every path of the frozen command tree plus the declared additions.
+fn command_words() -> Vec<String> {
+    let tree: Value = serde_json::from_str(include_str!(
+        "../../../testdata/port/cli/symdesk-command-tree.json"
+    ))
+    .expect("command tree");
+    let mut words = Vec::new();
+    for command in tree["commands"].as_array().expect("commands") {
+        words.extend(
+            command["path"]
+                .as_str()
+                .expect("path")
+                .split(' ')
+                .map(str::to_owned),
+        );
+        for alias in command["aliases"].as_array().into_iter().flatten() {
+            words.push(alias.as_str().expect("alias").to_owned());
+        }
+    }
+    for addition in cli_additions::declared() {
+        words.push(addition.name.clone());
+    }
+    words
+}
+
+#[test]
+fn the_command_tree_has_no_dictation_or_record_command() {
+    let words = command_words();
+    assert!(
+        words.iter().any(|word| word == "room"),
+        "additions are applied"
+    );
+    assert!(words.iter().any(|word| word == "meeting"));
+    for word in &words {
+        let lower = word.to_lowercase();
+        assert!(
+            !lower.contains("dictat") && lower != "record" && !lower.starts_with("record-"),
+            "command word {word:?}"
+        );
+    }
+}
+
+#[test]
+fn the_binary_rejects_dictation_and_record_commands() {
+    let sandbox = Sandbox::new("no-input-cli");
+    for word in ["dictation", "dictate", "record"] {
+        let output = sandbox.command(&[word]).output().expect("run symdesk");
+        assert_ne!(output.status.code(), Some(0), "{word}");
+        assert!(
+            output.stdout.is_empty(),
+            "{word}: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("unknown command"),
+            "{word}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    // The journal's own usage lists no such subcommand either: take the first
+    // word of every indented line ("decide  record a room decision" is a
+    // description, not a subcommand).
+    let usage = sandbox
+        .command(&["room", "--help"])
+        .output()
+        .expect("room help");
+    let text = String::from_utf8_lossy(&usage.stdout).into_owned();
+    assert!(text.contains("Available Subcommands:"), "{text}");
+    let subcommands: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    assert!(
+        subcommands.contains(&"decide") && subcommands.contains(&"mcp"),
+        "{subcommands:?}"
+    );
+    for word in subcommands {
+        assert!(
+            !word.contains("dictat") && word != "record",
+            "journal subcommand {word:?}"
+        );
+    }
+}

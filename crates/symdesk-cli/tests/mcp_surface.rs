@@ -17,6 +17,8 @@ use serde::Deserialize;
 
 #[path = "support/isolated_root.rs"]
 mod isolated_root;
+#[path = "support/mcp_additions.rs"]
+mod mcp_additions;
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -49,12 +51,17 @@ fn full_catalog_matches_go_stdio_bytes_in_both_modes_and_transports() {
     .expect("decode Go process transcript");
     assert_eq!(fixture.schema_version, 1);
     assert_eq!(fixture.cases.len(), 4);
+    // The recording is never edited: each recorded full catalog is expected as
+    // "recorded catalog + declared additions" (docs/rust-port/mcp-additions.md).
+    let mut rewritten = 0;
     for case in fixture.cases {
-        replay(&case);
+        rewritten += replay(&case);
     }
+    assert_eq!(rewritten, 4, "all four recorded cases embed a full catalog");
 }
 
-fn replay(case: &Case) {
+/// Replays one case; returns how many recorded catalogs the expectation rewrote.
+fn replay(case: &Case) -> usize {
     let root = isolated_root::create(&format!("symdesk-mcp-surface-{}", case.id));
     for dir in ["home", "config", "cache", "data", "tmp", "vault", "cwd"] {
         fs::create_dir_all(root.join(dir)).unwrap();
@@ -124,10 +131,12 @@ fn replay(case: &Case) {
     fs::remove_dir_all(root).unwrap();
     assert_eq!(status.code(), Some(case.exit_code), "{}", case.id);
     assert_eq!(stderr, case.stderr.as_bytes(), "{} stderr", case.id);
+    let (expected, rewritten) = mcp_additions::with_additions(&case.stdout, case.allow_write);
     assert_eq!(
         stdout,
-        case.stdout.as_bytes(),
+        expected.as_bytes(),
         "{} raw protocol bytes",
         case.id
     );
+    rewritten
 }

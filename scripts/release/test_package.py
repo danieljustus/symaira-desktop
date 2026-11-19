@@ -122,5 +122,89 @@ class PackageTests(unittest.TestCase):
         self.assertNotRegex(formula, r'(?m)^\s*version "')
 
 
+    # --- unified release set (Desktop 3 + Brain 6 archives, one checksums.txt) ---
+
+    BRAIN = ("symbrain", "symbrowse")
+
+    def unified_dir(self, version="1.2.3") -> Path:
+        out = self.dir / "unified"
+        for target in package.TARGETS:
+            package.build_archive(ROOT, version, *target, self.bins, out, 0)
+            for product in self.BRAIN:
+                (out / f"{product}_{version}_{target[0]}_{target[1]}.tar.gz").write_bytes(f"{product} {target}".encode())
+        return out
+
+    def test_unified_names_are_nine_archives_with_the_three_products(self):
+        names = package.unified_archive_names("1.2.3")
+        self.assertEqual(len(names), 9)
+        self.assertEqual({n.split("_")[0] for n in names}, {"symaira-desktop", "symbrain", "symbrowse"})
+        self.assertIn("symbrowse_1.2.3_darwin_arm64.tar.gz", names)
+        self.assertNotIn("symbrain_1.2.3_darwin_amd64.tar.gz", names)
+
+    def test_combined_checksums_cover_all_nine_archives_sorted(self):
+        out = self.unified_dir()
+        sums = package.write_checksums(out)
+        lines = sums.read_text().splitlines()
+        self.assertEqual(len(lines), 9)
+        names = [l.split("  ")[1] for l in lines]
+        self.assertEqual(names, sorted(names))
+        for line in lines:
+            digest, name = line.split("  ")
+            self.assertEqual(digest, package.sha256(out / name))
+        self.assertEqual(package.verify_release_set("1.2.3", out), [])
+        self.assertEqual(package.main(["verify-set", "--version", "1.2.3", str(out)]), 0)
+
+    def test_verify_set_counts_every_missing_or_extra_archive(self):
+        out = self.unified_dir()
+        package.write_checksums(out)
+        (out / "symbrowse_1.2.3_linux_arm64.tar.gz").unlink()
+        (out / "symaira-desktop_1.2.3_darwin_amd64.tar.gz").write_bytes(b"x")
+        problems = package.verify_release_set("1.2.3", out)
+        self.assertIn("missing archive symbrowse_1.2.3_linux_arm64.tar.gz", problems)
+        self.assertIn("unexpected archive symaira-desktop_1.2.3_darwin_amd64.tar.gz", problems)
+        self.assertEqual(package.main(["verify-set", "--version", "1.2.3", str(out)]), 1)
+
+    def test_verify_set_rejects_stale_tampered_unsorted_and_missing_checksums(self):
+        out = self.unified_dir()
+        self.assertEqual(package.verify_release_set("1.2.3", out), ["missing checksums.txt"])
+        sums = package.write_checksums(out)
+        original = sums.read_text()
+        # Desktop-only checksums written before the Brain archives arrived
+        sums.write_text("".join(l + "\n" for l in original.splitlines() if l.endswith("sym.tar.gz") or "symaira-desktop_" in l))
+        self.assertTrue(any(p.startswith("checksums.txt lists") for p in package.verify_release_set("1.2.3", out)))
+        sums.write_text(original)
+        (out / "symbrain_1.2.3_linux_amd64.tar.gz").write_bytes(b"tampered")
+        self.assertIn("symbrain_1.2.3_linux_amd64.tar.gz: checksum mismatch", package.verify_release_set("1.2.3", out))
+        (out / "symbrain_1.2.3_linux_amd64.tar.gz").write_bytes(b"symbrain " + str(("linux", "amd64")).encode())
+        sums.write_text("".join(sorted(original.splitlines(keepends=True), reverse=True)))
+        self.assertIn("checksums.txt is not sorted by name", package.verify_release_set("1.2.3", out))
+
+    def test_verify_set_ignores_signatures_sboms_and_app_assets(self):
+        out = self.unified_dir()
+        package.write_checksums(out)
+        for extra in ("symbrain_1.2.3_linux_amd64.tar.gz.sbom.json", "checksums.txt.sig", "checksums.txt.pem",
+                      "Symaira-Desktop-1.2.3-macos.dmg", "SymDesk-1.2.3.zip"):
+            (out / extra).write_bytes(b"x")
+        self.assertEqual(package.verify_release_set("1.2.3", out), [])
+
+    def test_desktop_verify_still_judges_only_symaira_desktop_archives(self):
+        out = self.unified_dir()
+        desktop = sorted(out.glob("symaira-desktop_*.tar.gz"))
+        self.assertEqual(len(desktop), 3)
+        self.assertEqual([e for p in desktop for e in package.verify_archive(p, "1.2.3", run=False)], [])
+        brain = out / "symbrain_1.2.3_linux_amd64.tar.gz"
+        self.assertTrue(package.verify_archive(brain, "1.2.3", run=False))  # a Brain archive is not a Desktop archive
+
+    def test_formula_from_the_combined_checksums_uses_only_desktop_urls(self):
+        out = self.unified_dir()
+        sums = package.write_checksums(out)
+        formula = package.render_formula("1.2.3", sums)
+        self.assertEqual(formula.count('url "https://github.com/danieljustus/symaira-desktop/releases/download/v1.2.3/symaira-desktop_1.2.3_'), 3)
+        self.assertNotIn("symbrain_", formula)
+        self.assertNotIn("symbrowse_", formula)
+        for name in sorted(out.glob("symaira-desktop_*")):
+            self.assertIn(f'sha256 "{package.sha256(name)}"', formula)
+
+
 if __name__ == "__main__":
     unittest.main()

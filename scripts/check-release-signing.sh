@@ -60,6 +60,45 @@ if grep -Fq "app-sandbox" "$ROOT_DIR/Sources/SymDeskApp/SymDesk.entitlements"; t
   printf "the Desktop app must not be sandboxed (event taps and Accessibility insertion)\n" >&2
   exit 1
 fi
+# Unified release (one v* tag, Desktop and Brain): one job creates the release,
+# Brain's darwin workers are signed and notarized inside it, one combined
+# checksums.txt covers all nine archives and Brain keeps no release pipeline of
+# its own.
+count="$(grep -Fc -- "gh release create" "$WORKFLOW")"
+if [ "$count" -ne 1 ]; then
+  printf "missing release-signing contract: exactly one job may create the GitHub release (found %s)\n" "$count" >&2
+  exit 1
+fi
+if grep -Fl -- "gh release create" "$ROOT_DIR"/.github/workflows/*.yml | grep -v -- "/release.yml$" >/dev/null; then
+  printf "only release.yml may create GitHub releases\n" >&2
+  exit 1
+fi
+for retired in brain/.github/workflows/release.yml brain/.github/workflows/rust-release.yml; do
+  if [ -e "$ROOT_DIR/$retired" ]; then
+    printf "%s must not exist: Brain is released by the root release.yml\n" "$retired" >&2
+    exit 1
+  fi
+done
+require_fixed "$WORKFLOW" 'IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yml@${{ github.ref }}' "cosign identity bound to the release.yml file name"
+require_fixed "$WORKFLOW" "cosign verify-blob" "signature verification before publication"
+require_fixed "$WORKFLOW" "com.symaira.brain.cli" "symbrain code-signing identifier"
+require_fixed "$WORKFLOW" "com.symaira.browse.cli" "symbrowse code-signing identifier"
+require_fixed "$WORKFLOW" "com.symaira.operate.cli" "symoperate code-signing identifier"
+require_fixed "$WORKFLOW" "com.symaira.scope.cli" "symscope code-signing identifier"
+require_fixed "$WORKFLOW" 'bash brain/scripts/notarize-and-verify.sh' "notarization of the bundled darwin workers"
+require_fixed "$WORKFLOW" 'symoperate=$work/symoperate' "signed symoperate repackaged into the macOS symbrain archive"
+require_fixed "$WORKFLOW" 'symscope=$work/symscope' "signed symscope repackaged into the macOS symbrain archive"
+require_fixed "$WORKFLOW" 'python3 scripts/release/package.py checksums dist' "one combined checksums.txt"
+require_fixed "$WORKFLOW" 'package.py verify-set --version "$VERSION" dist' "combined release set verification"
+require_fixed "$WORKFLOW" 'set_version.py --check' "tag equals every version site"
+require_fixed "$WORKFLOW" 'git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symdesk.rb' "all formulae in one tap commit"
+require_fixed_count "$WORKFLOW" "HOMEBREW_TAP_GITHUB_TOKEN" 2 "one tap token name used consistently"
+for forbidden in "HOMEBREW_TAP_TOKEN" "Symaira-Brain" "symaira-brain" "Casks/symbrain.rb"; do
+  if grep -Fq -- "$forbidden" "$WORKFLOW"; then
+    printf "release.yml must not mention %s (Brain app DMG and symbrain cask are retired)\n" "$forbidden" >&2
+    exit 1
+  fi
+done
 require_fixed "$README" "cosign verify-blob" "consumer verification command"
 require_fixed "$README" "https://token.actions.githubusercontent.com" "OIDC issuer"
 

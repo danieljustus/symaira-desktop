@@ -1,5 +1,23 @@
 name: Release
 
+# One v* tag produces every artifact of the unified Symaira Desktop release:
+#   - the Desktop CLI archives (symaira-desktop_<v>_<os>_<arch>.tar.gz),
+#   - the Brain archives symbrain_<v>_* (the release bundle: symbrain plus the
+#     workers symbrowse everywhere and, on macOS, signed and notarized
+#     symoperate and symscope) and the standalone symbrowse_<v>_* archives,
+#   - one combined checksums.txt, CycloneDX SBOMs for the Brain archives and a
+#     keyless cosign signature and certificate for every asset,
+#   - the Desktop app DMG and zip,
+#   - the Homebrew formulae symdesk and symbrain (plus the disabled symbrowse
+#     stub) in one tap commit and the symdesk-app cask.
+# Exactly one job (`release`) creates the GitHub release and uploads the CLI
+# assets; the app job only adds its DMG/zip to that release afterwards. The
+# cosign identity is bound to this file name (release.yml) in
+# danieljustus/symaira-desktop: the managed manifest of symbrain and
+# scripts/release/verify instructions rely on it, do not rename the file.
+# The Brain app DMG, the symbrain cask and Brain iOS TestFlight are retired and
+# not part of this workflow.
+
 on:
   push:
     tags:
@@ -19,11 +37,67 @@ permissions:
   contents: write
 
 jobs:
+  # Every version site must already read the tag (scripts/release/set_version.py
+  # is the single version source): a tag on a tree with a stale version would
+  # publish binaries and an app that disagree with the release name.
+  preflight:
+    name: Version sites and release tooling
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Check the tag is SemVer and every version site reads it
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::not a SemVer tag: $tag"; exit 1; }
+          python3 scripts/release/set_version.py --check "${tag#v}"
+
+      - name: Release tooling tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/release -p 'test_*.py'
+          python3 -m unittest discover -s brain/scripts/rust-release -p 'test_*.py'
+          python3 -m unittest discover -s brain/scripts/dist-oracle -p 'test_*.py'
+
+  # Brain runs its own gates at tag time: a tag push does not go through the
+  # branch-triggered CI, so the release must not skip them.
+  brain-checks:
+    name: Brain pre-release checks
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve pinned Rust toolchain
+        working-directory: brain
+        run: rustup show active-toolchain
+
+      - name: Install pinned Rust audit tools
+        run: |
+          cargo install cargo-audit --version 0.22.2 --locked
+          cargo install cargo-deny --version 0.20.2 --locked
+
+      - name: Brain Rust quality gate, advisories and dependency policy
+        working-directory: brain
+        run: make rust-check
+
   # Rust release binaries (DIST-001/002), replacing GoReleaser. Each target
   # builds natively; Linux binaries are static musl like the CGO-free Go ones.
   build-cli:
     name: CLI ${{ matrix.os }}/${{ matrix.arch }}
     if: startsWith(github.ref, 'refs/tags/v')
+    needs: preflight
     runs-on: ${{ matrix.runner }}
     environment: release
     strategy:
@@ -95,25 +169,257 @@ jobs:
             security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
           fi
 
-  release-cli:
-    name: Signed CLI release
+  # Brain: symbrain, symbrowse (its own workspace under brain/browse) and, on
+  # macOS, the SwiftPM workers symoperate and symscope. The darwin binaries are
+  # signed and notarized in the `release` job; this job only builds, packages and
+  # smoke-tests the archives of its platform.
+  build-brain:
+    name: Brain ${{ matrix.os }}/${{ matrix.arch }}
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build-cli
-    runs-on: ubuntu-24.04
-    environment: release
+    needs: preflight
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Ubuntu 22.04 keeps the glibc floor at 2.35 for the dynamically linked CLI.
+          - { os: linux, arch: amd64, runner: ubuntu-22.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-22.04-arm }
+          # macos-26: brain/operate and brain/scope need Swift 6.2 and the macOS 26 SDK.
+          - { os: darwin, arch: arm64, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     permissions:
-      contents: write
-      id-token: write # required for keyless Cosign signing via GitHub OIDC
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Download archives
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Determine version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::not a SemVer tag: $tag"; exit 1; }
+          {
+            echo "VERSION=${tag#v}"
+            echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)"
+          } >> "$GITHUB_ENV"
+
+      - name: Resolve pinned Rust toolchain
+        working-directory: brain
+        run: rustup show active-toolchain
+
+      # brain/browse is its own Cargo workspace with its own pinned toolchain.
+      - name: Resolve pinned Rust toolchain (browse)
+        working-directory: brain/browse
+        run: rustup show active-toolchain
+
+      # cargo-auditable embeds the locked dependency list in the binary; the
+      # release job's Syft SBOM reads it (a plain Rust binary has no components).
+      - name: Install cargo-auditable
+        run: cargo install cargo-auditable --version 0.7.7 --locked
+
+      - name: Build Rust CLI
+        working-directory: brain
+        run: SYMBRAIN_VERSION="$VERSION" cargo auditable build --locked --release -p symbrain-cli
+
+      - name: Build symbrowse
+        working-directory: brain/browse
+        run: SYMBROWSE_VERSION="$VERSION" cargo auditable build --locked --release -p symbrowse-cli
+
+      # Operate and Scope are macOS-only SwiftPM packages (local dependency on
+      # history/); the Linux legs skip them. MACOSX_DEPLOYMENT_TARGET is the Rust
+      # floor and must not leak into the Swift packages, which declare macOS 26.
+      - name: Build symoperate and symscope
+        if: matrix.os == 'darwin'
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          for module in operate scope; do
+            env -u MACOSX_DEPLOYMENT_TARGET swift build -c release --package-path "brain/$module" \
+              --scratch-path "$RUNNER_TEMP/swift-$module"
+          done
+
+      - name: Package and smoke-test the archives
+        run: |
+          set -euo pipefail
+          extra=(--extra-binary "symbrowse=brain/browse/target/release/symbrowse")
+          if [ "${{ matrix.os }}" = darwin ]; then
+            extra+=(--extra-binary "symoperate=$RUNNER_TEMP/swift-operate/release/symoperate"
+                    --extra-binary "symscope=$RUNNER_TEMP/swift-scope/release/symscope")
+          fi
+          python brain/scripts/rust-release/package.py archive --version "$VERSION" \
+            --os "${{ matrix.os }}" --arch "${{ matrix.arch }}" \
+            --rust brain/target/release/symbrain --out "$RUNNER_TEMP/dist" "${extra[@]}"
+          python brain/scripts/rust-release/package.py archive --version "$VERSION" \
+            --os "${{ matrix.os }}" --arch "${{ matrix.arch }}" --product symbrowse \
+            --rust brain/browse/target/release/symbrowse --out "$RUNNER_TEMP/dist"
+          python brain/scripts/rust-release/smoke.py --archive-dir "$RUNNER_TEMP/dist" --version "$VERSION"
+          python brain/scripts/rust-release/smoke.py --archive-dir "$RUNNER_TEMP/dist" --version "$VERSION" --product symbrowse
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: brain-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The single job that signs, checksums and publishes the CLI assets and
+  # creates the GitHub release. It runs on macOS because the Brain darwin
+  # workers are signed and notarized here.
+  release:
+    name: Signed release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [preflight, brain-checks, build-cli, build-brain]
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write
+      id-token: write # required for keyless Cosign signing via GitHub OIDC
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Determine version
+        run: |
+          set -euo pipefail
+          {
+            echo "VERSION=${RELEASE_TAG#v}"
+            echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)"
+          } >> "$GITHUB_ENV"
+
+      - name: Download the Desktop archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: cli-*
           path: dist
           merge-multiple: true
+
+      - name: Download the Brain archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: brain-*
+          path: dist
+          merge-multiple: true
+
+      - name: Import signing certificate
+        env:
+          CERTIFICATE_P12: ${{ secrets.CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for secret in CERTIFICATE_P12 CERTIFICATE_PASSWORD KEYCHAIN_PASSWORD; do
+            if [ -z "${!secret:-}" ]; then
+              echo "::error::$secret must be configured in the release environment."
+              exit 1
+            fi
+          done
+          KEYCHAIN_PATH="$RUNNER_TEMP/signing.keychain-db"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          CERTIFICATE_PATH="$RUNNER_TEMP/certificate.p12"
+          echo -n "$CERTIFICATE_P12" | base64 --decode -o "$CERTIFICATE_PATH"
+          security import "$CERTIFICATE_PATH" -P "$CERTIFICATE_PASSWORD" -f pkcs12 -k "$KEYCHAIN_PATH" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep "Developer ID Application" | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          TEAM_ID=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep "Developer ID Application" | head -1 | sed 's/.*(\([A-Z0-9]*\)).*/\1/')
+          if [ -z "$IDENTITY" ] || [[ ! "$TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error::No Developer ID Application identity found."
+            exit 1
+          fi
+          {
+            echo "CODESIGN_IDENTITY=$IDENTITY"
+            echo "TEAM_ID=$TEAM_ID"
+          } >> "$GITHUB_ENV"
+
+      - name: Sign, notarize and repackage the Brain darwin binaries
+        env:
+          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for secret in NOTARY_API_KEY NOTARY_API_KEY_ID NOTARY_API_ISSUER_ID; do
+            if [ -z "${!secret:-}" ]; then
+              echo "::error::$secret must be configured in the release environment."
+              exit 1
+            fi
+          done
+          API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          echo -n "$NOTARY_API_KEY" | base64 --decode -o "$API_KEY_PATH"
+          export API_KEY_PATH
+          # The symbrain archive carries every darwin binary; each is signed and
+          # notarized once (binary:code-signing identifier), then both darwin
+          # archives are rebuilt from the signed files. The standalone symbrowse
+          # archive reuses the signed symbrowse of the bundle. The Desktop darwin
+          # archive was signed by its own build job and stays untouched.
+          work="$RUNNER_TEMP/darwin-arm64"
+          mkdir -p "$work"
+          tar -xzf "dist/symbrain_${VERSION}_darwin_arm64.tar.gz" -C "$work" \
+            symbrain symbrowse symoperate symscope
+          for entry in symbrain:com.symaira.brain.cli symbrowse:com.symaira.browse.cli \
+                       symoperate:com.symaira.operate.cli symscope:com.symaira.scope.cli; do
+            binary="${entry%%:*}"
+            identifier="${entry#*:}"
+            codesign --force --options runtime --timestamp --identifier "$identifier" \
+              --sign "$CODESIGN_IDENTITY" "$work/$binary"
+            BIN_IDENTIFIER="$identifier" bash brain/scripts/notarize-and-verify.sh \
+              "$work/$binary" bin "$RUNNER_TEMP/notary-darwin-arm64-$binary"
+          done
+          rm "dist/symbrain_${VERSION}_darwin_arm64.tar.gz" "dist/symbrowse_${VERSION}_darwin_arm64.tar.gz"
+          python brain/scripts/rust-release/package.py archive --version "$VERSION" --os darwin --arch arm64 \
+            --rust "$work/symbrain" --out dist \
+            --extra-binary "symbrowse=$work/symbrowse" \
+            --extra-binary "symoperate=$work/symoperate" \
+            --extra-binary "symscope=$work/symscope"
+          python brain/scripts/rust-release/package.py archive --version "$VERSION" --os darwin --arch arm64 \
+            --product symbrowse --rust "$work/symbrowse" --out dist
+
+      - name: Write the combined checksums and verify the release set
+        run: |
+          set -euo pipefail
+          # Nine archives: Desktop (3) + symbrain (3) + symbrowse (3).
+          test "$(find dist -maxdepth 1 -name "*.tar.gz" | wc -l | tr -d ' ')" -eq 9
+          test "$(find dist -maxdepth 1 -name "symaira-desktop_*.tar.gz" | wc -l | tr -d ' ')" -eq 3
+          python3 scripts/release/package.py checksums dist
+          python3 scripts/release/package.py verify --version "$VERSION" dist/symaira-desktop_*.tar.gz
+          python brain/scripts/rust-release/package.py verify --version "$VERSION" --dir dist \
+            --foreign-prefix symaira-desktop_
+          python3 scripts/release/package.py verify-set --version "$VERSION" dist
+
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+
+      - name: Generate CycloneDX SBOMs for the Brain archives
+        run: |
+          set -euo pipefail
+          for archive in dist/symbrain_*.tar.gz dist/symbrowse_*.tar.gz; do
+            syft "$archive" --output "cyclonedx-json=$archive.sbom.json"
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["bomFormat"]=="CycloneDX" and d.get("components"), sys.argv[1]' "$archive.sbom.json"
+          done
 
       - name: Install Cosign
         # v2.4.3 supports the separate .sig/.pem outputs required by the
@@ -122,48 +428,91 @@ jobs:
         with:
           cosign-release: v2.4.3
 
-      - name: Verify archives, write checksums and sign
+      - name: Sign every asset with cosign and verify the signatures
+        env:
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yml@${{ github.ref }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          test "$(find dist -maxdepth 1 -name "*.tar.gz" | wc -l)" -eq 3
-          python3 scripts/release/package.py verify --version "$VERSION" dist/*.tar.gz
-          python3 scripts/release/package.py checksums dist
-          for artifact in dist/*.tar.gz dist/checksums.txt; do
-            COSIGN_EXPERIMENTAL=1 cosign sign-blob --yes \
-              --output-signature "$artifact.sig" --output-certificate "$artifact.pem" "$artifact"
+          for asset in dist/*.tar.gz dist/*.sbom.json dist/checksums.txt; do
+            cosign sign-blob --yes --output-signature "$asset.sig" --output-certificate "$asset.pem" "$asset"
+            cosign verify-blob --certificate "$asset.pem" --signature "$asset.sig" \
+              --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$asset"
           done
 
-      - name: Publish GitHub release
+      - name: Publish the GitHub release and read it back
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="$GITHUB_REF_NAME"
-          PRERELEASE=""
-          case "$TAG" in *-*) PRERELEASE="--prerelease" ;; esac
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG" --generate-notes --verify-tag $PRERELEASE
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          # The only place that creates the release. A re-run finds it and only
+          # re-uploads (--clobber), so there is never a second creator to race.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" --clobber dist/*
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --generate-notes \
+              ${prerelease[@]+"${prerelease[@]}"} dist/*
           fi
-          gh release upload "$TAG" --clobber dist/*.tar.gz dist/*.tar.gz.sig dist/*.tar.gz.pem \
-            dist/checksums.txt dist/checksums.txt.sig dist/checksums.txt.pem
+          readback="$(mktemp -d "$RUNNER_TEMP/release-readback.XXXXXX")"
+          gh release download "$RELEASE_TAG" --pattern '*.tar.gz' --pattern checksums.txt --dir "$readback"
+          python3 scripts/release/package.py verify-set --version "$VERSION" "$readback"
+          python brain/scripts/rust-release/package.py verify --version "$VERSION" --dir "$readback" \
+            --foreign-prefix symaira-desktop_
+          cmp dist/checksums.txt "$readback/checksums.txt"
 
-      - name: Update Homebrew formula
+      - name: Publish the Homebrew formulae from the published checksums
         if: ${{ !contains(github.ref_name, '-') }}
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "$HOMEBREW_TAP_GITHUB_TOKEN"
-          VERSION="${GITHUB_REF_NAME#v}"
-          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_GITHUB_TOKEN}@github.com/danieljustus/homebrew-tap.git" tap
-          python3 scripts/release/package.py formula --version "$VERSION" --checksums dist/checksums.txt --out tap/Formula/symdesk.rb
-          cd tap
+          if [ -z "${HOMEBREW_TAP_GITHUB_TOKEN:-}" ]; then
+            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN must be configured in the release environment."
+            exit 1
+          fi
+          published="$(mktemp -d "$RUNNER_TEMP/published.XXXXXX")"
+          gh release download "$RELEASE_TAG" --pattern checksums.txt --dir "$published"
+          python3 brain/scripts/rust-release/manifests.py --version "$VERSION" --checksums "$published/checksums.txt" --out "$RUNNER_TEMP/manifests"
+          python3 scripts/release/package.py formula --version "$VERSION" --checksums "$published/checksums.txt" --out "$RUNNER_TEMP/manifests/symdesk.rb"
+          tap="$RUNNER_TEMP/homebrew-tap"
+          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_GITHUB_TOKEN}@github.com/danieljustus/homebrew-tap.git" "$tap"
+          mkdir -p "$tap/Formula"
+          cp "$RUNNER_TEMP/manifests/symdesk.rb" "$tap/Formula/symdesk.rb"
+          cp "$RUNNER_TEMP/manifests/symbrain.rb" "$tap/Formula/symbrain.rb"
+          # symbrowse.rb is the disabled stub that points the retired standalone
+          # formula at symbrain; all three land in the same commit so the tap never
+          # holds a symbrain formula that conflicts with an installable symbrowse.
+          cp "$RUNNER_TEMP/manifests/symbrowse.rb" "$tap/Formula/symbrowse.rb"
+          cd "$tap"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/symdesk.rb
-          git diff --cached --quiet || git commit -m "symdesk ${VERSION}"
+          git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symdesk.rb
+          if git diff --cached --quiet; then
+            echo "Formulae already current"
+            exit 0
+          fi
+          git commit -m "Brew formulae update for symdesk, symbrain and the symbrowse stub, version $RELEASE_TAG"
           git push origin HEAD
+
+      - name: Retain notarization read-back receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-notarization-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/notary-*.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/AuthKey.p8"
+          if [ -n "${KEYCHAIN_PATH:-}" ] && [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH"
+          fi
 
   release-macos-app:
     name: Signed and notarized SymDesk app
@@ -173,7 +522,7 @@ jobs:
     # (AssetCatalogAgent loses CoreMedia symbols), which failed v0.13.0.
     runs-on: macos-26
     environment: release
-    needs: release-cli
+    needs: release
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -227,5 +227,55 @@ class Package(unittest.TestCase):
         self.assertTrue(any("members" in problem for problem in package.verify(VERSION, out)))
 
 
+    def desktop_archives(self, out: Path) -> None:
+        """Stand-ins for the three symaira-desktop archives of the unified release."""
+        out.mkdir(parents=True, exist_ok=True)
+        for goos, goarch in package.PLATFORMS:
+            (out / f"symaira-desktop_{VERSION}_{goos}_{goarch}.tar.gz").write_bytes(f"desktop {goos} {goarch}".encode())
+
+    def test_unified_directory_of_nine_archives_passes_with_the_foreign_prefix(self):
+        out = self.tmp / "unified"
+        self.build_bundle(out)
+        self.desktop_archives(out)
+        sums = package.write_checksums(out)
+        self.assertEqual(len(sums.read_text().splitlines()), 9)
+        self.assertEqual(package.verify(VERSION, out, ("symaira-desktop_",)), [])
+        self.assertEqual(package.main(["verify", "--version", VERSION, "--dir", str(out),
+                                       "--foreign-prefix", "symaira-desktop_"]), 0)
+
+    def test_foreign_archives_are_unexpected_without_the_prefix(self):
+        out = self.tmp / "unified"
+        self.build_bundle(out)
+        self.desktop_archives(out)
+        package.write_checksums(out)
+        problems = package.verify(VERSION, out)
+        self.assertEqual(sum(p.startswith("unexpected archive symaira-desktop_") for p in problems), 3, problems)
+        self.assertEqual(package.main(["verify", "--version", VERSION, "--dir", str(out)]), 1)
+
+    def test_foreign_archives_must_be_listed_in_checksums_with_the_right_digest(self):
+        out = self.tmp / "unified"
+        self.build_bundle(out)
+        self.desktop_archives(out)
+        package.write_checksums(out)
+        target = out / f"symaira-desktop_{VERSION}_linux_amd64.tar.gz"
+        target.write_bytes(b"tampered")
+        self.assertIn(f"{target.name}: checksum mismatch", package.verify(VERSION, out, ("symaira-desktop_",)))
+        # checksums.txt written before the Desktop archives arrived lists only six
+        for p in out.glob("symaira-desktop_*"):
+            p.write_bytes(b"x")
+        keep = [line for line in (out / "checksums.txt").read_text().splitlines() if not line.endswith(("amd64.tar.gz", "arm64.tar.gz")) or "symaira-desktop" not in line]
+        (out / "checksums.txt").write_text("\n".join(keep) + "\n")
+        self.assertTrue(any(p.startswith("checksums.txt lists") for p in package.verify(VERSION, out, ("symaira-desktop_",))))
+
+    def test_foreign_archives_do_not_hide_a_missing_brain_archive(self):
+        out = self.tmp / "unified"
+        self.build_bundle(out)
+        self.desktop_archives(out)
+        missing = out / package.archive_name(VERSION, "linux", "arm64", "symbrowse")
+        missing.unlink()
+        package.write_checksums(out)
+        self.assertIn(f"missing archive {missing.name}", package.verify(VERSION, out, ("symaira-desktop_",)))
+
+
 if __name__ == "__main__":
     unittest.main()

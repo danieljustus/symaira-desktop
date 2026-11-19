@@ -16,6 +16,14 @@ Subcommands:
   verify    check an archive against the member contract (and run `version`)
   checksums write checksums.txt for every archive in a directory
   formula   render Formula/symdesk.rb from checksums.txt
+  verify-set  check the complete unified release set in a directory: the three
+            symaira-desktop archives plus the six Brain archives (symbrain and
+            symbrowse), one combined checksums.txt, nothing else
+
+One `v*` tag publishes Desktop and Brain together, so `checksums` runs over a
+directory that holds all nine archives (and later the DMG/zip) and writes one
+file. The Brain archives are built and verified by brain/scripts/rust-release;
+this module only knows their names.
 """
 from __future__ import annotations
 
@@ -43,6 +51,8 @@ TARGETS = {
     ("linux", "arm64"): "aarch64-unknown-linux-musl",
 }
 REPO_URL = "https://github.com/danieljustus/symaira-desktop"
+# Brain archives shipped in the same release (brain/scripts/rust-release/package.py).
+BRAIN_PRODUCTS = ("symbrain", "symbrowse")
 
 
 def archive_name(version: str, os_name: str, arch: str) -> str:
@@ -156,6 +166,39 @@ def write_checksums(directory: Path) -> Path:
     return path
 
 
+def unified_archive_names(version: str) -> set[str]:
+    """Every tarball of one unified release: Desktop (3) plus both Brain products (6)."""
+    names = {archive_name(version, os_name, arch) for os_name, arch in TARGETS}
+    names |= {f"{product}_{version}_{os_name}_{arch}.tar.gz" for product in BRAIN_PRODUCTS for os_name, arch in TARGETS}
+    return names
+
+
+def verify_release_set(version: str, directory: Path) -> list[str]:
+    """Contract violations of the combined asset set (names, one checksums.txt, digests)."""
+    expected = unified_archive_names(version)
+    present = {p.name for p in directory.iterdir() if p.name.endswith(".tar.gz")}
+    problems = [f"missing archive {name}" for name in sorted(expected - present)]
+    problems += [f"unexpected archive {name}" for name in sorted(present - expected)]
+    sums = directory / "checksums.txt"
+    if not sums.is_file():
+        return problems + ["missing checksums.txt"]
+    listed: dict[str, str] = {}
+    for line in sums.read_text().splitlines():
+        digest, sep, name = line.partition("  ")
+        if not sep or len(digest) != 64 or name in listed:
+            problems.append(f"checksums.txt: malformed or duplicate line {line!r}")
+            continue
+        listed[name] = digest
+    if set(listed) != present:
+        problems.append(f"checksums.txt lists {sorted(listed)}, directory has {sorted(present)}")
+    for name in sorted(present & set(listed)):
+        if listed[name] != sha256(directory / name):
+            problems.append(f"{name}: checksum mismatch")
+    if sorted(listed) != list(listed):
+        problems.append("checksums.txt is not sorted by name")
+    return problems
+
+
 def render_formula(version: str, checksums: Path) -> str:
     sums = {}
     for line in checksums.read_text().splitlines():
@@ -197,7 +240,7 @@ def render_formula(version: str, checksums: Path) -> str:
             "end\n")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("archive")
@@ -212,6 +255,9 @@ def main() -> int:
     v.add_argument("--version", required=True)
     v.add_argument("--no-run", action="store_true", help="skip executing host-compatible binaries")
     v.add_argument("archives", nargs="+", type=Path)
+    u = sub.add_parser("verify-set", help="check the complete unified release set in a directory")
+    u.add_argument("--version", required=True)
+    u.add_argument("directory", type=Path)
     c = sub.add_parser("checksums")
     c.add_argument("directory", type=Path)
     f = sub.add_parser("formula")
@@ -221,7 +267,7 @@ def main() -> int:
     t = sub.add_parser("target", help="print the Rust target triple for <os> <arch>")
     t.add_argument("os")
     t.add_argument("arch")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.cmd == "archive":
         path = build_archive(args.root, args.version, args.os, args.arch,
@@ -234,6 +280,13 @@ def main() -> int:
         if errors:
             return 1
         print(f"PASS {len(args.archives)} archive(s) match the release member contract")
+    elif args.cmd == "verify-set":
+        errors = verify_release_set(args.version, args.directory)
+        for error in errors:
+            print(f"FAIL {error}", file=sys.stderr)
+        if errors:
+            return 1
+        print(f"PASS {len(unified_archive_names(args.version))} archives and one combined checksums.txt for {args.version}")
     elif args.cmd == "checksums":
         print(write_checksums(args.directory))
     elif args.cmd == "formula":

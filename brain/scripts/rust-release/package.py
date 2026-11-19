@@ -107,13 +107,21 @@ def write_checksums(directory: Path) -> Path:
     return target
 
 
-def verify(version: str, directory: Path) -> list[str]:
-    """Return every release-contract violation of a complete bundle."""
+def verify(version: str, directory: Path, foreign_prefixes: tuple[str, ...] = ()) -> list[str]:
+    """Return every release-contract violation of a complete bundle.
+
+    The unified release holds the Desktop archives next to these six. Archives
+    whose name starts with one of `foreign_prefixes` (`symaira-desktop_`) are
+    not judged against the Brain contract (scripts/release/package.py verifies
+    them) but must still be listed in checksums.txt with a matching digest.
+    """
     problems = []
     expected = {
         archive_name(version, goos, goarch, product) for product in PRODUCTS for goos, goarch in PLATFORMS
     }
-    present = {p.name for p in directory.iterdir() if p.name.endswith(".tar.gz")}
+    everything = {p.name for p in directory.iterdir() if p.name.endswith(".tar.gz")}
+    foreign = {name for name in everything if name.startswith(foreign_prefixes)} if foreign_prefixes else set()
+    present = everything - foreign
     problems += [f"missing archive {name}" for name in sorted(expected - present)]
     problems += [f"unexpected archive {name}" for name in sorted(present - expected)]
     sums = directory / "checksums.txt"
@@ -124,8 +132,11 @@ def verify(version: str, directory: Path) -> list[str]:
             listed[name] = digest
     else:
         problems.append("missing checksums.txt")
-    if sums.is_file() and set(listed) != present:
-        problems.append(f"checksums.txt lists {sorted(listed)}, bundle has {sorted(present)}")
+    if sums.is_file() and set(listed) != everything:
+        problems.append(f"checksums.txt lists {sorted(listed)}, bundle has {sorted(everything)}")
+    for name in sorted(foreign):
+        if listed.get(name) != hashlib.sha256((directory / name).read_bytes()).hexdigest():
+            problems.append(f"{name}: checksum mismatch")
     docs = {name: (ROOT / name).read_bytes() for name in DOCS}
     for name in sorted(expected & present):
         product = name.split("_", 1)[0]
@@ -169,13 +180,16 @@ def main(argv: list[str]) -> int:
     check = commands.add_parser("verify")
     check.add_argument("--version", required=True)
     check.add_argument("--dir", required=True, type=Path)
+    check.add_argument("--foreign-prefix", action="append", default=[], metavar="PREFIX",
+                       help="archives with this name prefix (symaira-desktop_) belong to the other product "
+                            "set of the unified release: only their checksums.txt entry is checked; repeatable")
     args = parser.parse_args(argv)
 
     if args.command == "checksums":
         print(write_checksums(args.dir))
         return 0
     if args.command == "verify":
-        problems = verify(args.version, args.dir)
+        problems = verify(args.version, args.dir, tuple(args.foreign_prefix))
         for problem in problems:
             print(f"release contract: FAIL {problem}", file=sys.stderr)
         if problems:

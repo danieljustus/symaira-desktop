@@ -64,7 +64,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[];
 /// the compound-word tier below (which has to tolerate prose like "recording a
 /// signed event" in descriptions) would let it pass.
 ///
-/// Checked against the 65 names of the recorded catalogs plus the 8 journal tools
+/// Checked against the 57 names of the recorded catalogs plus the 8 journal tools
 /// and `import_paperless` (66 in all)
 /// in read-only and read-write mode (`symdesk mcp`) and `symdesk room mcp`: no name
 /// contains any of these, so `NAME_EXCEPTIONS` is empty. (`desk_clip` clips a web

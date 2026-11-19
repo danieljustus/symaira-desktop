@@ -527,7 +527,23 @@ where
     let result = if recorded {
         call_tool(name, request.raw_arguments.as_deref(), config)
     } else {
-        call_inline_addition(name, request.raw_arguments.as_deref(), config)
+        match call_inline_addition(name, request.raw_arguments.as_deref(), config) {
+            Some(result) => result,
+            // Admitted by the table but served by no handler here: an unknown tool,
+            // like every other unknown name (M9).
+            None => {
+                if !request.has_id {
+                    return Ok(());
+                }
+                return send_error(
+                    output,
+                    mode,
+                    request.id.clone(),
+                    METHOD_NOT_FOUND,
+                    format!("Unknown tool: {name}"),
+                );
+            }
+        }
     };
     if !request.has_id {
         return Ok(());
@@ -545,14 +561,15 @@ where
 }
 
 /// The declared additions whose definition is inline (`assets/tools-additions.json`).
+/// `None` when no handler of this crate serves `name`.
 fn call_inline_addition(
     name: &str,
     raw_arguments: Option<&str>,
     config: &ServerConfig,
-) -> Result<Value, String> {
+) -> Option<Result<Value, String>> {
     match name {
-        paperless_tool::NAME => paperless_tool::call(raw_arguments, config),
-        other => Err(format!("Unknown tool: {other}")),
+        paperless_tool::NAME => Some(paperless_tool::call(raw_arguments, config)),
+        _ => None,
     }
 }
 
@@ -1399,6 +1416,25 @@ mod tests {
         let result = write_response(&output, ResponseMode::Line, response);
         assert!(result.is_err());
         assert!(output.lock().unwrap().is_empty());
+    }
+
+    /// M9: a declared inline name with no handler is an unknown tool (-32601), not a
+    /// tool error. Unreachable through stdio (the table admits only served names),
+    /// so the dispatch function is pinned here.
+    #[test]
+    fn an_inline_name_without_a_handler_is_unknown() {
+        let config = ServerConfig {
+            version: "test".to_owned(),
+            vault: None,
+            allow_write: true,
+            pdf_context: symdesk_render::pdfops::Context::default(),
+            write_error: Mutex::new(None),
+            sidecar_anchor: Mutex::new(None),
+            room: symroom_cli::McpRoom::new(std::path::PathBuf::from(".")),
+            cancelled: Arc::new(AtomicBool::new(false)),
+        };
+        assert!(call_inline_addition("no_such_inline_tool", None, &config).is_none());
+        assert!(call_inline_addition(paperless_tool::NAME, Some("[]"), &config).is_some());
     }
 
     #[test]

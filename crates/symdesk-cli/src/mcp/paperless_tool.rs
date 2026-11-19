@@ -175,8 +175,12 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
     let object: serde_json::Map<String, Value> = raw
         .and_then(|text| serde_json::from_str(text).ok())
         .unwrap_or_default();
+    // The decoder matches keys case-insensitively; so does the refusal (M2).
     for (key, message) in REFUSED {
-        if object.get(key).is_some_and(|value| !value.is_null()) {
+        let given = object.iter().any(|(name, value)| {
+            !value.is_null() && symdesk_vault::dataset::go_equal_fold(key, name)
+        });
+        if given {
             return Err(message.to_owned());
         }
     }

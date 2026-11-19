@@ -907,6 +907,13 @@ fn import_paperless_ids_limit_and_since_select_documents() {
     };
     let by_ids = ok(&mut session, "import_paperless", base(json!({"ids": [2]})));
     assert_eq!(by_ids["selected_ids"], json!([2]), "{by_ids}");
+    // The explicit-id path reads `GET /api/documents/<id>/` of the fake (I4).
+    assert!(
+        fake.take()
+            .iter()
+            .any(|request| request.starts_with("GET /api/documents/2/")),
+        "the fake's by-id branch was not reached"
+    );
     let by_text = ok(
         &mut session,
         "import_paperless",
@@ -1022,6 +1029,30 @@ fn import_paperless_refuses_a_token_argument_and_another_instance() {
         "no request was made"
     );
     assert_eq!(marker_notes(&fixture), Vec::<String>::new());
+    finish_clean(session);
+}
+
+/// M2: the refusal matches keys the way the decoder does (case-insensitively), so
+/// `TOKEN` or `Vault_Path` cannot slip past the check the decoder would honour.
+#[test]
+fn import_paperless_refuses_a_refused_key_whatever_its_case() {
+    let fixture = Fixture::new("ingest-paperless-case");
+    let fake = paperless(&THREE);
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    let message = failed(&mut session, "import_paperless", json!({"TOKEN": TOKEN}));
+    assert!(message.starts_with("token is not accepted"), "{message}");
+    let location = fixture.cwd().join("elsewhere");
+    let message = failed(
+        &mut session,
+        "import_paperless",
+        json!({"Vault_Path": location.to_str().unwrap()}),
+    );
+    assert!(
+        message.starts_with("vault_path is not supported"),
+        "{message}"
+    );
+    assert_eq!(fake.take(), Vec::<String>::new(), "no request was made");
+    assert!(!location.exists());
     finish_clean(session);
 }
 

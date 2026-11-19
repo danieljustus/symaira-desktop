@@ -36,7 +36,10 @@ the [Unreleased] section is moved into a dated version section.
   this app compiles them from there until it is removed. `FlowLayout` is now
   `BadgeFlowLayout`, `CommandLineView` is now `CopyableCommandView`, and the status
   line shows "CLI not responding" for a `symbrain version` that does not answer
-  within 10 s (the process is killed).
+  within 10 s (the process is killed). Until this app is removed (A5) the moved
+  copy still says Desktop things here: the Overview footer names the CLI for harness
+  changes, and "Initialize Agents" is offered, although this app still has its own
+  Harnesses page (review M3).
 - The managed manifest no longer lists `symdesk` and `symbrowse`: both ship in
   the same release as `symbrain`, so `symbrain setup` and `doctor --fix` never
   download them (the manifest keeps `symvault` and `symcockpit`). Lookup of

@@ -37,10 +37,17 @@ enum FinalizeStep: Hashable, Sendable {
 struct MeetingFinalizeError: LocalizedError {
     let step: FinalizeStep
     let underlying: any Error
+    /// Set when a track could not be moved back: the work area is then kept,
+    /// because it still holds that audio.
+    var retainedWorkArea: URL? = nil
 
     var errorDescription: String? {
-        "Saving the recording failed while \(step.activity): "
+        let base =
+            "Saving the recording failed while \(step.activity): "
             + MeetingRecorder.describe(underlying)
+        guard let retainedWorkArea else { return base }
+        return base
+            + " Some recorded audio could not be moved back and is kept in \(retainedWorkArea.path)."
     }
 }
 
@@ -51,10 +58,13 @@ struct MeetingFinalizer: Sendable {
     }
 
     typealias Hook = @Sendable (FinalizeStep) throws -> Void
+    typealias Mover = @Sendable (_ from: URL, _ to: URL) throws -> Void
 
     let dataRoot: URL
     /// Called before each step; a throw fails that step. Tests only.
     var beforeStep: Hook = { _ in }
+    /// Moves one track file. Tests replace it to fail a move-back.
+    var moveTrack: Mover = { try FileManager.default.moveItem(at: $0, to: $1) }
 
     /// Prefix of the work areas this type creates next to `meetings/`.
     static let workAreaPrefix = ".finalize-"
@@ -71,7 +81,9 @@ struct MeetingFinalizer: Sendable {
 
     /// Stores `manifest` and `tracks` as one meeting. On any failure the meeting
     /// folder does not exist, the tracks are back where they came from, and the
-    /// work area is gone; the thrown error names the step.
+    /// work area is gone; the thrown error names the step. If a track cannot be
+    /// moved back, the work area is kept instead of deleted, because it still
+    /// holds that audio, and the error names it (`retainedWorkArea`).
     func finalize(manifest: MeetingManifest, tracks: [Track]) async throws {
         let fileManager = FileManager.default
         let layout = ArtifactLayout(dataRoot: dataRoot)
@@ -106,7 +118,7 @@ struct MeetingFinalizer: Sendable {
                 try beforeStep(step)
                 let destination = workMeeting.appending(
                     path: track.fileName, directoryHint: .notDirectory)
-                try fileManager.moveItem(at: track.source, to: destination)
+                try moveTrack(track.source, destination)
                 moved.append((from: track.source, to: destination))
             }
 
@@ -117,11 +129,18 @@ struct MeetingFinalizer: Sendable {
             guard !fileManager.fileExists(atPath: final.path) else { throw StoreError.alreadyExists }
             try fileManager.moveItem(at: workMeeting, to: final)
         } catch {
+            var restored = true
             for entry in moved.reversed() {
-                try? fileManager.moveItem(at: entry.to, to: entry.from)
+                do {
+                    try moveTrack(entry.to, entry.from)
+                } catch {
+                    restored = false
+                }
             }
-            try? fileManager.removeItem(at: workRoot)
-            throw MeetingFinalizeError(step: step, underlying: error)
+            // Deleting the work area after a failed move-back would delete audio.
+            if restored { try? fileManager.removeItem(at: workRoot) }
+            throw MeetingFinalizeError(
+                step: step, underlying: error, retainedWorkArea: restored ? nil : workRoot)
         }
         try? fileManager.removeItem(at: workRoot)
     }

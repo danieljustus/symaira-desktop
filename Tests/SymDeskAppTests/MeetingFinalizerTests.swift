@@ -158,6 +158,45 @@ final class MeetingFinalizerTests: XCTestCase {
         }
     }
 
+    func testAFailedMoveBackKeepsTheWorkAreaWithTheAudio() async throws {
+        struct Injected: Error {}
+        struct MoveBackFailed: Error {}
+        let root = try makeRoot()
+        try MeetingFinalizer.prepareMeetingsDirectory(dataRoot: root)
+        let id = UUID()
+        let key = id.uuidString.lowercased()
+        let (staging, tracks) = try makeStaging(root: root, id: id)
+        let workArea = root.appending(path: ".finalize-\(key)", directoryHint: .isDirectory)
+        let finalizer = MeetingFinalizer(
+            dataRoot: root,
+            beforeStep: { step in if step == .publish { throw Injected() } },
+            moveTrack: { from, to in
+                // Moving microphone.caf back into staging fails; every other move works.
+                if to.lastPathComponent == "microphone.caf", to.path.contains("/.recording-") {
+                    throw MoveBackFailed()
+                }
+                try FileManager.default.moveItem(at: from, to: to)
+            })
+
+        do {
+            try await finalizer.finalize(manifest: makeManifest(id: id), tracks: tracks)
+            XCTFail("publish must fail")
+        } catch let error as MeetingFinalizeError {
+            XCTAssertEqual(error.step, .publish)
+            XCTAssertEqual(error.retainedWorkArea?.standardizedFileURL, workArea.standardizedFileURL)
+            XCTAssertTrue(
+                error.localizedDescription.contains(workArea.path), error.localizedDescription)
+        }
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "meetings/\(key)").path))
+        XCTAssertEqual(try names(in: staging), ["system-audio.caf"], "the other track is back")
+        let kept = workArea.appending(path: "meetings/\(key)/microphone.caf")
+        XCTAssertEqual(try String(contentsOf: kept, encoding: .utf8), "audio-microphone.caf")
+        XCTAssertEqual(
+            StagingRecovery.leftovers(dataRoot: root, excludingMeetingID: nil).map(\.lastPathComponent),
+            [".finalize-\(key)", ".recording-\(key)"], "both show up as leftovers")
+    }
+
     func testAMissingTrackFileFailsBeforeAnythingIsWritten() async throws {
         let root = try makeRoot()
         let id = UUID()

@@ -399,6 +399,13 @@ against binaries built from *these* sources instead of release downloads:
 symbrain setup --from-source /path/to/symaira-brain
 ```
 
+`DIR` is the directory that contains `browse/`, `operate/` and `scope/`: a
+standalone Brain checkout, or the `brain/` subdirectory of the Desktop
+repository. Either way it must be inside a Git work tree; the commit recorded
+in the provenance sidecar is `git -C DIR rev-parse HEAD`, i.e. the HEAD of the
+repository that holds the sources (the Desktop commit when building from
+`<desktop>/brain`).
+
 What this does, per module:
 
 - builds the binary from the in-repo module sources (`cargo build` for

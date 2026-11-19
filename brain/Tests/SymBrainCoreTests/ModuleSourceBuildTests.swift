@@ -19,6 +19,61 @@ struct ModuleSourceBuildTests {
         #expect(validated.path == checkout.standardizedFileURL.resolvingSymlinksInPath().standardizedFileURL.path)
     }
 
+    @Test func acceptsBrainAsASubdirectoryOfAnEnclosingCheckout() throws {
+        let workspace = symBrainTestTemporaryDirectory()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        // `<desktop>/brain`: the Git metadata sits one level above the Brain root.
+        let enclosing = workspace.appendingPathComponent("desktop", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: enclosing.appendingPathComponent(".git", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let checkout = enclosing.appendingPathComponent("brain", isDirectory: true)
+        try createCheckout(at: checkout, gitMetadata: GitMetadata.none)
+
+        let validated = try ModuleSourceBuild.canonicalSourceRoot(validating: checkout)
+
+        #expect(validated.path == checkout.standardizedFileURL.resolvingSymlinksInPath().standardizedFileURL.path)
+    }
+
+    @Test func acceptsBrainInsideALinkedWorktreeOfAnEnclosingCheckout() throws {
+        let workspace = symBrainTestTemporaryDirectory()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let enclosing = workspace.appendingPathComponent("desktop-worktree", isDirectory: true)
+        try FileManager.default.createDirectory(at: enclosing, withIntermediateDirectories: true)
+        try Data("gitdir: /tmp/desktop/.git/worktrees/test\n".utf8)
+            .write(to: enclosing.appendingPathComponent(".git"))
+        let checkout = enclosing.appendingPathComponent("brain", isDirectory: true)
+        try createCheckout(at: checkout, gitMetadata: GitMetadata.none)
+
+        #expect(throws: Never.self) {
+            _ = try ModuleSourceBuild.canonicalSourceRoot(validating: checkout)
+        }
+    }
+
+    @Test func rejectsADirectoryWithoutGitMetadataAtOrAboveIt() throws {
+        let workspace = symBrainTestTemporaryDirectory()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let checkout = workspace.appendingPathComponent("brain", isDirectory: true)
+        try createCheckout(at: checkout, gitMetadata: GitMetadata.none)
+        // The scratch location itself may live inside a repository; the rule
+        // under test only applies when no ancestor carries Git metadata.
+        guard !ModuleSourceBuild.hasGitMetadata(at: workspace) else { return }
+
+        do {
+            _ = try ModuleSourceBuild.canonicalSourceRoot(validating: checkout)
+            Issue.record("Expected a directory outside any Git work tree to be rejected.")
+        } catch let error as ModuleSourceBuild.ValidationError {
+            #expect(error == .missingGitMetadata)
+        }
+    }
+
     @Test func rejectsCheckoutMissingRequiredModuleMarker() throws {
         let workspace = symBrainTestTemporaryDirectory()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -63,6 +118,7 @@ struct ModuleSourceBuildTests {
     }
 
     private enum GitMetadata {
+        case none
         case directory
         case worktreeFile
     }
@@ -84,6 +140,8 @@ struct ModuleSourceBuildTests {
         }
         let gitMetadataURL = root.appendingPathComponent(".git")
         switch gitMetadata {
+        case .none:
+            break
         case .directory:
             try fileManager.createDirectory(at: gitMetadataURL, withIntermediateDirectories: true)
         case .worktreeFile:

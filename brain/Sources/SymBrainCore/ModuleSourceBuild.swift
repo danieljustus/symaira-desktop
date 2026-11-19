@@ -27,14 +27,17 @@ public enum ModuleSourceBuild {
             case .missingFile(let path):
                 "The selected checkout is missing \(path)."
             case .missingGitMetadata:
-                "The selected directory is not a Git checkout or worktree."
+                "The selected directory is not inside a Git checkout or worktree."
             }
         }
     }
 
     /// Returns the canonical checkout root when *selectedURL* contains the
-    /// module sources Brain needs. A regular clone has a `.git` directory;
-    /// linked worktrees have a `.git` file beginning with `gitdir:`.
+    /// module sources Brain needs. The directory must be a Git work tree: either
+    /// the checkout root of a standalone Brain clone, or a subdirectory (for
+    /// example `brain/` of the Desktop repository) of one. A regular clone has
+    /// a `.git` directory; linked worktrees have a `.git` file beginning with
+    /// `gitdir:`.
     public static func canonicalSourceRoot(validating selectedURL: URL) throws -> URL {
         guard selectedURL.isFileURL else {
             throw ValidationError.notLocalFile
@@ -86,8 +89,26 @@ public enum ModuleSourceBuild {
             && !isDirectory.boolValue
     }
 
-    private static func hasGitMetadata(at root: URL) -> Bool {
-        let metadata = root.appendingPathComponent(".git")
+    /// True when `root` or one of its ancestors carries Git metadata, which is
+    /// what `git -C root rev-parse --is-inside-work-tree` decides. The CLI
+    /// stays authoritative: it resolves the receiver commit with
+    /// `git -C root rev-parse HEAD` and reports an error if that fails.
+    static func hasGitMetadata(at root: URL) -> Bool {
+        var directory = root
+        while true {
+            if containsGitMetadata(directory) {
+                return true
+            }
+            let parent = directory.deletingLastPathComponent().standardizedFileURL
+            if parent.path == directory.path {
+                return false
+            }
+            directory = parent
+        }
+    }
+
+    private static func containsGitMetadata(_ directory: URL) -> Bool {
+        let metadata = directory.appendingPathComponent(".git")
         if isDirectory(metadata) {
             return true
         }

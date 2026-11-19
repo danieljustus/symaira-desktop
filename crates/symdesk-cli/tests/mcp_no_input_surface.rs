@@ -4,7 +4,10 @@
 //! menu-bar agent. These tests fail when a tool, a description or an input
 //! property of `symdesk mcp` or `symdesk room mcp` names such a capability, when
 //! an invented capability name is callable, or when the command tree grows a
-//! `dictation` or `record` command.
+//! `dictation`, `record`, `recorder`, `recording` or `capture` command at any
+//! depth. Two tiers: a strict one over tool NAMES (generic stems such as
+//! `record` or `capture` are denied there) and a broader, compound-word one over
+//! names, descriptions and schema property names.
 #![deny(unsafe_code)]
 #![cfg(unix)]
 
@@ -51,6 +54,40 @@ const DENIED: &[&str] = &[
 
 /// Reviewed collisions: (pattern, tool name, reason). Empty today.
 const EXCEPTIONS: &[(&str, &str, &str)] = &[];
+
+/// Strict tier, tool NAMES only, matched case-insensitively as substrings: the
+/// generic stems of recording, capturing and input injection. A name carrying one
+/// of these is a capability review, not a naming accident: a future
+/// `meeting_record`, `start_capture` or `desk_transcribe` fails here even though
+/// the compound-word tier below (which has to tolerate prose like "recording a
+/// signed event" in descriptions) would let it pass.
+///
+/// Checked against the 65 names of the recorded catalogs plus the 8 journal tools
+/// in read-only and read-write mode (`symdesk mcp`) and `symdesk room mcp`: no name
+/// contains any of these, so `NAME_EXCEPTIONS` is empty. (`desk_clip` clips a web
+/// page into the vault and `meeting_get` returns an already imported note; neither
+/// name matches.)
+const NAME_DENIED: &[&str] = &[
+    "record",
+    "recording",
+    "capture",
+    "transcri",
+    "dictat",
+    "microphone",
+    "screen",
+    "keystroke",
+    "paste",
+    "type_text",
+    "insert_text",
+    "clipboard",
+    "listen",
+    "speech",
+    "keyboard",
+];
+
+/// Reviewed collisions of the strict tier: (pattern, tool name, one-line
+/// reason). Empty: see `NAME_DENIED`.
+const NAME_EXCEPTIONS: &[(&str, &str, &str)] = &[];
 
 /// Invented tools that must never exist.
 const INVENTED: &[&str] = &[
@@ -121,9 +158,37 @@ fn violations(tools: &[Value]) -> Vec<(String, &'static str, String, &'static st
     found
 }
 
+/// `(tool, pattern)` for every strict-tier pattern a tool NAME contains, minus the
+/// reviewed `exceptions`.
+fn name_violations_with(
+    tools: &[Value],
+    exceptions: &[(&str, &str, &str)],
+) -> Vec<(String, &'static str)> {
+    let mut found = Vec::new();
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap_or_default();
+        let lower = name.to_lowercase();
+        for pattern in NAME_DENIED {
+            if lower.contains(pattern)
+                && !exceptions
+                    .iter()
+                    .any(|(allowed, tool, _)| allowed == pattern && *tool == name)
+            {
+                found.push((name.to_owned(), *pattern));
+            }
+        }
+    }
+    found
+}
+
+fn name_violations(tools: &[Value]) -> Vec<(String, &'static str)> {
+    name_violations_with(tools, NAME_EXCEPTIONS)
+}
+
 fn assert_no_input_surface(label: &str, tools: &[Value]) {
     assert!(!tools.is_empty(), "{label}: empty catalog");
     assert_eq!(violations(tools), vec![], "{label}");
+    assert_eq!(name_violations(tools), vec![], "{label}: strict name tier");
 }
 
 fn assert_invented_tools_are_unknown(label: &str, session: &mut Session) {
@@ -212,6 +277,52 @@ fn the_scanner_flags_a_tool_that_would_capture_or_type() {
 }
 
 #[test]
+fn the_strict_name_tier_flags_generic_recording_and_capture_names() {
+    let tool = |name: &str| {
+        json!({"name": name, "description": "x", "inputSchema": {"type": "object", "properties": {}}})
+    };
+    let tools = [
+        tool("meeting_record"),
+        tool("start_capture"),
+        tool("desk_Transcribe_audio"),
+        tool("desk_recorder_start"),
+        tool("screen_share"),
+        tool("listen_loop"),
+        // clean control: the real names that sit closest to the stems
+        tool("meeting_get"),
+        tool("desk_clip"),
+        tool("room_artifact_link"),
+        tool("room_journal_tail"),
+    ];
+    let found = name_violations(&tools);
+    assert_eq!(
+        found
+            .iter()
+            .map(|(name, pattern)| (name.as_str(), *pattern))
+            .collect::<Vec<_>>(),
+        vec![
+            ("meeting_record", "record"),
+            ("start_capture", "capture"),
+            ("desk_Transcribe_audio", "transcri"),
+            ("desk_recorder_start", "record"),
+            ("screen_share", "screen"),
+            ("listen_loop", "listen"),
+        ]
+    );
+    // The scanner is part of the whole check: a flagged name fails it.
+    let catalog = std::panic::catch_unwind(|| {
+        assert_no_input_surface("negative control", &[tool("meeting_record")]);
+    });
+    assert!(catalog.is_err(), "assert_no_input_surface accepted meeting_record");
+    // An exception suppresses exactly its (pattern, tool) pair.
+    let exceptions = [("record", "meeting_record", "reviewed in a test of the table")];
+    assert_eq!(
+        name_violations_with(&tools[..2], &exceptions),
+        vec![("start_capture".to_owned(), "capture")]
+    );
+}
+
+#[test]
 fn no_exception_is_left_unexplained() {
     for (pattern, tool, reason) in EXCEPTIONS {
         assert!(DENIED.contains(pattern), "{pattern}");
@@ -220,6 +331,24 @@ fn no_exception_is_left_unexplained() {
             "{tool}: explain the exception"
         );
     }
+    for (pattern, tool, reason) in NAME_EXCEPTIONS {
+        assert!(NAME_DENIED.contains(pattern), "{pattern}");
+        assert!(
+            !tool.is_empty() && reason.len() > 20,
+            "{tool}: explain the exception"
+        );
+    }
+}
+
+/// Command words that name a capture capability: `record`, `recorder`,
+/// `recording`, `capture`, `dictate`, `dictation`, `transcribe` and anything that
+/// merely contains them (`record-audio`). The frozen command tree has none, so
+/// there is no exception.
+fn forbidden_command_word(word: &str) -> bool {
+    let lower = word.to_lowercase();
+    ["record", "capture", "dictat", "transcri"]
+        .iter()
+        .any(|stem| lower.contains(stem))
 }
 
 /// Every path of the frozen command tree plus the declared additions.
@@ -256,18 +385,41 @@ fn the_command_tree_has_no_dictation_or_record_command() {
     );
     assert!(words.iter().any(|word| word == "meeting"));
     for word in &words {
-        let lower = word.to_lowercase();
-        assert!(
-            !lower.contains("dictat") && lower != "record" && !lower.starts_with("record-"),
-            "command word {word:?}"
-        );
+        assert!(!forbidden_command_word(word), "command word {word:?}");
+    }
+}
+
+#[test]
+fn the_command_word_check_flags_recorder_recording_and_capture() {
+    for word in [
+        "record",
+        "recorder",
+        "recording",
+        "Record-audio",
+        "capture",
+        "screen-capture",
+        "dictation",
+        "dictate",
+        "transcribe",
+    ] {
+        assert!(forbidden_command_word(word), "{word}");
+    }
+    for word in ["room", "meeting", "decide", "mcp", "ingest", "clip"] {
+        assert!(!forbidden_command_word(word), "{word}");
     }
 }
 
 #[test]
 fn the_binary_rejects_dictation_and_record_commands() {
     let sandbox = Sandbox::new("no-input-cli");
-    for word in ["dictation", "dictate", "record"] {
+    for word in [
+        "dictation",
+        "dictate",
+        "record",
+        "recorder",
+        "recording",
+        "capture",
+    ] {
         let output = sandbox.command(&[word]).output().expect("run symdesk");
         assert_ne!(output.status.code(), Some(0), "{word}");
         assert!(
@@ -301,7 +453,7 @@ fn the_binary_rejects_dictation_and_record_commands() {
     );
     for word in subcommands {
         assert!(
-            !word.contains("dictat") && word != "record",
+            !forbidden_command_word(word),
             "journal subcommand {word:?}"
         );
     }

@@ -137,13 +137,57 @@ Behaviour outside the card:
 - One job at a time; a second recording stored meanwhile waits for **Transcribe**.
 - No MCP tool, CLI command, URL, intent, script or notification starts a job:
   the processor's entry points are called only from the Meetings screen, the
-  menu bar status row and the recorder's stored hook (`RecordingIsolationTests`).
+  menu bar status row and the recorder's stored hook
+  (`MeetingProcessingIsolationTests`; `RecordingIsolationTests` guards the
+  recorder side).
 - Quit while a job runs: "Stop processing and quit?" with **Stop and Quit** /
-  **Cancel**; Stop requests cancellation and waits (bounded, 30 s) for a safe
-  stop. A job does not keep the menu bar item or the app alive by itself, and a
-  cancelled job is not resumed at the next launch: the recording shows
-  **Transcribe** again.
+  **Cancel** and a one-sentence consequence; Stop requests cancellation and
+  waits (bounded, 30 s) for a safe stop. A job does not keep the menu bar item
+  or the app alive by itself, and a cancelled job is not resumed at the next
+  launch: the recording shows **Transcribe** again. When a recording is active
+  too, the recording dialog's message also names the running transcription,
+  because the same **Stop and Quit** stops both.
 - Processing reads the saved audio files only; it never opens the microphone.
+- **Stop and Cancel always reach the pipeline.** A stop that lands while the job
+  is still starting (manifest load, duration probe, lock) is kept by
+  `TranscriptionPipeline.transcribeRecording`, checked before each track reaches
+  the engine, and the job ends `cancelled`. The processor sends the request again
+  with every progress event while a stop is pending. Tests:
+  `RecordingTranscriptionTests` (pipeline) and `MeetingProcessorTests` (a stop at
+  40 yield counts and 29 delays from none up to ~12 ms, and the quit stop).
+- **Where a running job is visible (M-8).** GUIDELINES has no rule for background
+  status; the card applies STATE-7/ACTION-7 (progress where the result appears,
+  cancelable) and A11Y-2 (status as text). The job is shown in the **Recordings
+  row** (Meetings), in the **menu bar item's status row** while that item exists,
+  and otherwise (menu bar item off, no window or another destination open) as a
+  **Dock badge**: the percent, or "…" while unknown, cleared when the job ends.
+  No window opens, no notification is posted, nothing takes focus. Cancel is in
+  the row and the menu bar item; the Dock badge is status only. The badge shows
+  whenever the menu bar item is absent, including while the Meetings window is open.
+- **VoiceOver (M-3).** The row buttons keep their visible verb and carry a label
+  naming the recording ("Transcribe recording from Nov 19, 2026 at 5:12 PM", "Try
+  again to transcribe …", "Cancel transcription of …"); the menu bar button reads
+  "Cancel transcription".
+- **Model checks (M-4).** The Meetings screen, every refresh and the automatic-start
+  decision only look for the model (presence, no hashing). The SHA-256 check runs
+  once per job, at its start; the engine then loads the model without hashing it
+  again (`WhisperKitEngine(verifiedModelID:)`).
+- **Progress bar (M-9).** `ProcessingProgress` uses `SymairaProgressStyle`
+  unchanged: since CoreKit 0.22.0 the empty track is a `raised` groove with a `line`
+  outline, so 0 % no longer reads as full in dark appearance (corekit#476). Pin
+  0.23.0. Not checked in a running build (no app launch in this package).
+
+Known limits (accepted, not changed here):
+
+- **M-5** If `PostRecordingPipeline.run` fails after the job succeeded, the error is
+  only logged. The transcript is complete and importable; the meeting just has no
+  `pipeline_state.json`, the same as running `symmeet transcribe` without a later
+  `symmeet process`.
+- **M-6** `manifest.language` is the language detected on the first track only; each
+  track detects its language separately.
+- **M-7** `segments.raw.jsonl` is grouped by track, not ordered by time. The import
+  and the renderers sort chronologically; `SpeakerAlignment` requires segments
+  sorted by start time, so a future diarization step must sort first.
 
 ## Dictation in the menu bar item (new, D3b-2)
 

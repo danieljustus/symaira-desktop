@@ -731,6 +731,15 @@ fn read_log<T: for<'de> Deserialize<'de>>(
     let Some(bytes) = read_member(dir, name, LOG_LIMIT)? else {
         return Ok(Vec::new());
     };
+    parse_log(name, &bytes, check)
+}
+
+/// The records of a JSON-lines file's bytes.
+fn parse_log<T: for<'de> Deserialize<'de>>(
+    name: &str,
+    bytes: &[u8],
+    check: impl Fn(&T) -> Result<(), String>,
+) -> Result<Vec<T>, String> {
     let mut records = Vec::new();
     for (number, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
         if line.iter().all(u8::is_ascii_whitespace) {
@@ -811,6 +820,20 @@ fn load_segments(dir: &Dir) -> Result<Vec<SegmentRecord>, String> {
     Ok(segments)
 }
 
+/// `speaker_edits.jsonl` as `MeetingStore.speakerEdits` reads it.
+fn parse_edit_log(bytes: &[u8]) -> Result<Vec<EditEvent>, String> {
+    parse_log("speaker_edits.jsonl", bytes, |event: &EditEvent| {
+        if event.schema_version == 1 {
+            Ok(())
+        } else {
+            Err(format!(
+                "unsupported schema version {}",
+                event.schema_version
+            ))
+        }
+    })
+}
+
 /// `MeetingStore.rawSegments`: the engine evidence, which is what Swift's
 /// `symmeet speaker split` and the pipeline replay check segment ids against.
 fn load_raw_segments(dir: &Dir) -> Result<Vec<SegmentRecord>, String> {
@@ -855,7 +878,6 @@ struct Edits {
     /// The speakers of `turns.raw.jsonl`: the only ones Swift lets an edit
     /// name (`SpeakerCommand`, `PostRecordingPipeline.runProjection`).
     turn_speakers: BTreeSet<String>,
-    events: Vec<EditEvent>,
     state: SpeakerState,
 }
 
@@ -874,16 +896,10 @@ fn load_edits(dir: &Dir) -> Result<Edits, String> {
         known.insert(turn.speaker_id.clone());
         turn_speakers.insert(turn.speaker_id);
     }
-    let events = read_log::<EditEvent>(dir, "speaker_edits.jsonl", |event| {
-        if event.schema_version == 1 {
-            Ok(())
-        } else {
-            Err(format!(
-                "unsupported schema version {}",
-                event.schema_version
-            ))
-        }
-    })?;
+    let events = match read_member(dir, "speaker_edits.jsonl", LOG_LIMIT)? {
+        Some(bytes) => parse_edit_log(&bytes)?,
+        None => Vec::new(),
+    };
     // The reader accepts a segment id of either file, so it never rejects what
     // the Swift replay (raw segments) accepted.
     let mut ids = segment_ids(&raw_segments);
@@ -893,7 +909,6 @@ fn load_edits(dir: &Dir) -> Result<Edits, String> {
         segments,
         raw_segments,
         turn_speakers,
-        events,
         state,
     })
 }

@@ -18,6 +18,9 @@
 //!   fsync of the directory). `label`, `merge` and `split` write nothing else;
 //!   `reset` additionally writes the empty derived `SpeakerMap`
 //!   (`speaker_map.json`, `MeetingStore.writeSpeakerMap`).
+//!   Unlike Swift the read-modify-write runs under an exclusive lock on the
+//!   recording directory, so concurrent `symdesk` writers get distinct sequence
+//!   numbers and lose no event (see `commit`).
 //!
 //! The recording's manifest, segments, turns and audio are never opened for
 //! writing and the vault note is not touched: the app follows every correction
@@ -34,7 +37,12 @@
 //! throw `speakerNotFound` on them and poison the log. A speaker that was merged
 //! away is edited through the speaker it lives on as, and a split segment must
 //! currently belong to the named speaker.
-use std::{collections::BTreeMap, io::Write, path::Path, process::ExitCode};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write,
+    path::Path,
+    process::ExitCode,
+};
 
 use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
@@ -42,7 +50,8 @@ use time::OffsetDateTime;
 
 use super::{
     EditEvent, Edits, Invocation, LOG_LIMIT, SegmentRecord, load_edits, load_recording,
-    note_recording, read_member, replay, rfc3339, segment_ids, split_speaker_id, uuid_text,
+    note_recording, parse_edit_log, read_member, replay, rfc3339, segment_ids, split_speaker_id,
+    uuid_text,
 };
 use crate::{write_go_json, write_stdout};
 
@@ -104,32 +113,15 @@ pub(super) fn run(inv: &Invocation, root: &Path, json: bool) -> Result<ExitCode,
     let recording = load_recording(&id)?;
     let edits = load_edits(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
     let (event, done) = plan(&request, &edits)?;
-    let sequence = edits
-        .events
-        .iter()
-        .map(|event| event.sequence_number)
-        .max()
-        .unwrap_or(0)
-        + 1;
     let meeting = id.to_ascii_uppercase();
-    let line = encode_event(&event, &meeting, sequence)?;
-
-    // The log must still replay with the new event, whatever hand edits it has.
-    let mut check = edits.events;
-    check.push(parse_event(&line)?);
-    replay(
-        &check,
+    let sequence = commit(
+        &recording.dir,
+        &event,
+        &meeting,
         &edits.turn_speakers,
         &segment_ids(&edits.raw_segments),
     )
     .map_err(|error| format!("recording {id}: {error}"))?;
-
-    if matches!(request, Edit::Reset) {
-        // The derived map first: the log stays the source of truth, and an
-        // error between the two writes leaves it untouched.
-        write_atomic(&recording.dir, MAP_FILE, empty_map(&meeting).as_bytes())?;
-    }
-    append_event(&recording.dir, &line)?;
 
     let mut answer: BTreeMap<&str, String> = BTreeMap::new();
     answer.insert("path", note.to_owned());
@@ -381,16 +373,55 @@ fn empty_map(meeting: &str) -> String {
     )
 }
 
-/// `MeetingStore.appendSpeakerEdit`: the whole log is read again, one line is
-/// added and the file is replaced atomically.
-fn append_event(dir: &Dir, line: &str) -> Result<(), String> {
-    let mut updated = read_member(dir, EDITS_FILE, LOG_LIMIT)?.unwrap_or_default();
-    if updated.last().is_some_and(|byte| *byte != b'\n') {
-        updated.push(b'\n');
+/// `MeetingStore.appendSpeakerEdit`: the whole log is read, one line is added and
+/// the file is replaced atomically. Everything that depends on the log happens
+/// here, on the bytes read under an exclusive lock on the recording directory
+/// (another `symdesk` writer waits; Swift takes no lock): the next sequence
+/// number (the highest one in the log plus one), and the check that the log
+/// still replays with the new event, whatever hand edits it has. Two writers
+/// therefore never write the same number, and the later rename cannot drop the
+/// earlier event. Returns the sequence number written.
+fn commit(
+    dir: &Dir,
+    planned: &Planned,
+    meeting: &str,
+    turn_speakers: &BTreeSet<String>,
+    segments: &BTreeSet<String>,
+) -> Result<i64, String> {
+    let lock = dir
+        .open(".")
+        .map_err(|error| format!("{EDITS_FILE}: {error}"))?
+        .into_std();
+    lock.lock()
+        .map_err(|error| format!("{EDITS_FILE}: cannot lock the recording: {error}"))?;
+    // Held until this function returns; closing the descriptor unlocks it.
+    let _lock = lock;
+
+    let mut log = read_member(dir, EDITS_FILE, LOG_LIMIT)?.unwrap_or_default();
+    let mut events = parse_edit_log(&log)?;
+    let sequence = events
+        .iter()
+        .map(|event| event.sequence_number)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let line = encode_event(planned, meeting, sequence)?;
+    events.push(parse_event(&line)?);
+    replay(&events, turn_speakers, segments)?;
+
+    if planned.kind == "reset" {
+        // The derived map first: the log stays the source of truth, and an
+        // error between the two writes leaves it untouched. (Swift writes the
+        // log first; the map is a projection that replay recreates.)
+        write_atomic(dir, MAP_FILE, empty_map(meeting).as_bytes())?;
     }
-    updated.extend_from_slice(line.as_bytes());
-    updated.push(b'\n');
-    write_atomic(dir, EDITS_FILE, &updated)
+    if log.last().is_some_and(|byte| *byte != b'\n') {
+        log.push(b'\n');
+    }
+    log.extend_from_slice(line.as_bytes());
+    log.push(b'\n');
+    write_atomic(dir, EDITS_FILE, &log)?;
+    Ok(sequence)
 }
 
 /// `AtomicFileWriter.write`: `0600` temporary file next to the target, fsync,

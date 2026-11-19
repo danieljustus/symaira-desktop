@@ -1111,6 +1111,47 @@ fn a_split_is_validated_against_the_raw_segments_like_swift() {
 }
 
 #[test]
+fn concurrent_writers_never_write_the_same_sequence_number_or_lose_an_event() {
+    // The next sequence number is computed from the log read inside the atomic
+    // append, under a lock on the recording directory, so two writers cannot
+    // both write N and the later rename cannot drop the earlier event.
+    const WRITERS: usize = 10;
+    let sandbox = Sandbox::new();
+    let note = sandbox.imported();
+    let handles: Vec<_> = (0..WRITERS)
+        .map(|index| {
+            let mut command = sandbox.command();
+            command.args([
+                "meeting",
+                "speaker",
+                "label",
+                note.as_str(),
+                "speaker_0",
+                &format!("Writer {index}"),
+                "--vault",
+                sandbox.vault().to_str().unwrap(),
+            ]);
+            std::thread::spawn(move || command.output().expect("run symdesk"))
+        })
+        .collect();
+    for handle in handles {
+        let output = handle.join().unwrap();
+        assert!(output.status.success(), "{:?}", output);
+    }
+    let mut sequences: Vec<i64> = sandbox
+        .edit_lines()
+        .iter()
+        .map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["sequence_number"]
+                .as_i64()
+                .unwrap()
+        })
+        .collect();
+    sequences.sort_unstable();
+    assert_eq!(sequences, (1..=WRITERS as i64).collect::<Vec<_>>());
+}
+
+#[test]
 fn unknown_note_and_note_without_a_recording_are_errors_for_all_four() {
     let sandbox = Sandbox::new();
     let note = sandbox.imported();

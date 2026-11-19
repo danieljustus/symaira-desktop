@@ -34,6 +34,36 @@ xcodebuild test -project SymDesk.xcodeproj -scheme SymDeskCoreTests -destination
 
 Use a focused branch and describe the change, verification performed, and any compatibility or migration notes. Keep commits small enough to review. Pull requests should be ready for CI and should not include credentials, generated build output, local vault data, or audit artifacts.
 
+## Working on Brain (`brain/`)
+
+Symaira Brain (`symbrain`, merged from the former `symaira-brain` repository)
+lives in `brain/` with its own Cargo workspaces, Makefile and XcodeGen project.
+Run its targets with `make -C brain <target>`. The conventions, crate layout
+and boundary rules are in [brain/AGENTS.md](brain/AGENTS.md); this file only
+covers setup and process.
+
+- [rustup](https://rustup.rs); the toolchain pinned in `brain/rust-toolchain.toml`
+  is installed automatically.
+- For `make -C brain rust-check`: `cargo install cargo-audit --version 0.22.2 --locked`
+  and `cargo install cargo-deny --version 0.20.2 --locked`.
+
+```sh
+make -C brain build       # release symbrain binary
+make -C brain test        # cargo test --workspace
+make -C brain lint        # rustfmt check + clippy -D warnings
+make -C brain fmt         # cargo fmt --all
+make -C brain fmt-check   # fail if rustfmt would change any file
+make -C brain rust-check  # complete gate, as in CI
+make -C brain parity-smoke init-differential   # frozen Go-transcript replays
+```
+
+Brain's CI is `.github/workflows/brain-ci.yml` (plus the `brain-browse-*.yml`
+workflows). Its jobs start on every pull request and skip themselves when the
+change set does not touch `brain/` (`brain/scripts/ci-changed-areas.sh`).
+Keep commits focused, reference the issue a PR addresses (e.g. `Closes #123`),
+and make sure `make -C brain test` and `make -C brain lint` pass before
+requesting review.
+
 ## Reporting security issues
 
 Do not open a public issue for a suspected vulnerability. Follow [SECURITY.md](.github/SECURITY.md) instead.

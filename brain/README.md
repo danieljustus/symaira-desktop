@@ -611,7 +611,7 @@ new implementation without migration.
 
 symbrain's job is **least exposure**, not call-time hardening — see the
 boundary table above. The vulnerability-report scope for each shipped module
-(gateway, Browse, Operate) is in [.github/SECURITY.md](.github/SECURITY.md#scope).
+(gateway, Browse, Operate) is in [.github/SECURITY.md](../.github/SECURITY.md#scope).
 Concretely:
 
 - **What it protects against:** an over-broad harness connection seeing or
@@ -640,7 +640,7 @@ Concretely:
   timeout; a missing one is a `doctor` warning, never a hard failure.
 
 Found a security issue? Please report it privately rather than opening a
-public issue — see [SECURITY.md](.github/SECURITY.md) for how to report it.
+public issue — see [SECURITY.md](../.github/SECURITY.md) for how to report it.
 
 ## XDG paths
 
@@ -729,7 +729,7 @@ measured scope](scripts/rust-coverage/README.md).
 
 See [AGENTS.md](AGENTS.md) for coding conventions, package layout, and the
 full architectural boundary rules referenced above. See
-[CONTRIBUTING.md](.github/CONTRIBUTING.md) for the PR process, and
+[CONTRIBUTING.md](../CONTRIBUTING.md#working-on-brain-brain) for the PR process, and
 [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md) for community
 expectations.
 

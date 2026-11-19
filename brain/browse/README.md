@@ -271,7 +271,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-See the [CI workflow](../.github/workflows/ci.yml) for Browse's CLI/MCP smoke
+See the [CI workflow](../../.github/workflows/brain-ci.yml) for Browse's CLI/MCP smoke
 checks and the native browse workflows.
 
 Changes to the default branch are squash-merged only.
@@ -279,7 +279,7 @@ Changes to the default branch are squash-merged only.
 ## Contributing · Security · License
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — contribution workflow
-- [SECURITY.md](../.github/SECURITY.md) — security reporting policy
+- [SECURITY.md](../../.github/SECURITY.md) — security reporting policy
 - [AGENTS.md](../AGENTS.md) — repository rules for contributors and agents
 
 Licensed under the Apache-2.0 license. See [LICENSE](../LICENSE).

@@ -1,9 +1,19 @@
 name: Feature request
-description: Propose a focused improvement to SymDesk
+description: Propose a focused improvement to Symaira Desktop or Symaira Brain
 title: "feature: "
 labels:
   - feature
 body:
+  - type: dropdown
+    id: product
+    attributes:
+      label: Product
+      options:
+        - Desktop (symdesk / SymDesk app)
+        - Brain (symbrain / symbrowse / symguard / Operate / Scope / Brain app)
+        - Not sure
+    validations:
+      required: true
   - type: textarea
     id: problem
     attributes:

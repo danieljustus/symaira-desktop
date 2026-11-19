@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem in SymDesk
+description: Report a reproducible problem in Symaira Desktop or Symaira Brain
 title: "bug: "
 labels:
   - bug
@@ -8,6 +8,17 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report a bug. Please remove sensitive vault data from examples.
+  - type: dropdown
+    id: product
+    attributes:
+      label: Product
+      description: Desktop (symdesk, the SymDesk app) or Brain (symbrain, symbrowse, symguard, Operate, Scope and the Symaira Brain app, sources in brain/).
+      options:
+        - Desktop (symdesk / SymDesk app)
+        - Brain (symbrain / symbrowse / symguard / Operate / Scope / Brain app)
+        - Not sure
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
@@ -43,6 +54,6 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include OS, architecture, and whether the CLI or app is affected.
+      description: Include OS, architecture, and whether the CLI or app is affected. For Brain also the `symbrain version` output and the harness (Claude Code, Cursor, etc.).
     validations:
       required: true

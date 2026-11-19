@@ -30,3 +30,12 @@
 /internal/vault/ @danieljustus
 /internal/permissions/ @danieljustus
 /internal/selfhost/ @danieljustus
+
+# Brain (brain/) — portable agent context/control: Rust workspaces, Browse,
+# Operate, Scope, SwiftUI apps. Merged from symaira-brain.
+/brain/ @danieljustus
+/brain/rust/ @danieljustus
+/brain/browse/ @danieljustus
+/brain/guard/ @danieljustus
+/brain/Sources/ @danieljustus
+/brain/.github/ @danieljustus

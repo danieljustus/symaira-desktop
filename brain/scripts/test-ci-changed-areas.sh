@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 #
-# Table test for scripts/ci-changed-areas.sh, run by the `changes` job in
-# .github/workflows/ci.yml before it selects macOS jobs. Runs in a throwaway
-# git repository so the "referenced" check sees real tracked files.
+# Table test for brain/scripts/ci-changed-areas.sh, run by the `changes` job in
+# .github/workflows/brain-ci.yml before it selects Brain jobs. Runs in a
+# throwaway git repository whose brain/ directory stands in for the Brain root,
+# so the "referenced" check sees real tracked files. Paths are repository
+# relative (as `git diff --name-only` prints them): Brain files carry the
+# brain/ prefix, everything else is Desktop or shared.
 set -euo pipefail
 
 script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ci-changed-areas.sh"
@@ -11,20 +14,23 @@ trap 'rm -rf "$repo"' EXIT
 
 cd "$repo"
 git init -q
-mkdir -p docs/adr internal/x scripts Sources/A
-echo "# guide" > docs/adr/guide.md
-echo "# unreferenced" > docs/adr/lonely.md
-echo "see docs/adr/guide.md" > scripts/uses-doc.sh
-echo "see README.md" > scripts/uses-readme.sh
-echo "readme" > README.md
-echo "package x" > internal/x/x.go
-echo "swift" > Sources/A/A.swift
+mkdir -p brain/docs/adr brain/internal/x brain/scripts brain/Sources/A crates/x
+echo "# guide" > brain/docs/adr/guide.md
+echo "# unreferenced" > brain/docs/adr/lonely.md
+echo "see docs/adr/guide.md" > brain/scripts/uses-doc.sh
+echo "see README.md" > brain/scripts/uses-readme.sh
+echo "readme" > brain/README.md
+echo "package x" > brain/internal/x/x.go
+echo "swift" > brain/Sources/A/A.swift
+# A Desktop file with the same name must not make a Brain document count as code.
+echo "see docs/adr/lonely.md" > crates/x/uses-brain-doc.sh
 git add -A
 git -c user.name=test -c user.email=test@example.invalid commit -q -m fixture
 
 failures=0
+export CI_AREAS_BRAIN_DIR="$repo/brain"
 
-# expect "<native> <gui>" <changed path>...
+# expect "<native> <gui> <brain>" <changed path>...
 expect() {
   local want="$1"; shift
   local got
@@ -35,43 +41,62 @@ expect() {
   fi
 }
 
-# Empty change set and unknown paths cannot skip anything.
-expect "true true"
-expect "true true" foo/unknown.txt
-expect "true true" .github/workflows/ci.yml
-expect "true true" .github/workflows/browse-daemon-native.yml
-expect "true true" .gitattributes
-expect "true true" scripts/ci-changed-areas.sh
-expect "true true" scripts/test-ci-changed-areas.sh
-expect "true true" scripts/check-app-icons.sh
-expect "true true" Sources/A/A.swift
-expect "true true" Tests/SymBrainCoreTests/X.swift
-expect "true true" project.yml
-expect "true true" assets/app-icon/AppIcon.icon/icon.json
-expect "true true" SymBrain.xcodeproj/project.pbxproj
+# Empty change set and unknown paths under brain/ cannot skip anything.
+expect "true true true"
+expect "true true true" brain/foo/unknown.txt
+expect "true true true" brain/.gitattributes
+expect "true true true" brain/scripts/ci-changed-areas.sh
+expect "true true true" brain/scripts/test-ci-changed-areas.sh
+expect "true true true" brain/scripts/check-app-icons.sh
+expect "true true true" brain/Sources/A/A.swift
+expect "true true true" brain/Tests/SymBrainCoreTests/X.swift
+expect "true true true" brain/project.yml
+expect "true true true" brain/assets/app-icon/AppIcon.icon/icon.json
+expect "true true true" brain/SymBrain.xcodeproj/project.pbxproj
+expect "true true true" brain/.github/tests/test_make_gate.py
+
+# The Brain workflows in the repository root are CI wiring: every Brain job.
+expect "true true true" .github/workflows/brain-ci.yml
+expect "true true true" .github/workflows/brain-browse-daemon-native.yml
 
 # Native-only paths keep native jobs and skip the gui job.
-expect "true false" internal/x/x.go
-expect "true false" go.mod
-expect "true false" Cargo.lock
-expect "true false" Makefile
-expect "true false" rust/symbrain-cli/src/main.rs
-expect "true false" migration/evidence/a.json
-expect "true false" scripts/rust-differential.py
+expect "true false true" brain/internal/x/x.go
+expect "true false true" brain/go.mod
+expect "true false true" brain/Cargo.lock
+expect "true false true" brain/Makefile
+expect "true false true" brain/rust/symbrain-cli/src/main.rs
+expect "true false true" brain/migration/evidence/a.json
+expect "true false true" brain/scripts/rust-differential.py
+expect "true false true" brain/browse/crates/x/src/lib.rs
 
-# Inert documentation skips every macOS job.
-expect "false false" docs/adr/lonely.md
-expect "false false" .github/dependabot.yml
-expect "false false" LICENSE
-expect "false false" docs/adr/lonely.md .github/ISSUE_TEMPLATE/bug.md
+# Inert Brain documentation skips every macOS job; non-macOS Brain jobs still run.
+expect "false false true" brain/docs/adr/lonely.md
+expect "false false true" brain/LICENSE
+expect "false false true" brain/docs/adr/lonely.md brain/CHANGELOG.md
 
-# Inert paths that are referenced by code count as code.
-expect "true true" docs/adr/guide.md
-expect "true true" README.md
+# Desktop and shared repository files never trigger a Brain job.
+expect "false false false" crates/x/src/lib.rs
+expect "false false false" Sources/SymDeskApp/App.swift
+expect "false false false" Cargo.lock
+expect "false false false" README.md
+expect "false false false" .github/workflows/ci.yml
+expect "false false false" .github/workflows/release.yml
+expect "false false false" .github/workflows/container.yml
+expect "false false false" .github/dependabot.yml
+expect "false false false" .github/ISSUE_TEMPLATE/bug.yml
+expect "false false false" docs/brain.md crates/x/src/lib.rs
 
-# One unknown path in a mixed set forces everything.
-expect "true true" docs/adr/lonely.md foo/unknown.txt
-expect "true false" docs/adr/lonely.md internal/x/x.go
+# Inert Brain paths that are referenced by Brain code count as code; a reference
+# from a Desktop file does not.
+expect "true true true" brain/docs/adr/guide.md
+expect "true true true" brain/README.md
+
+# One unknown Brain path in a mixed set forces everything; Desktop paths in the
+# set neither add nor hide anything.
+expect "true true true" brain/docs/adr/lonely.md brain/foo/unknown.txt
+expect "true false true" brain/docs/adr/lonely.md brain/internal/x/x.go
+expect "true false true" crates/x/src/lib.rs brain/internal/x/x.go
+expect "false false true" crates/x/src/lib.rs brain/docs/adr/lonely.md
 
 if [ "$failures" -ne 0 ]; then
   exit 1

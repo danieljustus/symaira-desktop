@@ -28,7 +28,7 @@ version = "0.16.1"
 edition = "2024"
 rust-version = "1.98"
 license = "Apache-2.0"
-repository = "https://github.com/danieljustus/symaira-brain"
+repository = "https://github.com/danieljustus/symaira-desktop"
 
 [workspace.dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }

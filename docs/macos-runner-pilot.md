@@ -55,7 +55,7 @@ is not VM isolation and must never be trusted with arbitrary external code.
 | `ci.yml / pdf-mcp-native` | `${{ matrix.os }}` | CI pilot |
 | `ci.yml / app` | `macos-26` | Hosted: the LaunchAgent session cannot host the Xcode test runner ("test runner hung before establishing connection") |
 | `ci.yml / app-ios` | `macos-26` | Hosted: no iPhone simulator installed on the MacBook runner |
-| `release.yml / release-cli` | `macos-15` | Unchanged: release/signing excluded |
+| `release.yml / release` | `macos-15` | Unchanged: release/signing excluded (the former `release-cli` job, now also signing the Brain workers) |
 | `release.yml / release-macos-app` | `macos-15` | Unchanged: release/signing excluded |
 | `release.yml / release-ios-testflight` | `macos-15` | Unchanged: release/signing excluded |
 | `release.yml / bump-homebrew-cask` | `macos-15` | Unchanged: release/signing excluded |

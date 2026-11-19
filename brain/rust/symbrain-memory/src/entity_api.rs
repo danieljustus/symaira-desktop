@@ -1,0 +1,241 @@
+//! Additive entity API for embedders (Desktop): look up, ensure and relate
+//! entities **by name**, resolving the ids that are already stored.
+//!
+//! Entities enter the store under three id schemes: UUIDs from the CLI write
+//! path (`cli_entity::link_bytes`), `memory-<sha256[..32]>` from the MCP
+//! `relate` tool and arbitrary ids replicated by sync. [`Store::relate`]
+//! derives the stable-hash id from the name and ignores the insert when the
+//! name already exists under another id, so its relation row then points at an
+//! id that is not in `entities` (foreign key failure). That behaviour is sealed
+//! by the MCP oracles and is deliberately left alone; [`Store::relate_named`]
+//! resolves the stored ids instead.
+//!
+//! # Mapping of the legacy `symmemory` calls
+//!
+//! The 30 recorded calls in `testdata/port/ai/compose-memory.json` (the Go-era
+//! `symmemory` binary Desktop shelled out to) map as follows:
+//!
+//! | Desktop call | Legacy argv | This API |
+//! |---|---|---|
+//! | `ShowEntity(name)` | `entity show <name> --output json`, exit 1 + `entity not found` when absent | [`Store::entity_by_name`]; `Ok(None)` is the "not found" case |
+//! | `EnsureEntity(name, type)` | `entity show`, then `entity add <name> --type <t>` when absent, then `entity show` again | [`Store::ensure_entity`]: one call, same result |
+//! | `EnsureEntity` mode `race` (`add` fails with `unique constraint`, the following `show` succeeds) | | a lost insert race is not an error: the winner's row is returned with `created == false` |
+//! | `RelateEntities(from, rel, to)` | `entity relate <from> <rel> <to>` | [`Store::relate_named`] (argument order `from, relation, to`, unlike [`Store::relate`]'s `from, to, relation`) |
+//!
+//! Semantics fixed here because the archived binary is gone (unverified
+//! against it; defined by the recorded calls and the store's own rules):
+//!
+//! * **Type default.** Desktop always passes a type. A blank type becomes
+//!   `other`, the type of every implicitly created entity (`link_bytes`,
+//!   `relate`). The type is not validated.
+//! * **Duplicates.** Names are unique case-insensitively (`entities.name` is
+//!   `UNIQUE COLLATE NOCASE`) and lookups also match aliases
+//!   (`entities_aliases`), exactly like `Store::resolve_entity_id`. Ensuring an
+//!   existing entity returns it unchanged: type and description are **not**
+//!   updated and no audit row is written (the recorded `EnsureEntity` call on
+//!   an existing `Ann` issues only `entity show`).
+//! * **Whitespace.** Names are trimmed; a blank name is
+//!   `StoreError::Invalid`, except in `entity_by_name`, where it cannot match
+//!   and yields `Ok(None)` (recorded `ResolveCandidates` with `"   "`).
+//! * **New ids** are UUIDs (the CLI write path), never derived from the name.
+//!
+//! `set --value … --entities a,b` needs no new method: the entity names go in
+//! `SetOptions::entities` and are linked best-effort by the existing path.
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+
+use crate::model::{Store, StoreError};
+
+const DEFAULT_TYPE: &str = "other";
+
+/// Outcome of [`Store::ensure_entity`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnsuredEntity {
+    /// The stored row, shaped like [`Store::entities`] items.
+    pub entity: Value,
+    /// `true` when this call inserted the row.
+    pub created: bool,
+}
+
+impl Store {
+    /// Looks an entity up by name, then by alias (case-insensitive), the way
+    /// `symmemory entity show <name>` did. A blank or unknown name is `None`.
+    ///
+    /// The row has the keys of [`Store::entities`] items.
+    ///
+    /// # Errors
+    /// Returns a `StoreError` when SQLite access fails or an entity row is
+    /// unreadable (the shipped scan diagnostics).
+    pub fn entity_by_name(&self, name: &str) -> Result<Option<Value>, StoreError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.lock()?;
+        let Some(id) = crate::cli_entity::resolve(&conn, name.as_bytes())? else {
+            return Ok(None);
+        };
+        Ok(entity_row(&conn, &id)?)
+    }
+
+    /// Returns the entity called `name` (or aliased so), creating it with
+    /// `entity_type` when absent and writing the `entity_create` audit row
+    /// exactly like the implicit creation of `cli_entity::link_bytes`.
+    ///
+    /// Idempotent: an existing entity is returned unchanged with
+    /// `created == false`.
+    ///
+    /// # Errors
+    /// `StoreError::Invalid` for a blank name; SQLite failures otherwise.
+    pub fn ensure_entity(
+        &self,
+        name: &str,
+        entity_type: &str,
+        actor: &str,
+    ) -> Result<EnsuredEntity, StoreError> {
+        self.ensure_entity_with_audit(name, entity_type, actor, true)
+    }
+
+    /// [`Store::ensure_entity`] with the `retention.audit_log_enabled` gate:
+    /// with `audit_enabled == false` the `entity_create` row is skipped, as
+    /// the CLI write path does.
+    ///
+    /// # Errors
+    /// `StoreError::Invalid` for a blank name; SQLite failures otherwise.
+    pub fn ensure_entity_with_audit(
+        &self,
+        name: &str,
+        entity_type: &str,
+        actor: &str,
+        audit_enabled: bool,
+    ) -> Result<EnsuredEntity, StoreError> {
+        let name = required(name, "entity_ensure", "name")?;
+        let mut conn = self.lock()?;
+        let transaction = conn.transaction()?;
+        let (id, created) = ensure_in(&transaction, name, entity_type, actor, audit_enabled)?;
+        let entity = entity_row(&transaction, &id)?
+            .ok_or_else(|| StoreError::Invalid(format!("entity {name:?} vanished after insert")))?;
+        transaction.commit()?;
+        Ok(EnsuredEntity { entity, created })
+    }
+
+    /// Creates the relation `from --relation--> to` between **stored**
+    /// entities, resolving each endpoint by name or alias to the id it already
+    /// has (UUID, sync or stable-hash id) and creating a missing endpoint as
+    /// an `other` entity with an `entity_create` audit row.
+    ///
+    /// Idempotent per `(from, to, relation)`: a repeat only bumps
+    /// `updated_at`. Unlike [`Store::relate`] the arguments are
+    /// `from, relation, to` and ids are never derived from names.
+    ///
+    /// Returns `{"from","relation","to","from_id","to_id"}`.
+    ///
+    /// # Errors
+    /// `StoreError::Invalid` when an argument is blank; SQLite failures
+    /// otherwise (nothing is kept on failure).
+    pub fn relate_named(
+        &self,
+        from: &str,
+        relation: &str,
+        to: &str,
+        actor: &str,
+    ) -> Result<Value, StoreError> {
+        let from = required(from, "entity_relate", "from")?;
+        let relation = required(relation, "entity_relate", "relation")?;
+        let to = required(to, "entity_relate", "to")?;
+        let mut conn = self.lock()?;
+        let transaction = conn.transaction()?;
+        let (from_id, _) = ensure_in(&transaction, from, DEFAULT_TYPE, actor, true)?;
+        let (to_id, _) = ensure_in(&transaction, to, DEFAULT_TYPE, actor, true)?;
+        let now = crate::gotime::format(chrono::Utc::now());
+        let id = crate::entity::stable_id(&["relation", &from_id, &to_id, relation]);
+        transaction.execute(
+            "INSERT INTO entity_relations(from_entity_id,to_entity_id,relation_type,created_by,created_at,id,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(from_entity_id,to_entity_id,relation_type) DO UPDATE SET updated_at=excluded.updated_at",
+            params![from_id, to_id, relation, actor, now, id, now],
+        )?;
+        transaction.commit()?;
+        Ok(json!({
+            "from": from, "relation": relation, "to": to,
+            "from_id": from_id, "to_id": to_id,
+        }))
+    }
+}
+
+fn required<'a>(value: &'a str, tool: &str, field: &str) -> Result<&'a str, StoreError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(StoreError::Invalid(format!(
+            "invalid arguments for '{tool}': '{field}' is required"
+        )));
+    }
+    Ok(value)
+}
+
+/// Resolves `name` (then alias) or inserts it; returns `(id, created)`.
+fn ensure_in(
+    conn: &Connection,
+    name: &str,
+    entity_type: &str,
+    actor: &str,
+    audit_enabled: bool,
+) -> Result<(String, bool), StoreError> {
+    if let Some(id) = crate::cli_entity::resolve(conn, name.as_bytes())? {
+        return Ok((id, false));
+    }
+    let entity_type = match entity_type.trim() {
+        "" => DEFAULT_TYPE,
+        trimmed => trimmed,
+    };
+    let id = crate::write::new_uuid();
+    let now = crate::gotime::format(chrono::Utc::now());
+    // `OR IGNORE`: another process may have created the name since the lookup;
+    // the winner's row is returned below (recorded `EnsureEntity` mode `race`).
+    let inserted = conn.execute(
+        "INSERT OR IGNORE INTO entities(id,name,type,aliases,description,created_by,created_at,updated_at) VALUES(?,?,?,'[]','',?,?,?)",
+        params![id, name, entity_type, actor, now, now],
+    )?;
+    if inserted == 0 {
+        return match crate::cli_entity::resolve(conn, name.as_bytes())? {
+            Some(winner) => Ok((winner, false)),
+            None => Err(StoreError::Invalid(format!(
+                "entity {name:?} could not be created"
+            ))),
+        };
+    }
+    if audit_enabled {
+        let detail = format!(
+            "{{\"name\":{},\"type\":{}}}",
+            crate::gotext::json_string(name.as_bytes()),
+            crate::gotext::json_string(entity_type.as_bytes()),
+        );
+        let _ = conn.execute(
+            "INSERT INTO audit_log(id,action,target_type,target_id,actor,detail,created_at) VALUES(?,'entity_create','entity',?,CAST(? AS TEXT),?,?)",
+            params![
+                crate::write::new_uuid(),
+                id,
+                crate::set_pipeline::NullBytes(actor.as_bytes()),
+                detail,
+                crate::gotime::format(chrono::Utc::now()),
+            ],
+        );
+    }
+    Ok((id, true))
+}
+
+fn entity_row(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
+    conn.query_row(
+        "SELECT id,name,type,aliases,description,created_by,created_at,updated_at FROM entities WHERE id=?",
+        [id],
+        |row| {
+            Ok(json!({
+                "id": row.get::<_, String>(0)?, "name": row.get::<_, String>(1)?,
+                "type": row.get::<_, String>(2)?,
+                "aliases": serde_json::from_str::<Value>(&row.get::<_, String>(3)?).unwrap_or_else(|_| json!([])),
+                "description": row.get::<_, String>(4)?, "created_by": row.get::<_, String>(5)?,
+                "created_at": row.get::<_, String>(6)?, "updated_at": row.get::<_, String>(7)?
+            }))
+        },
+    )
+    .optional()
+}

@@ -21,6 +21,7 @@ pub mod context;
 pub mod discovery;
 mod embedding;
 mod entity;
+mod entity_api;
 pub mod entity_candidates;
 pub mod entity_resolve;
 pub mod evidence;
@@ -81,6 +82,9 @@ mod aging_tests;
 mod consolidation_tests;
 
 #[cfg(test)]
+mod entity_api_tests;
+
+#[cfg(test)]
 mod sync_fidelity_tests;
 
 #[cfg(test)]
@@ -97,6 +101,7 @@ pub use aging::{AgingConfig, AgingReport, decay_factor};
 pub use conflict::ConflictConfig;
 pub use conflict_llm::LlmSettings;
 pub use embedding::{EmbeddingGenerator, GeneratedEmbedding};
+pub use entity_api::EnsuredEntity;
 pub use goscan::raw_bytes;
 pub use list_rows::{MemoryListRow, RuleRow};
 pub use model::{Memory, SetOptions, Store, StoreError};

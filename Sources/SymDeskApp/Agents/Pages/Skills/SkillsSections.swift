@@ -14,7 +14,7 @@ extension SkillsPage {
                 )
                 .frame(width: 190)
                 .onChange(of: vm.targetFilter) { _, _ in Task { await vm.loadStatus() } }
-                FlowLayout {
+                BadgeFlowLayout {
                     ForEach(vm.statusReport?.summary?.badges ?? [], id: \.label) { badge in
                         SymairaBadge("\(badge.count) \(badge.label)", tone: summaryTone(badge.label))
                     }

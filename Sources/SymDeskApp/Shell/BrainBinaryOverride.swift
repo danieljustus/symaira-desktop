@@ -20,7 +20,7 @@ enum BrainBinaryOverride: Equatable {
         if trimmed.isEmpty { return .automatic }
         let expanded = SymBrainClient.expandingTilde(trimmed, home: home)
         guard expanded.hasPrefix("/") else {
-            return .invalid("Enter the full path, starting with / or ~. A relative path is never used.")
+            return .invalid("Enter the full path, starting with / or ~/. A relative path or ~user is never used.")
         }
         let path = URL(fileURLWithPath: expanded).standardizedFileURL.path
         var info = stat()

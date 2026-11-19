@@ -27,7 +27,7 @@ struct DocumentGridView: View {
 
     @State private var documents: [DocumentItem] = []
     @State private var visibleDocuments: [DocumentItem] = []
-    @State private var searchText = ""
+    @RetainedState("docs.searchText") private var searchText = ""
     @State private var isLoading = false
     @State private var selectedDoc: DocumentItem?
     @State private var showAgentSheet = false
@@ -37,14 +37,14 @@ struct DocumentGridView: View {
     @State private var isAgentRunning = false
     @State private var openDoc: DocumentItem?
 
-    @State private var sortByASN = false
+    @RetainedState("docs.sortByASN") private var sortByASN = false
     @State private var selectedPaths: Set<String> = []
     @State private var selectionAnchor: String?
     @State private var batchSummary: String?
     @State private var filterTask: Task<Void, Never>?
     @State private var refreshTask: Task<Void, Never>?
     @State private var todayString = Self.makeTodayString()
-    @State private var activeFilters: [SearchFilter] = []
+    @RetainedState("docs.activeFilters") private var activeFilters: [SearchFilter] = []
     @State private var appliedTagFilter: String? = nil
     /// PDF profiles offered in the export menu (issue #514). Empty until the
     /// core reports them, and empty stays a valid state: the plain

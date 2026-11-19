@@ -51,11 +51,44 @@ extension FocusedValues {
     }
 }
 
-/// The one command group of the area shell: View ▸ Show Workspace (⌥⌘1) and
-/// Show Agents (⌥⌘2, only while the area is visible). Digits ⌘1 to ⌘7 stay
-/// with `SymairaCommands`, which the Workspace feeds with its destinations.
+private struct AgentsDestinationKey: FocusedValueKey {
+    typealias Value = Binding<AgentsDestination>
+}
+
+extension FocusedValues {
+    /// The Agents destination binding, published only while Agents is selected.
+    var agentsDestination: Binding<AgentsDestination>? {
+        get { self[AgentsDestinationKey.self] }
+        set { self[AgentsDestinationKey.self] = newValue }
+    }
+}
+
+/// What ⌘N does: the focused page's primary action (New Memory, Sync Skills, …)
+/// when a page publishes one, otherwise New Note, which is Workspace work
+/// (`NewNoteRouting` switches to the Workspace first).
+enum NewItemRouting {
+    struct Resolved: Equatable {
+        let title: String
+        /// True: run the page's action. False: create a note.
+        let usesPage: Bool
+        let isEnabled: Bool
+    }
+
+    static let fallbackTitle = "New Note"
+
+    static func resolve(pageTitle: String?, pageEnabled: Bool) -> Resolved {
+        guard let pageTitle else { return Resolved(title: fallbackTitle, usesPage: false, isEnabled: true) }
+        return Resolved(title: pageTitle, usesPage: true, isEnabled: pageEnabled)
+    }
+}
+
+/// The command group of the area shell: View ▸ Show Workspace (⌥⌘1), Show
+/// Agents (⌥⌘2, only while the area is visible) and Refresh (⌘R, the page in
+/// front). Digits ⌘1 to ⌘7 stay with `SymairaCommands`, which the selected
+/// area feeds with its destinations.
 struct AreaCommands: Commands {
     @FocusedValue(\.areaNavigation) private var navigation
+    @FocusedValue(\.refreshAction) private var refresh
 
     struct Entry: Equatable {
         let area: DeskArea
@@ -87,6 +120,10 @@ struct AreaCommands: Commands {
                     Button(entry.title) { navigation.selection.wrappedValue = entry.area }
                         .keyboardShortcut(KeyEquivalent(entry.digit), modifiers: [.command, .option])
                 }
+                Divider()
+                Button("Refresh") { refresh?.perform() }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .disabled(refresh == nil)
             }
         }
     }
@@ -102,9 +139,20 @@ struct MainWindowMount<Shell: View, Fallback: View>: View {
     @ViewBuilder let shell: () -> Shell
     @ViewBuilder let fallback: () -> Fallback
 
-    @ObservedObject private var agents = AgentsAreaState.shared
+    @ObservedObject private var agents: AgentsAreaState
     @SceneStorage(DeskArea.storageKey) private var storedArea = DeskArea.workspace.rawValue
     @State private var agentsWasVisible = false
+
+    /// `agents` is the live state of the app; tests pass their own.
+    init(
+        vaultConfigured: Bool, agents: AgentsAreaState = .shared,
+        @ViewBuilder shell: @escaping () -> Shell, @ViewBuilder fallback: @escaping () -> Fallback
+    ) {
+        self.vaultConfigured = vaultConfigured
+        self.shell = shell
+        self.fallback = fallback
+        _agents = ObservedObject(wrappedValue: agents)
+    }
 
     private var agentsVisible: Bool {
         agents.isVisible(inside: storedArea == DeskArea.agents.rawValue, wasVisible: agentsWasVisible)

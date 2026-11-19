@@ -15,9 +15,11 @@ enum DeskPreferenceKey {
 /// can open the window on the right page.
 struct DeskSettingsView: View {
     @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var selectedTab: DeskSettingsTab = .general
+    /// The Agents tab appears together with the Agents area (`DeskSettingsHost`).
+    var agentsTabVisible = false
 
     private var tabs: [DeskSettingsTab] {
-        DeskSettingsTab.available(agentsAvailable: AgentsAreaGate.pagesAvailable())
+        DeskSettingsTab.available(agentsAvailable: agentsTabVisible)
     }
 
     var body: some View {

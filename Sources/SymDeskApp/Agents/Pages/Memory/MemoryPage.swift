@@ -4,7 +4,7 @@ import SymBrainCore
 
 /// Memory: the facts and rules agents keep across sessions.
 ///
-/// Screen card — Destination: Memory (4 of 7). Job: find, inspect and add
+/// Screen card — Destination: Agents ▸ Memory. Job: find, inspect and add
 /// memories; primary action New Memory. Data: embedded memory store through
 /// `symbrain memory` (list/search, rules, query log, doctor), loaded on open
 /// and ⌘R. States: opening the store, CLI not found, store error with Retry,
@@ -81,6 +81,18 @@ struct MemoryPage: View {
         Task { await vm.refresh() }
     }
 
+    /// A failed first load shows its error in the list's place (with Retry), so
+    /// the notice above the section would say it twice.
+    private var errorStandsInTheList: Bool {
+        guard section == .memories else { return false }
+        if case .failed = PageLoad.listPhase(
+            isLoading: vm.isLoading, error: vm.errorMessage, detail: vm.errorDetail, isEmpty: vm.memories.isEmpty)
+        {
+            return true
+        }
+        return false
+    }
+
     @ViewBuilder
     private var content: some View {
         switch vm.availability {
@@ -91,10 +103,10 @@ struct MemoryPage: View {
         case .missing:
             SymairaPageEmpty(
                 icon: .productBrain,
-                title: "Symaira Brain CLI Not Found",
+                title: "Symaira Brain Is Not Installed",
                 message: "Memory runs inside the symbrain CLI. Install it, then refresh this page."
             ) {
-                CommandLineView(vm.homebrewCommand).frame(maxWidth: 420)
+                CopyableCommandView(vm.homebrewCommand).frame(maxWidth: 420)
             }
         case .failed(let message):
             SymairaPageState(state: SymairaPageLoadState<Void>.failed(message), loading: "", retry: refresh) { _ in
@@ -102,7 +114,7 @@ struct MemoryPage: View {
             }
         case .ready:
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
-                if let error = vm.errorMessage {
+                if let error = vm.errorMessage, !errorStandsInTheList {
                     SymairaNotice(
                         message: [error, vm.errorDetail].compactMap { $0 }.joined(separator: "\n"),
                         tone: .critical

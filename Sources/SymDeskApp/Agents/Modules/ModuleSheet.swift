@@ -138,7 +138,7 @@ private struct ModuleSheetBody<Model: ManagedModuleModel, Probes: View>: View {
                     message: "Brain manages no \(module.binary) binary while the module is off. Turning it on exposes nothing until a profile names it.",
                     tone: .informative
                 )
-                CommandLineView(vm.enableCommand)
+                CopyableCommandView(vm.enableCommand)
             } else if vm.availability == .missing {
                 setup
             } else {
@@ -185,7 +185,7 @@ private struct ModuleSheetBody<Model: ManagedModuleModel, Probes: View>: View {
                 message: "Build it from a local Symaira Brain checkout, or run the command below in Terminal.",
                 tone: .warning
             )
-            CommandLineView(vm.setupCommand)
+            CopyableCommandView(vm.setupCommand)
             if vm.isBuilding {
                 SymairaLoadingState("Building \(module.binary) from source… this can take a few minutes.")
             } else {

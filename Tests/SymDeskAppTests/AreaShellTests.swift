@@ -52,7 +52,7 @@ final class AreaShellTests: XCTestCase {
         await probe.refresh { throw CLIRunnerError.binaryNotFound(tool: "symbrain") }.value
         let visible = AreaVisibility.agentsVisible(
             mode: AgentsAreaMode.stored(in: defaults), detected: probe.detected,
-            pagesAvailable: true, inside: false, wasVisible: false)
+            inside: false, wasVisible: false)
         let areas = AreaVisibility.visibleAreas(agentsVisible: visible)
         XCTAssertEqual(areas, [.workspace])
         XCTAssertFalse(AreaVisibility.showsSwitcher(areas), "no switcher is drawn")
@@ -177,20 +177,37 @@ final class AreaShellTests: XCTestCase {
         XCTAssertEqual(AgentsPreferenceKey.detected, "agents.detected")
         XCTAssertEqual(AgentsPreferenceKey.detectedAt, "agents.detectedAt")
         XCTAssertEqual(AgentsPreferenceKey.binaryPathOverride, "brain.binaryPathOverride")
-        XCTAssertEqual(AgentsAreaGate.debugFlagKey, "agents.debugArea")
     }
 
-    /// Release: the Agents area has no pages, so Settings has the tabs it
-    /// had before the area shell (review I1; no release UI change).
-    func testWithoutPagesTheSettingsTabsAreTheOnesTheAppAlwaysHad() {
+    /// Automatic with no harness (no `symbrain`): Settings has the tabs the app
+    /// had before the area shell. With the area, the Agents tab joins.
+    func testWithoutTheAreaTheSettingsTabsAreTheOnesTheAppAlwaysHad() {
         let shipped = ["general", "rules", "searchIndex", "companionTools"]
         XCTAssertEqual(DeskSettingsTab.available(agentsAvailable: false).map(\.rawValue), shipped)
-        XCTAssertFalse(AgentsAreaGate.pagesAvailable(flag: true, isDebugBuild: false))
         // A stored Agents selection falls back to General when the tab is absent.
         let tabs = DeskSettingsTab.available(agentsAvailable: false)
         XCTAssertEqual(DeskSettingsTab.agents.resolved(in: tabs), .general)
         XCTAssertEqual(DeskSettingsTab.rules.resolved(in: tabs), .rules)
         XCTAssertEqual(DeskSettingsTab.agents.resolved(in: DeskSettingsTab.available(agentsAvailable: true)), .agents)
+    }
+
+    /// The live state decides the tab: nothing found hides it, a found harness
+    /// shows it, off keeps it.
+    func testTheSettingsTabFollowsTheLiveAreaState() async {
+        let defaults = makeDefaults()
+        let probe = AgentsProbe(defaults: defaults)
+        let connection = BrainConnection(
+            defaults: defaults, probe: probe, clientFactory: { _ in BrainConnection.makeClient(overridePath: "") })
+        let state = AgentsAreaState(connection: connection, defaults: defaults)
+        XCTAssertFalse(state.showsSettingsTab)
+        await probe.refresh { [AgentsProbe.Harness(name: "Claude Code", configFound: true)] }.value
+        XCTAssertTrue(state.showsSettingsTab)
+        await probe.refresh { [] }.value
+        XCTAssertFalse(state.showsSettingsTab)
+        defaults.set("off", forKey: AgentsPreferenceKey.areaMode)
+        XCTAssertTrue(state.showsSettingsTab)
+        defaults.set("on", forKey: AgentsPreferenceKey.areaMode)
+        XCTAssertTrue(state.showsSettingsTab)
     }
 
     // MARK: - Commands that act on the Workspace
@@ -210,7 +227,7 @@ final class AreaShellTests: XCTestCase {
         let probe = AgentsProbe(defaults: defaults)
         let connection = BrainConnection(
             defaults: defaults, probe: probe, clientFactory: { _ in BrainConnection.makeClient(overridePath: "") })
-        let state = AgentsAreaState(connection: connection, defaults: defaults, pagesAvailable: true)
+        let state = AgentsAreaState(connection: connection, defaults: defaults)
 
         // Nothing detected: one area, today's window.
         var shell = state.shell(storedArea: "agents", wasVisible: false, vaultConfigured: true, coreReady: true)
@@ -253,18 +270,27 @@ final class AreaShellTests: XCTestCase {
         XCTAssertEqual(shell.visibleAreas, [.workspace])
     }
 
-    func testWithoutPagesTheWindowIsAlwaysTheWorkspace() async {
-        let defaults = makeDefaults()
-        defaults.set("on", forKey: AgentsPreferenceKey.areaMode)
-        let probe = AgentsProbe(defaults: defaults)
-        let connection = BrainConnection(
-            defaults: defaults, probe: probe, clientFactory: { _ in BrainConnection.makeClient(overridePath: "") })
-        let state = AgentsAreaState(connection: connection, defaults: defaults, pagesAvailable: false)
-        await probe.refresh { [AgentsProbe.Harness(name: "Claude Code", configFound: true)] }.value
-        let shell = state.shell(storedArea: "agents", wasVisible: true, vaultConfigured: true, coreReady: true)
-        XCTAssertEqual(shell.visibleAreas, [.workspace])
-        XCTAssertEqual(shell.area, .workspace)
-        XCTAssertFalse(shell.showsSwitcher)
+    func testAgentsDestinationCommandsFollowTheSelectedArea() {
+        let workspace = AreaShell(agentsVisible: true, storedArea: "workspace", vaultConfigured: true, coreReady: true)
+        XCTAssertTrue(workspace.publishesDestinationCommands)
+        XCTAssertFalse(workspace.publishesAgentsDestinationCommands)
+        let agents = AreaShell(agentsVisible: true, storedArea: "agents", vaultConfigured: true, coreReady: true)
+        XCTAssertFalse(agents.publishesDestinationCommands)
+        XCTAssertTrue(agents.publishesAgentsDestinationCommands)
+    }
+
+    /// ⌘N: a page's primary action while one is in front, otherwise New Note.
+    func testNewItemRoutingPrefersThePagesPrimaryAction() {
+        XCTAssertEqual(
+            NewItemRouting.resolve(pageTitle: nil, pageEnabled: true),
+            .init(title: "New Note", usesPage: false, isEnabled: true))
+        XCTAssertEqual(
+            NewItemRouting.resolve(pageTitle: "New Memory", pageEnabled: true),
+            .init(title: "New Memory", usesPage: true, isEnabled: true))
+        XCTAssertEqual(
+            NewItemRouting.resolve(pageTitle: "New Memory", pageEnabled: false),
+            .init(title: "New Memory", usesPage: true, isEnabled: false),
+            "a disabled page action never falls back to creating a note")
     }
 
     // MARK: - Accessibility labels of the area buttons

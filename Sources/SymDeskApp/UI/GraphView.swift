@@ -6,10 +6,10 @@ struct GraphView: View {
     @EnvironmentObject var core: DeskCore
     @State private var graphData: GraphData?
     @State private var nodePositions: [String: CGPoint] = [:]
-    @State private var filterText = ""
+    @RetainedState("graph.filterText") private var filterText = ""
     @State private var canvasSize = CGSize.zero
-    @State private var zoomScale: CGFloat = 1
-    @State private var panOffset = CGSize.zero
+    @RetainedState("graph.zoomScale") private var zoomScale: CGFloat = 1
+    @RetainedState("graph.panOffset") private var panOffset = CGSize.zero
     @State private var dragOrigin: CGSize?
     @State private var magnificationOrigin: CGFloat?
 

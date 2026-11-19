@@ -5,8 +5,8 @@ import SymairaTheme
 
 /// Reachability of the `symbrain` CLI, shown persistently in the Agents
 /// sidebar and in Settings (STATE-4) so an unreachable backend is never only
-/// a silent empty page. Copied from the Brain app's `AppStatus` (the Brain app
-/// keeps building from `brain/` until A5).
+/// a silent empty page. The Brain app (which keeps building until A5)
+/// compiles this same file in place; there is one `AppStatus`.
 @MainActor
 final class AppStatus: ObservableObject {
     enum State: Equatable {
@@ -21,6 +21,27 @@ final class AppStatus: ObservableObject {
     @Published private(set) var state: State = .checking
     private var probe: Task<VersionInfo, Error>?
 
+    /// How long `symbrain version --json` may take before the status reads
+    /// "not responding".
+    static let defaultTimeout: Duration = .seconds(10)
+    private let timeout: Duration
+
+    init(timeout: Duration = AppStatus.defaultTimeout) {
+        self.timeout = timeout
+    }
+
+    /// `symbrain version --json` through `ProbeProcess`, with a hard bound: a
+    /// binary that hangs or ignores SIGTERM is killed (process group, SIGKILL
+    /// after the grace period) and reported, never waited for.
+    nonisolated static func version(client: SymBrainClient, timeout: Duration) async throws -> VersionInfo {
+        guard let binary = client.resolveBinary() else {
+            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+        }
+        return try await ProbeProcess.bounded(timeout: timeout) {
+            try await ProbeProcess.runDecoding(VersionInfo.self, executable: binary, arguments: ["version", "--json"])
+        }
+    }
+
     /// The probe runs in its own task: SwiftUI cancels a view's `.task` when
     /// the window rebuilds during launch, and a cancelled probe must not read
     /// as "CLI not responding". A newer refresh supersedes an older one.
@@ -30,7 +51,8 @@ final class AppStatus: ObservableObject {
     /// path) puts `.checking` there until the answer arrives.
     func refresh(client: SymBrainClient, showsChecking: Bool = false) async {
         probe?.cancel()
-        let task = Task { try await client.version() }
+        let timeout = timeout
+        let task = Task { try await Self.version(client: client, timeout: timeout) }
         probe = task
         if showsChecking { state = .checking }
         do {
@@ -43,6 +65,8 @@ final class AppStatus: ObservableObject {
             guard probe == task else { return }
             if let cliError = error as? CLIRunnerError, case .binaryNotFound = cliError {
                 state = .missing
+            } else if error is ProbeProcess.TimedOut {
+                state = .failed("symbrain did not respond in time")
             } else {
                 state = .failed(formatError(error).message)
             }

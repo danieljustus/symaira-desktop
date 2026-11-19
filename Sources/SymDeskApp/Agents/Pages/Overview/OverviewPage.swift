@@ -4,16 +4,17 @@ import SymBrainCore
 
 /// Overview: is the gateway healthy, and what needs attention first.
 ///
-/// Screen card — Destination: Overview (1 of 7). Job: see gateway health;
-/// primary action only when Brain is not initialized (Initialize).
+/// Screen card — Destination: Agents ▸ Overview. Job: see gateway health;
+/// primary action only when the gateway is not initialized (Initialize).
 /// Data: `symbrain version` + `symbrain doctor` (live, on open and ⌘R) and
 /// the local audit log. States: running health checks, CLI not found,
 /// doctor error with Retry. Density: dashboard. Platform: macOS workspace.
 struct OverviewPage: View {
     let client: SymBrainClient
-    @Binding var destination: Destination
-
-    @EnvironmentObject private var status: AppStatus
+    /// Shows the Activity page (the host owns navigation).
+    let openActivity: () -> Void
+    /// Re-checks the CLI status line of the host after a refresh.
+    let refreshStatus: @Sendable () async -> Void
     @Environment(\.symairaTopography) private var topography
     @StateObject var vm: DashboardViewModel
     @StateObject var activity: AuditViewModel
@@ -24,9 +25,13 @@ struct OverviewPage: View {
     @State var folderError: String?
     @State var moduleSheet: ManagedModule?
 
-    init(client: SymBrainClient, destination: Binding<Destination>) {
+    init(
+        client: SymBrainClient, openActivity: @escaping () -> Void,
+        refreshStatus: @escaping @Sendable () async -> Void = {}
+    ) {
         self.client = client
-        _destination = destination
+        self.openActivity = openActivity
+        self.refreshStatus = refreshStatus
         _vm = StateObject(wrappedValue: DashboardViewModel(client: client))
         _activity = StateObject(wrappedValue: AuditViewModel(client: client))
     }
@@ -50,7 +55,7 @@ struct OverviewPage: View {
         }
         .task { await load() }
         .pageRefresh(refresh)
-        .pagePrimaryAction(needsInitialization ? PageAction("Initialize Symaira Brain", isEnabled: !isInitializing) {
+        .pagePrimaryAction(needsInitialization ? PageAction("Initialize Agents", isEnabled: !isInitializing) {
             Task { await initialize() }
         } : nil)
         .onChange(of: topographyState, initial: true) { _, state in topography?.state = state }
@@ -93,7 +98,7 @@ struct OverviewPage: View {
     private func load() async {
         async let doctor: Void = vm.refresh()
         async let calls: Void = activity.refresh()
-        async let cli: Void = status.refresh(client: client)
+        async let cli: Void = refreshStatus()
         _ = await (doctor, calls, cli)
         hasLoaded = true
     }
@@ -127,11 +132,11 @@ struct OverviewPage: View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
             SymairaPageEmpty(
                 icon: .productBrain,
-                title: "Symaira Brain CLI Not Found",
+                title: "Symaira Brain Is Not Installed",
                 message: "Install the CLI with Homebrew, then check again. A custom path can be set in Settings."
             ) {
                 VStack(spacing: SymairaSpacing.medium) {
-                    CommandLineView("brew install danieljustus/tap/symbrain")
+                    CopyableCommandView("brew install danieljustus/tap/symbrain")
                         .frame(maxWidth: 420)
                     Button(action: refresh) {
                         Label("Check Again", symairaIcon: .refresh)

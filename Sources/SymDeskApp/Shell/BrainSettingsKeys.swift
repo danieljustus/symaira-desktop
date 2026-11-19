@@ -14,31 +14,3 @@ enum AgentsPreferenceKey {
     /// `binaryPathOverride`; the one-time migration (A5) copies it here.
     static let binaryPathOverride = "brain.binaryPathOverride"
 }
-
-/// Whether the Agents area has pages that can be shown.
-///
-/// A2.2 ships the shell without Brain pages, so in every release build the
-/// area is not available: nothing is drawn, no probe runs. A Debug build
-/// shows the area (with an empty state) when launched with
-/// `-agents.debugArea YES`; the launch argument lives in the argument domain
-/// and is never persisted. A2.3 replaces the body of `pagesAvailable` with
-/// `true`.
-enum AgentsAreaGate {
-    static let debugFlagKey = "agents.debugArea"
-
-    static let isDebugBuild: Bool = {
-        #if DEBUG
-            true
-        #else
-            false
-        #endif
-    }()
-
-    static func pagesAvailable(flag: Bool, isDebugBuild: Bool = AgentsAreaGate.isDebugBuild) -> Bool {
-        isDebugBuild && flag
-    }
-
-    static func pagesAvailable(defaults: UserDefaults = .standard) -> Bool {
-        pagesAvailable(flag: defaults.bool(forKey: debugFlagKey))
-    }
-}

@@ -236,6 +236,9 @@ final class ProbeProcessTests: XCTestCase {
         let pidFile = folder.appending(path: "pid")
         let script = try makeScript(in: folder, "echo $$ > '\(pidFile.path)'\nsleep 600")
         let defaults = makeDefaults()
+        // Mode `on`: a changed path does not start a new probe (under `automatic` it
+        // does, against the new path), so the test sees only the stopped one.
+        defaults.set(AgentsAreaMode.on.rawValue, forKey: AgentsPreferenceKey.areaMode)
         let probe = AgentsProbe(defaults: defaults, timeout: .seconds(60))
         let brain = BrainConnection(defaults: defaults, probe: probe)
         brain.apply(binaryPath: script.path)
@@ -271,5 +274,58 @@ final class ProbeProcessTests: XCTestCase {
             XCTFail("broken JSON must throw")
         } catch CLIRunnerError.invalidJSON {
         }
+    }
+
+    // MARK: - Hardening (A2.2 re-review N1)
+
+    /// The parent's pipe ends are close-on-exec: another spawn in the app that
+    /// does not use CLOEXEC_DEFAULT must not inherit them and keep a pipe open.
+    func testTheParentPipeEndsAreCloseOnExec() async throws {
+        let script = try makeScript(in: try makeFolder(), "sleep 1")
+        let child = try ProbeProcess.Child.spawn(
+            executable: script.path, arguments: [], environment: ProcessInfo.processInfo.environment)
+        defer {
+            child.signalGroup(SIGKILL)
+        }
+        for (name, fd) in [("stdout", child.stdoutFD), ("stderr", child.stderrFD)] {
+            let flags = fcntl(fd, F_GETFD)
+            XCTAssertNotEqual(flags, -1, name)
+            XCTAssertNotEqual(flags & FD_CLOEXEC, 0, "\(name) read end is not close-on-exec")
+        }
+        _ = await child.wait()
+        close(child.stdoutFD)
+        close(child.stderrFD)
+    }
+
+    /// The group is signalled only while the leader is not yet reaped, and the
+    /// flag flips after the reap: a SIGKILL that arrives late is a no-op and
+    /// can never reach a recycled pid.
+    func testALateSignalAfterTheExitIsHarmless() async throws {
+        let script = try makeScript(in: try makeFolder(), "exit 0")
+        let child = try ProbeProcess.Child.spawn(
+            executable: script.path, arguments: [], environment: ProcessInfo.processInfo.environment)
+        let status = await child.wait()
+        XCTAssertEqual(status, 0)
+        close(child.stdoutFD)
+        close(child.stderrFD)
+        child.signalGroup(SIGKILL)  // after the reap: must do nothing
+        child.terminateThenKill(after: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(kill(child.pid, 0), -1)
+        XCTAssertEqual(errno, ESRCH, "no process is left under that pid")
+    }
+
+    func testAboundedOperationEndsAtTheTimeoutWithoutResumingTwice() async throws {
+        do {
+            _ = try await ProbeProcess.bounded(timeout: .milliseconds(100)) { () async throws -> Int in
+                try await Task.sleep(for: .seconds(5))
+                return 1
+            }
+            XCTFail("expected a timeout")
+        } catch is ProbeProcess.TimedOut {
+        }
+        // A cancelled timer does not fall through to the timeout.
+        let value = try await ProbeProcess.bounded(timeout: .seconds(5)) { () async throws -> Int in 7 }
+        XCTAssertEqual(value, 7)
     }
 }

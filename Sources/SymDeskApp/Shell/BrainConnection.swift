@@ -112,9 +112,7 @@ final class BrainConnection: ObservableObject {
         generation += 1
         probe.cancel()
         probe.resetBackoff()
-        if Self.shouldProbeAtLaunch(
-            mode: AgentsAreaMode.stored(in: defaults), pagesAvailable: AgentsAreaGate.pagesAvailable(defaults: defaults))
-        {
+        if Self.shouldProbeAtLaunch(mode: AgentsAreaMode.stored(in: defaults)) {
             refreshDetection()
         }
     }
@@ -158,40 +156,23 @@ final class BrainConnection: ObservableObject {
     /// `symbrain doctor --json`, with the process killed if the probe is
     /// cancelled or times out (see `ProbeProcess`).
     nonisolated static func doctorReport(binary: URL) async throws -> BrainDoctorReport {
-        let output = try await ProbeProcess.run(
-            executable: binary, arguments: ["doctor", "--json"],
-            environment: CLIRunner.augmentedEnvironment(ProcessInfo.processInfo.environment))
-        guard !output.truncated else {
-            throw CLIRunnerError.outputTruncated(size: ProbeProcess.defaultMaxOutputBytes)
-        }
-        guard output.status == 0 else {
-            throw CLIRunnerError.executionFailed(
-                code: output.status,
-                fullStderr: String(decoding: output.stderr, as: UTF8.self)
-                    .trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        do {
-            return try decoder.decode(BrainDoctorReport.self, from: output.stdout)
-        } catch {
-            throw CLIRunnerError.invalidJSON(description: String(describing: error))
-        }
+        try await ProbeProcess.runDecoding(BrainDoctorReport.self, executable: binary, arguments: ["doctor", "--json"])
     }
 
     // MARK: - Launch
 
     /// A probe at launch only matters when it can change what is shown: the
-    /// area has pages and the mode is automatic. Otherwise no process starts.
-    static func shouldProbeAtLaunch(mode: AgentsAreaMode, pagesAvailable: Bool) -> Bool {
-        pagesAvailable && mode == .automatic
+    /// mode is automatic. With `on` or `off` no process starts. Without a
+    /// `symbrain` binary the probe is a file lookup and ends at once.
+    static func shouldProbeAtLaunch(mode: AgentsAreaMode) -> Bool {
+        mode == .automatic
     }
 
     /// Called once at app start, outside any view. Probes now if it matters,
     /// and again when the app becomes active with a result older than an hour.
     func start() {
         guard activationObserver == nil else { return }
-        if Self.shouldProbeAtLaunch(mode: AgentsAreaMode.stored(in: defaults), pagesAvailable: AgentsAreaGate.pagesAvailable()) {
+        if Self.shouldProbeAtLaunch(mode: AgentsAreaMode.stored(in: defaults)) {
             refreshDetection()
         }
         activationObserver = NotificationCenter.default.addObserver(
@@ -200,8 +181,7 @@ final class BrainConnection: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let mode = AgentsAreaMode.stored(in: self.defaults)
-                if Self.shouldProbeAtLaunch(mode: mode, pagesAvailable: AgentsAreaGate.pagesAvailable()),
-                    self.probe.isDueForAutomaticRefresh()
+                if Self.shouldProbeAtLaunch(mode: mode), self.probe.isDueForAutomaticRefresh()
                 {
                     self.refreshDetection()
                 }

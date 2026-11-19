@@ -43,6 +43,17 @@ targets:
     platform: macOS
     sources:
       - Sources/SymBrainApp
+      # The Overview, Memory, Skills and Activity pages, the module sheets and
+      # the shared page helpers moved to the Desktop app's Agents area (A2.3).
+      # This app keeps compiling them from there, in place, until it is
+      # removed (A5), so there is one copy of each. The file list is exact:
+      # Desktop-only files of the Agents folder are not part of this app.
+      - path: ../Sources/SymDeskApp/Agents/Pages
+      - path: ../Sources/SymDeskApp/Agents/Modules
+      - path: ../Sources/SymDeskApp/Agents/Shared
+      - path: ../Sources/SymDeskApp/Shell/AppStatus.swift
+      - path: ../Sources/SymDeskApp/Shell/BrainBinaryOverride.swift
+      - path: ../Sources/SymDeskApp/Shell/ProbeProcess.swift
       - path: assets/app-icon/AppIcon.icon
         type: file
         buildPhase: resources

@@ -1,17 +1,18 @@
 import Darwin
 import Foundation
+import SymairaCLIRunner
 
 /// Runs one `symbrain` command for the detection probe and guarantees that
 /// the process, and anything it started, is gone when the probe is cancelled
 /// or runs out of time: SIGTERM to the whole process group, SIGKILL after a
 /// short grace period, and the child is reaped (no zombie).
 ///
-/// ponytail: `SymairaCLIRunner` (CoreKit 0.23.0) only sends SIGTERM to the
-/// child and then waits for it, so a `symbrain` that ignores SIGTERM keeps
-/// running and its task never ends. This is a thin, single-purpose stand-in
-/// for the probe only: it is not a general process runner and the rest of the
-/// app keeps using `CLIRunner`. Drop it for `CLIRunner` as soon as CoreKit
-/// adds kill escalation to its cancellation handler.
+// ponytail: `SymairaCLIRunner` (CoreKit 0.23.0) only sends SIGTERM to the child
+// and then waits for it, so a `symbrain` that ignores SIGTERM keeps running and its
+// task never ends. This is a thin stand-in for the two bounded status commands
+// (`version`, `doctor`); the rest of the app keeps using `CLIRunner`. Delete it for
+// `CLIRunner` once CoreKit escalates SIGTERM to SIGKILL on cancellation (gap text:
+// docs/one-app/screens.md, "Known gaps"; not filed yet).
 enum ProbeProcess {
     struct Output: Sendable {
         let status: Int32
@@ -51,6 +52,31 @@ enum ProbeProcess {
             return Output(status: status, stdout: stdout, stderr: stderr, truncated: truncated.value)
         } onCancel: {
             child.terminateThenKill(after: grace)
+        }
+    }
+
+    /// `run` for a command that prints one JSON document: the document decoded
+    /// with snake_case keys, or the `CLIRunnerError` the rest of the app already
+    /// understands.
+    static func runDecoding<T: Decodable>(
+        _ type: T.Type, executable: URL, arguments: [String]
+    ) async throws -> T {
+        let output = try await run(
+            executable: executable, arguments: arguments,
+            environment: CLIRunner.augmentedEnvironment(ProcessInfo.processInfo.environment))
+        guard !output.truncated else { throw CLIRunnerError.outputTruncated(size: defaultMaxOutputBytes) }
+        guard output.status == 0 else {
+            throw CLIRunnerError.executionFailed(
+                code: output.status,
+                fullStderr: String(decoding: output.stderr, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            return try decoder.decode(T.self, from: output.stdout)
+        } catch {
+            throw CLIRunnerError.invalidJSON(description: String(describing: error))
         }
     }
 
@@ -123,6 +149,11 @@ enum ProbeProcess {
                 close(outPipe[1])
                 throw SpawnFailure(code: code)
             }
+            // `pipe()` is not atomic with close-on-exec: another spawn in the app
+            // that does not use CLOEXEC_DEFAULT must not inherit these ends and
+            // keep a pipe open. The child's own copies come from `dup2`, which
+            // clears the flag on the target.
+            for fd in outPipe + errPipe { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
 
             var actions: posix_spawn_file_actions_t?
             posix_spawn_file_actions_init(&actions)
@@ -176,10 +207,16 @@ enum ProbeProcess {
         func wait() async -> Int32 {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
+                    // Wait for the leader without reaping it: while it is a zombie its pid,
+                    // and so the group id, cannot be reused. Then, under the lock that
+                    // `signalGroup` takes, remove what is left of the group, reap, and only
+                    // then mark it reaped, so a late SIGKILL can never reach a recycled pid.
+                    var info = siginfo_t()
+                    while waitid(P_PID, id_t(self.pid), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR {}
                     var status: Int32 = 0
-                    while waitpid(self.pid, &status, 0) < 0 && errno == EINTR {}
-                    killpg(self.pid, SIGKILL)
                     self.lock.lock()
+                    killpg(self.pid, SIGKILL)
+                    while waitpid(self.pid, &status, 0) < 0 && errno == EINTR {}
                     self.reaped = true
                     self.lock.unlock()
                     let code: Int32
@@ -207,6 +244,82 @@ enum ProbeProcess {
             DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [self] in
                 signalGroup(SIGKILL)
             }
+        }
+    }
+}
+
+// MARK: - Bounded run
+
+extension ProbeProcess {
+    struct TimedOut: Error {}
+
+    /// Runs `operation` with a hard bound that does not depend on the
+    /// operation honouring cancellation: whichever finishes first resumes the
+    /// caller. The timeout, and a cancellation of the caller, also cancel the
+    /// operation, so a process it owns can be terminated at once.
+    nonisolated static func bounded<T: Sendable>(
+        timeout: Duration, _ operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        let gate = ResumeOnce<T>()
+        let work = Task {
+            do { gate.resume(.success(try await operation())) } catch { gate.resume(.failure(error)) }
+        }
+        let timer = Task {
+            // A cancelled timer must not fall through to the timeout.
+            guard (try? await Task.sleep(for: timeout)) != nil else { return }
+            if gate.resume(.failure(TimedOut())) { work.cancel() }
+        }
+        return try await withTaskCancellationHandler {
+            defer { timer.cancel() }
+            return try await withCheckedThrowingContinuation { gate.install($0) }
+        } onCancel: {
+            _ = gate.resume(.failure(CancellationError()))
+            work.cancel()
+            timer.cancel()
+        }
+    }
+}
+
+/// Delivers one result to one continuation, from whichever task gets there
+/// first; a result that arrives before the continuation is installed waits for it.
+private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private enum State {
+        case waiting
+        case installed(CheckedContinuation<T, Error>)
+        case done(Result<T, Error>?)
+    }
+
+    private let lock = NSLock()
+    private var state = State.waiting
+
+    func install(_ continuation: CheckedContinuation<T, Error>) {
+        lock.lock()
+        if case .done(let result) = state {
+            lock.unlock()
+            if let result { continuation.resume(with: result) }
+            return
+        }
+        state = .installed(continuation)
+        lock.unlock()
+    }
+
+    /// Returns true if this call delivered the result.
+    @discardableResult
+    func resume(_ result: Result<T, Error>) -> Bool {
+        lock.lock()
+        switch state {
+        case .waiting:
+            state = .done(result)
+            lock.unlock()
+            return true
+        case .installed(let continuation):
+            state = .done(nil)
+            lock.unlock()
+            continuation.resume(with: result)
+            return true
+        case .done:
+            lock.unlock()
+            return false
         }
     }
 }

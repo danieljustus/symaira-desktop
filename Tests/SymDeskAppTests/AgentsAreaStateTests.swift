@@ -24,13 +24,11 @@ final class AgentsAreaStateTests: XCTestCase {
         return UserDefaults(suiteName: name)!
     }
 
-    private func makeState(
-        defaults: UserDefaults, pagesAvailable: Bool
-    ) -> (AgentsAreaState, BrainConnection) {
+    private func makeState(defaults: UserDefaults) -> (AgentsAreaState, BrainConnection) {
         let connection = BrainConnection(
             defaults: defaults, probe: AgentsProbe(defaults: defaults),
             clientFactory: { _ in BrainConnection.makeClient(overridePath: "") })
-        return (AgentsAreaState(connection: connection, defaults: defaults, pagesAvailable: pagesAvailable), connection)
+        return (AgentsAreaState(connection: connection, defaults: defaults), connection)
     }
 
     /// Spins the main run loop so notifications and main-queue hops are delivered.
@@ -48,7 +46,7 @@ final class AgentsAreaStateTests: XCTestCase {
 
     func testAnUnrelatedDefaultsWriteDoesNotRepublish() async {
         let defaults = makeDefaults()
-        let (state, _) = makeState(defaults: defaults, pagesAvailable: true)
+        let (state, _) = makeState(defaults: defaults)
         let counter = countPublishes(of: state)
         defaults.set("x", forKey: "some.other.key")
         defaults.set(true, forKey: "isBlockMode")
@@ -58,7 +56,7 @@ final class AgentsAreaStateTests: XCTestCase {
 
     func testAModeChangeRepublishesOnce() async {
         let defaults = makeDefaults()
-        let (state, _) = makeState(defaults: defaults, pagesAvailable: true)
+        let (state, _) = makeState(defaults: defaults)
         let counter = countPublishes(of: state)
         defaults.set("on", forKey: AgentsPreferenceKey.areaMode)
         await settle()
@@ -69,16 +67,5 @@ final class AgentsAreaStateTests: XCTestCase {
         await settle()
         XCTAssertEqual(counter.value, 1)
         XCTAssertTrue(state.isVisible())
-    }
-
-    func testNothingIsObservedWhileThereAreNoPages() async {
-        let defaults = makeDefaults()
-        let (state, _) = makeState(defaults: defaults, pagesAvailable: false)
-        let counter = countPublishes(of: state)
-        defaults.set("on", forKey: AgentsPreferenceKey.areaMode)
-        defaults.set("x", forKey: "some.other.key")
-        await settle()
-        XCTAssertEqual(counter.value, 0)
-        XCTAssertFalse(state.isVisible())
     }
 }

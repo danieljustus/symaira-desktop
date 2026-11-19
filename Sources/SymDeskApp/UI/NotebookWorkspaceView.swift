@@ -13,7 +13,7 @@ struct NotebookWorkspaceView: View {
     var onOpenPath: (String) -> Void
 
     @State private var notebooks: [Notebook] = []
-    @State private var selectedID: String?
+    @RetainedState("notebooks.selectedID") private var selectedID: String? = nil
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var newTitle = ""

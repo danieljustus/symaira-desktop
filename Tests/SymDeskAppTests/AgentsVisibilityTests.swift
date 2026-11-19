@@ -78,7 +78,7 @@ final class AgentsVisibilityTests: XCTestCase {
                 XCTAssertEqual(probe.outcome, situation.expectedOutcome, label)
                 XCTAssertFalse(probe.isChecking, label)
                 let visible = AreaVisibility.agentsVisible(
-                    mode: mode, detected: probe.detected, pagesAvailable: true,
+                    mode: mode, detected: probe.detected,
                     inside: false, wasVisible: false)
                 XCTAssertEqual(visible, expectVisible(situation.expectedDetected), label)
             }
@@ -269,29 +269,27 @@ final class AgentsVisibilityTests: XCTestCase {
         for row in table {
             XCTAssertEqual(
                 AreaVisibility.agentsVisible(
-                    mode: row.mode, detected: row.detected, pagesAvailable: true,
+                    mode: row.mode, detected: row.detected,
                     inside: row.inside, wasVisible: row.wasVisible),
                 row.visible, "\(row)")
         }
     }
 
-    /// A2.2 has no Brain pages: outside a Debug build with the flag, no mode
-    /// shows the area and nothing changes for any user.
-    func testWithoutPagesNoModeShowsTheArea() {
-        for mode in AgentsAreaMode.allCases {
-            for detected in [false, true] {
-                XCTAssertFalse(
-                    AreaVisibility.agentsVisible(
-                        mode: mode, detected: detected, pagesAvailable: false,
-                        inside: true, wasVisible: true), "\(mode) \(detected)")
+    /// The Settings ▸ Agents tab appears together with the area; `off` keeps
+    /// it so the user can turn the area back on.
+    func testTheSettingsTabFollowsTheAreaExceptWhenTheModeIsOff() {
+        for detected in [false, true] {
+            for mode in AgentsAreaMode.allCases {
+                let areaVisible = AreaVisibility.agentsVisible(
+                    mode: mode, detected: detected, inside: false, wasVisible: false)
+                let tab = AreaVisibility.agentsSettingsTabVisible(mode: mode, areaVisible: areaVisible)
+                switch (mode, detected) {
+                case (.automatic, false): XCTAssertFalse(tab, "automatic and nothing found: today's tabs")
+                case (.automatic, true), (.on, _): XCTAssertTrue(tab, "\(mode) \(detected)")
+                case (.off, _): XCTAssertTrue(tab, "off keeps the way back")
+                }
             }
         }
-    }
-
-    func testThePagesGateIsClosedInReleaseBuildsWhateverTheFlag() {
-        XCTAssertFalse(AgentsAreaGate.pagesAvailable(flag: true, isDebugBuild: false))
-        XCTAssertFalse(AgentsAreaGate.pagesAvailable(flag: false, isDebugBuild: true))
-        XCTAssertTrue(AgentsAreaGate.pagesAvailable(flag: true, isDebugBuild: true))
     }
 
     func testTheModeIsReadFromDefaultsWithAutomaticAsTheDefault() {

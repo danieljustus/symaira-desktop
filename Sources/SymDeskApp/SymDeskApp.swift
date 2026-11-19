@@ -27,6 +27,8 @@ struct SymDeskApp: App {
     @AppStorage(DeskPreferenceKey.appearance) private var appearance: SymairaAppearance = .system
     @FocusedValue(\.deskDestination) private var destination
     @FocusedValue(\.areaNavigation) private var areaNavigation
+    @FocusedValue(\.agentsDestination) private var agentsDestination
+    @FocusedValue(\.primaryAction) private var primaryAction
     /// Bumped when the vault is reset, so a window kept up for Agents starts
     /// the next vault with a fresh `ContentView` and model.
     @State private var vaultEpoch = 0
@@ -141,6 +143,10 @@ struct SymDeskApp: App {
             if let destination {
                 SymairaCommands(destinations: DeskDestination.commandEntries, selection: destination)
             }
+            // ⌘1 to ⌘4 while Agents is selected (the Workspace publishes its own list).
+            if let agentsDestination {
+                SymairaCommands(destinations: AgentsDestination.commandEntries, selection: agentsDestination)
+            }
             AreaCommands()
             // No custom app-settings entry: the `Settings` scene below already
             // contributes the standard "Settings…" item on Cmd+,. Declaring
@@ -155,12 +161,21 @@ struct SymDeskApp: App {
             //
             // New Note replaces New Window rather than sitting beside it: this
             // is a single-vault workspace, so Cmd+N belongs to the note, and
-            // replacing the slot removes the duplicate binding outright.
+            // replacing the slot removes the duplicate binding outright. A page
+            // of the Agents area that publishes a primary action takes Cmd+N
+            // while it is in front (`NewItemRouting`).
             CommandGroup(replacing: .newItem) {
-                Button("New Note") {
-                    NotificationCenter.default.post(name: .openNewNoteSheet, object: nil)
+                let newItem = NewItemRouting.resolve(
+                    pageTitle: primaryAction?.title, pageEnabled: primaryAction?.isEnabled ?? true)
+                Button(newItem.title) {
+                    if newItem.usesPage {
+                        primaryAction?.perform()
+                    } else {
+                        NotificationCenter.default.post(name: .openNewNoteSheet, object: nil)
+                    }
                 }
                 .keyboardShortcut("n", modifiers: .command)
+                .disabled(!newItem.isEnabled)
                 Button("New Daily Note") {
                     Task { _ = try? await core.noteDaily() }
                 }
@@ -220,7 +235,7 @@ struct SymDeskApp: App {
         .menuBarExtraStyle(.window)
 
         SymairaSettingsScene {
-            DeskSettingsView()
+            DeskSettingsHost()
                 .environmentObject(core)
                 .environmentObject(watcher)
                 .onAppear { appearance.apply() }

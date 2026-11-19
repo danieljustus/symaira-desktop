@@ -4,7 +4,7 @@ import SymBrainCore
 
 /// Skills: the portable skill library and where it is installed.
 ///
-/// Screen card — Destination: Skills (5 of 7). Job: see which skills exist
+/// Screen card — Destination: Agents ▸ Skills. Job: see which skills exist
 /// and whether every harness has the current version; primary action Sync
 /// Skills on the Installs section. Data: embedded skills core through
 /// `symbrain skills` (list, status, targets, log, doctor, sync), loaded on
@@ -68,6 +68,18 @@ struct SkillsPage: View {
         Task { await vm.refresh() }
     }
 
+    /// A failed first load shows its error in the library's place (with Retry),
+    /// so the notice above the section would say it twice.
+    private var errorStandsInTheList: Bool {
+        guard section == .library else { return false }
+        if case .failed = PageLoad.listPhase(
+            isLoading: vm.isLoading, error: vm.errorMessage, detail: vm.errorDetail, isEmpty: vm.skills.isEmpty)
+        {
+            return true
+        }
+        return false
+    }
+
     @ViewBuilder
     private var content: some View {
         switch vm.availability {
@@ -78,10 +90,10 @@ struct SkillsPage: View {
         case .missing:
             SymairaPageEmpty(
                 icon: .library,
-                title: "Symaira Brain CLI Not Found",
+                title: "Symaira Brain Is Not Installed",
                 message: "Skills run inside the symbrain CLI. Install it, then refresh this page."
             ) {
-                CommandLineView(vm.homebrewCommand).frame(maxWidth: 420)
+                CopyableCommandView(vm.homebrewCommand).frame(maxWidth: 420)
             }
         case .failed(let message):
             SymairaPageState(state: SymairaPageLoadState<Void>.failed(message), loading: "", retry: refresh) { _ in
@@ -89,7 +101,7 @@ struct SkillsPage: View {
             }
         case .ready:
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
-                if let error = vm.errorMessage {
+                if let error = vm.errorMessage, !errorStandsInTheList {
                     SymairaNotice(
                         message: [error, vm.errorDetail].compactMap { $0 }.joined(separator: "\n"),
                         tone: .critical
@@ -123,11 +135,18 @@ struct SkillsPage: View {
             ForEach(vm.library?.issueMessages ?? [], id: \.self) { issue in
                 SymairaNotice(title: "Library Issue", message: issue, tone: .warning)
             }
-            if vm.isLoading && vm.skills.isEmpty {
+            switch PageLoad.listPhase(
+                isLoading: vm.isLoading, error: vm.errorMessage, detail: vm.errorDetail, isEmpty: vm.skills.isEmpty)
+            {
+            case .loading:
                 SymairaPageState(state: SymairaPageLoadState<Void>.loading, loading: "Loading the skill library…", retry: refresh) { _ in
                     EmptyView()
                 }
-            } else if vm.skills.isEmpty {
+            case .failed(let message):
+                SymairaPageState(state: SymairaPageLoadState<Void>.failed(message), loading: "", retry: refresh) { _ in
+                    EmptyView()
+                }
+            case .empty:
                 SymairaPageEmpty(
                     icon: .library,
                     title: vm.searchText.isEmpty ? "No Skills" : "No Matching Skills",
@@ -135,7 +154,7 @@ struct SkillsPage: View {
                         ? "The library is empty. Import skills with symbrain skills import, then refresh."
                         : "Nothing matches this search. Try a shorter name."
                 )
-            } else {
+            case .content:
                 HStack(alignment: .top, spacing: SymairaSpacing.medium) {
                     skillTable
                     skillDetail.frame(width: 300)

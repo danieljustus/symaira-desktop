@@ -114,7 +114,7 @@ private struct ProfileCard: View {
                             } else {
                                 Text(verbatim: profile.description).symairaText(.secondary)
                             }
-                            FlowLayout {
+                            BadgeFlowLayout {
                                 ForEach(profile.servers, id: \.server) { server in
                                     SymairaBadge(
                                         "\(server.server) \(server.mode ?? (server.enabled ? "on" : "off"))",
@@ -181,7 +181,7 @@ private struct ProfileCard: View {
     private func toolGroup(_ title: String, tools: [String], tone: SymairaTone) -> some View {
         if !tools.isEmpty {
             Text(title.uppercased()).symairaText(.sectionLabel)
-            FlowLayout {
+            BadgeFlowLayout {
                 ForEach(tools, id: \.self) { tool in
                     SymairaBadge(tool, tone: tone)
                 }

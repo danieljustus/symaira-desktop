@@ -102,8 +102,8 @@ enum DeskSettingsTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The tabs shown. Agents appears only where the Agents area can (it has
-    /// pages), so a build without them has the tabs it always had.
+    /// The tabs shown. Agents appears together with the Agents area, so
+    /// without it the tabs are the ones the app always had.
     static func available(agentsAvailable: Bool) -> [DeskSettingsTab] {
         allCases.filter { $0 != .agents || agentsAvailable }
     }

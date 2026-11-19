@@ -83,7 +83,10 @@ struct BrainWorkspace: View {
     private var page: some View {
         Group {
             switch destination {
-            case .overview: OverviewPage(client: clientHolder.client, destination: $destination)
+            case .overview:
+                OverviewPage(
+                    client: clientHolder.client, openActivity: { destination = .activity },
+                    refreshStatus: { await status.refresh(client: clientHolder.client) })
             case .harnesses: HarnessesPage(client: clientHolder.client)
             case .profiles: ProfilesPage(client: clientHolder.client)
             case .memory: MemoryPage(client: clientHolder.client)

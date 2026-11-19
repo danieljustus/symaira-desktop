@@ -231,4 +231,33 @@ final class BrainBinaryOverrideTests: XCTestCase {
         }
         XCTAssertNil(brain.resolvedBinaryPath)
     }
+
+    // MARK: - Messages (A2.2 re-review N4)
+
+    func testTheMessageForAUserHomeFormIsAccurate() {
+        let result = BrainBinaryOverride.validate("~someone/bin/symbrain")
+        guard case .invalid(let reason) = result else { return XCTFail("~user must be rejected") }
+        XCTAssertTrue(reason.contains("/ or ~/"), reason)
+        XCTAssertFalse(reason.contains("/ or ~."), "it must not promise that any ~ works: \(reason)")
+        XCTAssertTrue(reason.contains("~user"), reason)
+    }
+
+    // MARK: - Settings captions (A2.2 re-review N3)
+
+    func testNoCaptionNextToAnEmptyFieldAndNoStaleOneForAnUnusablePath() {
+        let valid = BrainBinaryOverride.valid(URL(fileURLWithPath: "/bin/sh"))
+        let invalid = BrainBinaryOverride.invalid("No file exists.")
+        // Nothing applied: no permanent sentence.
+        XCTAssertNil(AgentsSettingsPage.disabledReason(applied: "", draft: "", overrideState: .automatic))
+        XCTAssertNil(AgentsSettingsPage.disabledReason(applied: "", draft: "   ", overrideState: .automatic))
+        // An edit that differs from what is applied needs no reason: Apply is enabled.
+        XCTAssertNil(AgentsSettingsPage.disabledReason(applied: "/bin/sh", draft: "/bin/ls", overrideState: valid))
+        // Applied and usable: say why Apply Path is off.
+        XCTAssertEqual(
+            AgentsSettingsPage.disabledReason(applied: "/bin/sh", draft: "/bin/sh", overrideState: valid),
+            "This path is already applied. Edit it to apply another.")
+        // Applied but unusable: never "already applied".
+        let reason = AgentsSettingsPage.disabledReason(applied: "/nope", draft: "/nope ", overrideState: invalid)
+        XCTAssertEqual(reason, "This path is applied but not usable. Edit it or use Auto-Detect.")
+    }
 }

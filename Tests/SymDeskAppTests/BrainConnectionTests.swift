@@ -221,13 +221,12 @@ final class BrainConnectionTests: XCTestCase {
         XCTAssertEqual(connection.probe.outcome, .binaryMissing)
     }
 
-    /// Launch work: nothing runs while the area cannot be shown, and nothing
-    /// runs when the user switched it off.
+    /// Launch work: only the automatic mode needs an answer; nothing runs when
+    /// the user chose always or never.
     func testLaunchProbeRunsOnlyWhenItCanChangeWhatIsShown() {
-        XCTAssertTrue(BrainConnection.shouldProbeAtLaunch(mode: .automatic, pagesAvailable: true))
-        XCTAssertFalse(BrainConnection.shouldProbeAtLaunch(mode: .automatic, pagesAvailable: false))
-        XCTAssertFalse(BrainConnection.shouldProbeAtLaunch(mode: .on, pagesAvailable: true))
-        XCTAssertFalse(BrainConnection.shouldProbeAtLaunch(mode: .off, pagesAvailable: true))
+        XCTAssertTrue(BrainConnection.shouldProbeAtLaunch(mode: .automatic))
+        XCTAssertFalse(BrainConnection.shouldProbeAtLaunch(mode: .on))
+        XCTAssertFalse(BrainConnection.shouldProbeAtLaunch(mode: .off))
     }
 
     func testTheMissingBinaryHintNamesTheHomebrewInstall() {

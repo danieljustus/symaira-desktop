@@ -46,6 +46,10 @@ struct IngestFailure: Equatable {
 /// for ContentView and its child feature views.
 @MainActor
 final class ContentViewModel: ObservableObject {
+    /// Workspace page state that survives a switch to another area
+    /// (`@RetainedState`); not published, the pages re-render themselves.
+    let retainedState = WorkspaceRetainedState()
+
     typealias DisplayMode = ContentDisplayMode
 
     // MARK: - Notes and Vault State
@@ -305,6 +309,7 @@ final class ContentViewModel: ObservableObject {
     /// The active vault changed: drop all per-vault state and reload so no
     /// rows leak across vaults (issue #296).
     func reloadAfterVaultSwitch(core: DeskCore) {
+        retainedState.reset()
         selectedNote = nil
         notes = []
         noteLookup = [:]

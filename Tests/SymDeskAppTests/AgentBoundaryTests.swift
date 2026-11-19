@@ -23,9 +23,8 @@ final class AgentBoundaryTests: XCTestCase {
     private static let appSources = root.appending(path: "Sources/SymDeskApp", directoryHint: .isDirectory)
 
     /// Folders whose code belongs to the agent-facing side. `Shell/` hosts the
-    /// area switcher, the probe and the Settings page; `Agents/` and
-    /// `Credentials/` arrive with the pages (A2.3, A4) and are scanned as soon
-    /// as they exist.
+    /// area switcher, the probe and the Settings page; `Agents/` holds the pages
+    /// (A2.3); `Credentials/` arrives with A4 and is scanned as soon as it exists.
     private static let agentFolders = ["Shell", "Agents", "Credentials"]
 
     /// Modules that carry recording and dictation.
@@ -58,6 +57,27 @@ final class AgentBoundaryTests: XCTestCase {
     static let visibilityUsers: Set<String> = [
         "ContentView.swift", "SymDeskApp.swift",
     ]
+
+    /// The host files that mount the Agents area (the window and the app scene
+    /// with its commands) and the types of the `Agents/` folder they may name.
+    /// Every other Workspace file names none of them.
+    static let mountUsers: Set<String> = ["ContentView.swift", "SymDeskApp.swift"]
+    static let mountTypes: Set<String> = [
+        "AgentsDestination", "AgentsSidebarView", "AgentsAreaContent",
+    ]
+
+    /// The top-level type names declared in `text` (nested types such as
+    /// `CodingKeys` are not part of the boundary).
+    static func declaredTypes(in text: String) -> Set<String> {
+        let code = RecordingIsolationTests.stripComments(text)
+        let pattern = #"(?m)^(?:private |fileprivate |final |public )*(?:struct|class|enum|protocol|actor) ([A-Z][A-Za-z0-9_]*)"#
+        let regex = try! NSRegularExpression(pattern: pattern)
+        let range = NSRange(code.startIndex..., in: code)
+        return Set(
+            regex.matches(in: code, range: range).compactMap { match in
+                Range(match.range(at: 1), in: code).map { String(code[$0]) }
+            })
+    }
 
     static func hits(of tokens: [String], in text: String) -> [String] {
         let code = RecordingIsolationTests.stripComments(text)
@@ -152,6 +172,38 @@ final class AgentBoundaryTests: XCTestCase {
         }
     }
 
+    /// The pages of the Agents area are named by the two host files that mount
+    /// them and by nothing else in the Workspace: no Workspace page can reach an
+    /// Agents view, view model or helper.
+    func testWorkspaceNamesTheAgentsFolderOnlyWhereItMountsIt() throws {
+        let agentsRoot = Self.appSources.appending(path: "Agents", directoryHint: .isDirectory)
+        var declared: Set<String> = []
+        let agentsFiles = try swiftFiles(under: agentsRoot)
+        XCTAssertGreaterThan(agentsFiles.count, 10, "the guard must not pass because it scanned nothing")
+        for file in agentsFiles {
+            declared.formUnion(Self.declaredTypes(in: try String(contentsOf: file, encoding: .utf8)))
+        }
+        XCTAssertTrue(declared.isSuperset(of: Self.mountTypes), "\(Self.mountTypes.subtracting(declared))")
+        XCTAssertTrue(declared.contains("OverviewPage") && declared.contains("MemoryPage"))
+        for file in try workspaceFiles() {
+            let name = relativePath(file)
+            let text = try String(contentsOf: file, encoding: .utf8)
+            let allowed = Self.mountUsers.contains(name) ? Self.mountTypes : []
+            let forbidden = declared.subtracting(allowed).sorted()
+            XCTAssertEqual(Self.hits(of: forbidden, in: text), [], "\(name) names a type of the Agents folder")
+        }
+    }
+
+    func testTheAgentsFolderHasNoDictationOrRecordingEntryPoint() throws {
+        // The moved pages are the largest agent-facing code: they get the same scan, by name.
+        let agentsRoot = Self.appSources.appending(path: "Agents", directoryHint: .isDirectory)
+        for file in try swiftFiles(under: agentsRoot) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertEqual(Self.hits(of: Self.humanOnlyTokens + Self.captureModules + Self.coreTokens, in: text), [],
+                "\(relativePath(file))")
+        }
+    }
+
     // MARK: - The detectors themselves
 
     func testTheDetectorsSeeForbiddenUsesAndIgnoreComments() {
@@ -165,6 +217,8 @@ final class AgentBoundaryTests: XCTestCase {
         XCTAssertEqual(Self.hits(of: Self.coreTokens, in: core), ["DeskCore"])
         let client = "let c = SymBrainClient()"
         XCTAssertEqual(Self.hits(of: Self.agentInternals, in: client), ["SymBrainClient"])
+        let declared = Self.declaredTypes(in: "struct A: View {}\nprivate final class B {}\nenum C {}\n// struct D {}\n    enum Nested {}\nlet struct_ = 1")
+        XCTAssertEqual(declared, ["A", "B", "C"])
         // Comments and longer identifiers are not hits.
         let prose = "// RecordingHost and DeskCore are mentioned here\nlet x = MyDeskCoreLike()"
         XCTAssertEqual(Self.hits(of: Self.humanOnlyTokens + Self.coreTokens, in: prose), [])

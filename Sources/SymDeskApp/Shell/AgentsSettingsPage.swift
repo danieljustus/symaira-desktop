@@ -4,8 +4,8 @@ import SymairaTheme
 /// Settings ▸ Agents: when the Agents area shows itself and how the app finds
 /// `symbrain`. Switches apply at once; Apply Path and Check Again are
 /// secondary actions (no primary action on this page, NN-4). The tab exists
-/// only where the Agents area has pages (`DeskSettingsTab.available`), so a
-/// build without them never runs `symbrain` from Settings.
+/// only while the Agents area is visible (`DeskSettingsHost`), so without the
+/// area Settings never runs `symbrain`.
 struct AgentsSettingsPage: View {
     @ObservedObject private var connection = BrainConnection.shared
     @ObservedObject private var status = BrainConnection.shared.status
@@ -75,7 +75,7 @@ struct AgentsSettingsPage: View {
         SymairaFormSection(
             "Connection",
             footer: "Leave the path empty to find symbrain in the app, on PATH and in the install folders. "
-                + "A path you enter is used as is: an absolute path to the symbrain file, or starting with ~."
+                + "A path you enter is used as is: an absolute path to the symbrain file, or one starting with ~/."
         ) {
             if status.state == .missing {
                 SymairaNotice(message: BrainConnection.installHint, tone: .informative)
@@ -110,7 +110,9 @@ struct AgentsSettingsPage: View {
                     .onSubmit(applyPath)
             }
             HStack(spacing: SymairaSpacing.medium) {
-                if let reason = disabledReason {
+                if let reason = Self.disabledReason(
+                    applied: applied, draft: pathDraft, overrideState: connection.overrideState)
+                {
                     Text(reason).symairaText(.caption)
                 }
                 Spacer()
@@ -128,17 +130,31 @@ struct AgentsSettingsPage: View {
         }
     }
 
-    /// Why the two path buttons are disabled, when they are (STATE-6).
-    private var disabledReason: String? {
-        if draftIsApplied && applied.isEmpty && pathDraft.isEmpty {
-            return "Nothing to change: the path is empty and symbrain is found automatically."
+    /// Why Apply Path is disabled, when that is not obvious (STATE-6). An
+    /// empty field with nothing applied needs no sentence, and a path that
+    /// is applied but unusable must not read as "already applied".
+    static func disabledReason(applied: String, draft: String, overrideState: BrainBinaryOverride) -> String? {
+        let current = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard current == applied, !applied.isEmpty else { return nil }
+        if overrideState.reason != nil {
+            return "This path is applied but not usable. Edit it or use Auto-Detect."
         }
-        if draftIsApplied { return "This path is already applied. Edit it to apply another." }
-        return nil
+        return "This path is already applied. Edit it to apply another."
     }
 
     /// Writing per keystroke would rebuild the client on every character.
     private func applyPath() {
         connection.apply(binaryPath: pathDraft)
+    }
+}
+
+/// The Settings window: `DeskSettingsView` with the Agents tab shown together
+/// with the Agents area. It is the one place that connects the two, so the
+/// settings views themselves know nothing of the area state.
+struct DeskSettingsHost: View {
+    @ObservedObject private var agents = AgentsAreaState.shared
+
+    var body: some View {
+        DeskSettingsView(agentsTabVisible: agents.showsSettingsTab)
     }
 }

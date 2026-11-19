@@ -101,7 +101,7 @@ struct CredentialsPage: View {
                 title: "Symaira Vault Not Installed",
                 message: "Credentials live in the separate symvault service. Install it, then refresh this page."
             ) {
-                CommandLineView(vm.homebrewCommand).frame(maxWidth: 420)
+                CopyableCommandView(vm.homebrewCommand).frame(maxWidth: 420)
             }
         case .failed(let message):
             SymairaPageState(state: SymairaPageLoadState<Void>.failed(message), loading: "", retry: refresh) { _ in

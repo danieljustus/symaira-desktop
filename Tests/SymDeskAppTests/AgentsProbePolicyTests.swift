@@ -225,4 +225,35 @@ final class AgentsProbePolicyTests: XCTestCase {
         XCTAssertFalse(text.contains(".."), text)
         XCTAssertEqual(status.label, "CLI not responding")
     }
+
+    // MARK: - Status through the bounded runner (A2.2 re-review N2)
+
+    /// `symbrain version` runs through `ProbeProcess` too: a binary that ignores
+    /// SIGTERM and hangs ends as "not responding" within the bound, and its
+    /// process is gone afterwards (CLIRunner would wait for it forever).
+    func testAHungVersionCallEndsFailedAndTheProcessIsKilled() async throws {
+        let pidFile = FileManager.default.temporaryDirectory.appending(path: "status-pid-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+        let script = try makeScript("trap '' TERM\necho $$ > '\(pidFile.path)'\nsleep 30\nsleep 30")
+        let client = SymBrainClient(userOverride: script, searchPATH: "", extraDirectories: [], bundle: nil)
+        let status = AppStatus(timeout: .milliseconds(400))
+        let started = Date()
+        await status.refresh(client: client)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4, "the refresh ends at the bound, it does not wait for the process")
+        guard case .failed(let cause) = status.state else { return XCTFail("expected failed, got \(status.state)") }
+        XCTAssertTrue(cause.contains("did not respond"), cause)
+        XCTAssertEqual(status.label, "CLI not responding")
+
+        let pid = try XCTUnwrap(Int32(try String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let gone = await BrainConnectionTests.waitUntilGone(pid: pid, within: 6)
+        if !gone { kill(pid, SIGKILL) }
+        XCTAssertTrue(gone, "the hung symbrain is killed after the grace period")
+    }
+
+    func testAMissingBinaryIsTheMissingStateAndNoProcessRuns() async {
+        let client = SymBrainClient(userOverride: nil, searchPATH: "", extraDirectories: [], bundle: nil)
+        let status = AppStatus()
+        await status.refresh(client: client)
+        XCTAssertEqual(status.state, .missing)
+    }
 }

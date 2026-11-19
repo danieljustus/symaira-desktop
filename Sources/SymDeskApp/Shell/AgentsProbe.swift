@@ -31,8 +31,6 @@ final class AgentsProbe: ObservableObject {
         case failed(String)
     }
 
-    private struct TimedOut: Error {}
-
     /// How long `symbrain doctor --json` may take.
     static let defaultTimeout: Duration = .seconds(10)
     /// A result older than this is refreshed when the app becomes active.
@@ -167,7 +165,7 @@ final class AgentsProbe: ObservableObject {
             // only records that it happened, for the backoff.
             consecutiveFailures += 1
             lastFailureAt = now()
-            if error is TimedOut {
+            if error is ProbeProcess.TimedOut {
                 outcome = .failed("symbrain did not respond in time. Check that it runs, then try again.")
             } else if case CLIRunnerError.timeout = error {
                 outcome = .failed("symbrain did not respond in time. Check that it runs, then try again.")
@@ -191,72 +189,10 @@ final class AgentsProbe: ObservableObject {
 
     // MARK: - Bounded run
 
-    /// Runs `operation` with a hard bound that does not depend on the
-    /// operation honouring cancellation: whichever finishes first resumes the
-    /// caller. The timeout, and a cancellation of the caller, also cancel the
-    /// operation, so a process it owns can be terminated at once.
+    /// See `ProbeProcess.bounded`.
     nonisolated static func bounded<T: Sendable>(
         timeout: Duration, _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        let gate = ResumeOnce<T>()
-        let work = Task {
-            do { gate.resume(.success(try await operation())) } catch { gate.resume(.failure(error)) }
-        }
-        let timer = Task {
-            try? await Task.sleep(for: timeout)
-            if gate.resume(.failure(TimedOut())) { work.cancel() }
-        }
-        return try await withTaskCancellationHandler {
-            defer { timer.cancel() }
-            return try await withCheckedThrowingContinuation { gate.install($0) }
-        } onCancel: {
-            _ = gate.resume(.failure(CancellationError()))
-            work.cancel()
-            timer.cancel()
-        }
-    }
-}
-
-/// Delivers one result to one continuation, from whichever task gets there
-/// first; a result that arrives before the continuation is installed waits for it.
-private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
-    private enum State {
-        case waiting
-        case installed(CheckedContinuation<T, Error>)
-        case done(Result<T, Error>?)
-    }
-
-    private let lock = NSLock()
-    private var state = State.waiting
-
-    func install(_ continuation: CheckedContinuation<T, Error>) {
-        lock.lock()
-        if case .done(let result) = state {
-            lock.unlock()
-            if let result { continuation.resume(with: result) }
-            return
-        }
-        state = .installed(continuation)
-        lock.unlock()
-    }
-
-    /// Returns true if this call delivered the result.
-    @discardableResult
-    func resume(_ result: Result<T, Error>) -> Bool {
-        lock.lock()
-        switch state {
-        case .waiting:
-            state = .done(result)
-            lock.unlock()
-            return true
-        case .installed(let continuation):
-            state = .done(nil)
-            lock.unlock()
-            continuation.resume(with: result)
-            return true
-        case .done:
-            lock.unlock()
-            return false
-        }
+        try await ProbeProcess.bounded(timeout: timeout, operation)
     }
 }

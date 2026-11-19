@@ -28,6 +28,7 @@ struct ContentView: View {
     @StateObject private var model = ContentViewModel()
     @ObservedObject private var agents = AgentsAreaState.shared
     @SceneStorage(DeskArea.storageKey) private var storedArea = DeskArea.workspace.rawValue
+    @SceneStorage(AgentsDestination.storageKey) private var storedAgentsDestination = AgentsDestination.overview.rawValue
     /// What this window showed last, for the Agents hysteresis.
     @State private var agentsWasVisible = false
     @AppStorage("isBlockMode") private var isBlockMode = false
@@ -76,6 +77,12 @@ struct ContentView: View {
 
     private func focusWorkspace() { storedArea = DeskArea.workspace.rawValue }
 
+    private var agentsDestinationBinding: Binding<AgentsDestination> {
+        Binding(
+            get: { AgentsDestination.resolved(storedAgentsDestination) },
+            set: { storedAgentsDestination = $0.rawValue })
+    }
+
     @ViewBuilder
     private func sidebar(showsLabels: Bool) -> some View {
         switch gate {
@@ -83,7 +90,9 @@ struct ContentView: View {
             ContentSidebarView(
                 model: model, showsLabels: showsLabels, areaSwitcher: areaSwitcher(showsLabels: showsLabels))
         case .agents:
-            AgentsSidebarView(areaSwitcher: areaSwitcher(showsLabels: showsLabels), showsLabels: showsLabels)
+            AgentsSidebarView(
+                areaSwitcher: areaSwitcher(showsLabels: showsLabels), showsLabels: showsLabels,
+                selection: agentsDestinationBinding)
         case .onboarding, .coreUnavailable:
             AreaOnlySidebarView(areaSwitcher: areaSwitcher(showsLabels: showsLabels), showsLabels: showsLabels)
         }
@@ -95,7 +104,7 @@ struct ContentView: View {
     private var areaContent: some View {
         switch gate {
         case .workspace: workspaceContent
-        case .agents: AgentsAreaContent()
+        case .agents: AgentsAreaContent(selection: agentsDestinationBinding)
         case .onboarding: OnboardingView(missingVaultPath: missingVaultPath)
         case .coreUnavailable: startupState
         }
@@ -128,6 +137,16 @@ struct ContentView: View {
 
     // MARK: - Workspace
 
+    /// Topography sits behind the main overviews only: Workspace ▸ Dashboard and
+    /// Agents ▸ Overview (SHELL-8, MOTION-1).
+    private var showsTopography: Bool {
+        switch gate {
+        case .workspace: model.displayMode == .dashboard
+        case .agents: agentsDestinationBinding.wrappedValue.showsTopography
+        case .onboarding, .coreUnavailable: false
+        }
+    }
+
     private var destinationBinding: Binding<DeskDestination> {
         Binding(get: { model.destination }, set: { model.select($0) })
     }
@@ -137,7 +156,7 @@ struct ContentView: View {
         SymairaWorkspace(
             sidebar: $sidebar,
             // Topography belongs behind the main overview only (SHELL-8).
-            topography: gate == .workspace && model.displayMode == .dashboard ? topography : nil,
+            topography: showsTopography ? topography : nil,
             navigation: { showsLabels in sidebar(showsLabels: showsLabels) },
             content: { areaContent }
         )
@@ -163,6 +182,10 @@ struct ContentView: View {
         .focusedSceneValue(
             \.deskDestination,
             shell.publishesDestinationCommands ? destinationBinding : nil
+        )
+        .focusedSceneValue(
+            \.agentsDestination,
+            shell.publishesAgentsDestinationCommands ? agentsDestinationBinding : nil
         )
         .focusedSceneValue(
             \.areaNavigation, AreaNavigation(visibleAreas: visibleAreas, selection: areaBinding)
@@ -248,6 +271,11 @@ struct ContentView: View {
     }
 
     private var workspaceContent: some View {
+        workspaceColumn
+            .environment(\.workspaceRetainedState, model.retainedState)
+    }
+
+    private var workspaceColumn: some View {
         VStack(spacing: 0) {
             // Banners push the page down instead of covering its section
             // bar (LAYOUT-7: controls stay reachable).

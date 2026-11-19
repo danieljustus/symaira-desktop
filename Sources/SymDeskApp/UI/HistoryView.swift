@@ -17,7 +17,7 @@ struct HistoryView: View {
     @State private var isLoadingNotes = false
     @State private var isLoadingVersions = false
     @State private var errorMessage: String? = nil
-    @State private var searchText = ""
+    @RetainedState("history.searchText") private var searchText = ""
     @State private var selectedVersion: HistoryEntry? = nil
     @State private var diffContent: DiffResult? = nil
     @State private var isLoadingDiff = false

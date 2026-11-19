@@ -19,6 +19,29 @@ enum PageLoad {
     }
 }
 
+/// What a list section shows before it has rows.
+enum ListPhase: Equatable {
+    case loading
+    /// The load failed: the error stands where the rows would start (STATE-3,
+    /// STATE-8), never an empty state.
+    case failed(String)
+    case empty
+    case content
+}
+
+extension PageLoad {
+    /// The phase of a list section from its view model's flags. Rows always
+    /// win (an error then shows as a notice above them); with no rows a
+    /// running load is loading, a failed one is an error, and only a
+    /// successful load that found nothing is empty.
+    static func listPhase(isLoading: Bool, error: String?, detail: String?, isEmpty: Bool) -> ListPhase {
+        if !isEmpty { return .content }
+        if isLoading { return .loading }
+        if let error { return .failed([error, detail].compactMap { $0 }.joined(separator: "\n")) }
+        return .empty
+    }
+}
+
 /// Wide content budget for dashboards and tables (LAYOUT-2).
 enum PageWidth {
     static let dashboard: CGFloat = 1080
@@ -26,7 +49,7 @@ enum PageWidth {
 }
 
 /// A shell command the user is asked to run, with a copy control.
-struct CommandLineView: View {
+struct CopyableCommandView: View {
     let command: String
 
     init(_ command: String) {
@@ -180,8 +203,9 @@ enum StatusTone {
     }
 }
 
-/// Horizontal flow of badges that wraps onto new lines.
-struct FlowLayout: Layout {
+/// Horizontal flow of badges that wraps onto new lines. (Named `BadgeFlowLayout`
+/// because the Desktop app already has a `FlowLayout` of its own.)
+struct BadgeFlowLayout: Layout {
     var spacing: CGFloat = SymairaSpacing.xSmall
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

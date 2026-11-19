@@ -21,11 +21,18 @@ extension MemoryPage {
                     .symairaButtonStyle(.secondary)
             }
 
-            if vm.isLoading && vm.memories.isEmpty {
+            switch PageLoad.listPhase(
+                isLoading: vm.isLoading, error: vm.errorMessage, detail: vm.errorDetail, isEmpty: vm.memories.isEmpty)
+            {
+            case .loading:
                 SymairaPageState(state: SymairaPageLoadState<Void>.loading, loading: "Loading memories…", retry: refresh) { _ in
                     EmptyView()
                 }
-            } else if vm.memories.isEmpty {
+            case .failed(let message):
+                SymairaPageState(state: SymairaPageLoadState<Void>.failed(message), loading: "", retry: refresh) { _ in
+                    EmptyView()
+                }
+            case .empty:
                 SymairaPageEmpty(
                     icon: .inbox,
                     title: vm.searchText.isEmpty ? "No Memories" : "No Matching Memories",
@@ -33,7 +40,7 @@ extension MemoryPage {
                         ? "Nothing is stored for this scope yet. Use New Memory, or let an agent write through the memory server."
                         : "Nothing matches this search. Try fewer words or another scope."
                 )
-            } else {
+            case .content:
                 HStack(alignment: .top, spacing: SymairaSpacing.medium) {
                     memoryTable
                     memoryDetail
@@ -166,7 +173,7 @@ extension MemoryPage {
     var queriesSection: some View {
         if let log = vm.queryLog, log.totalQueries > 0 {
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
-                FlowLayout {
+                BadgeFlowLayout {
                     SymairaBadge("\(log.totalQueries) queries", tone: .informative)
                     ForEach(log.toolCounts.prefix(4), id: \.name) { SymairaBadge("\($0.name) \($0.count)") }
                     ForEach(log.actorCounts.prefix(3), id: \.name) { SymairaBadge("\($0.name) \($0.count)") }

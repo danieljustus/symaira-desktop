@@ -25,13 +25,13 @@ extension OverviewPage {
         if !report.config.exists {
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
                 SymairaNotice(
-                    title: "Symaira Brain Is Not Initialized",
+                    title: "Agents Are Not Initialized",
                     message: "Initialize to create the config, data and cache folders and the example profiles.",
                     tone: .warning
                 )
                 HStack(spacing: SymairaSpacing.medium) {
                     Button(action: { Task { await initialize() } }) {
-                        Label(isInitializing ? "Initializing…" : "Initialize Symaira Brain", symairaIcon: .play)
+                        Label(isInitializing ? "Initializing…" : "Initialize Agents", symairaIcon: .play)
                     }
                     .symairaButtonStyle(.primary)
                     .disabled(isInitializing)
@@ -93,7 +93,7 @@ extension OverviewPage {
     }
 
     private func harnesses(_ report: BrainDoctorReport) -> some View {
-        SymairaFormSection("Harnesses", footer: "Install Symaira Brain into a harness or change its profile on the Harnesses page.") {
+        SymairaFormSection("Harnesses", footer: "Connecting a harness and changing its profile is done with the symbrain CLI for now (symbrain install, symbrain profile).") {
             ForEach(Array(report.harnesses.enumerated()), id: \.element.name) { index, harness in
                 if index > 0 { SymairaFormDivider() }
                 SymairaFormRow(harness.name, description: harnessDescription(harness)) {
@@ -162,11 +162,11 @@ extension OverviewPage {
 
     private var recentActivity: some View {
         CardSection("Recent Activity") {
-            Button("Show All Activity") { destination = .activity }
+            Button("Show All Activity", action: openActivity)
                 .symairaButtonStyle(.secondary)
         } content: {
             if activity.entries.isEmpty {
-                Text("No tool calls logged yet. Calls appear once a harness routes one through Symaira Brain.")
+                Text("No tool calls logged yet. Calls appear once a harness routes one through the agent gateway.")
                     .symairaText(.caption)
             } else {
                 ForEach(Array(activity.entries.prefix(6).enumerated()), id: \.element.id) { index, entry in

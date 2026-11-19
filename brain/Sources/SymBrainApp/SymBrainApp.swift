@@ -20,8 +20,16 @@ final class ClientHolder: ObservableObject {
         generation += 1
     }
 
+    /// The override is validated like the Desktop app does (`BrainBinaryOverride`,
+    /// compiled from the Desktop sources): an absolute path to an executable
+    /// file, `~/` expanded. An unusable path finds nothing instead of
+    /// resolving against the working directory or being replaced by another binary.
     private static func makeClient(_ override: String) -> SymBrainClient {
-        SymBrainClient(userOverride: override.isEmpty ? nil : URL(fileURLWithPath: override))
+        switch BrainBinaryOverride.validate(override) {
+        case .automatic: SymBrainClient()
+        case .valid(let url): SymBrainClient(userOverride: url)
+        case .invalid: SymBrainClient(searchPATH: "", extraDirectories: [], bundle: nil)
+        }
     }
 }
 

@@ -56,22 +56,29 @@ enum AgentsAreaMode: String, CaseIterable, Identifiable {
 
 /// Pure decisions about which areas exist and which one is shown.
 enum AreaVisibility {
-    /// Agents is visible when the area has pages and either the user turned it
-    /// on, or the mode is automatic and a harness was detected. Hysteresis: if
+    /// Agents is visible when the user turned it on, or the mode is automatic
+    /// and a harness was detected. Hysteresis: if
     /// detection flips to false while the user is inside Agents in this
     /// window, the area stays until they leave it, so the sidebar never
     /// removes the page under the pointer. `wasVisible` is what this window
     /// showed last, so a selection restored after a relaunch does not keep an
     /// area that was never shown. `off` is an explicit choice and always hides.
     static func agentsVisible(
-        mode: AgentsAreaMode, detected: Bool, pagesAvailable: Bool, inside: Bool, wasVisible: Bool
+        mode: AgentsAreaMode, detected: Bool, inside: Bool, wasVisible: Bool
     ) -> Bool {
-        guard pagesAvailable else { return false }
         switch mode {
         case .on: return true
         case .off: return false
         case .automatic: return detected || (inside && wasVisible)
         }
+    }
+
+    /// The Settings ▸ Agents tab appears together with the area. The one
+    /// exception is `off`: the tab that set it stays, or there would be no way
+    /// back. With automatic and no harness (no `symbrain`) the tabs are the
+    /// ones the app always had.
+    static func agentsSettingsTabVisible(mode: AgentsAreaMode, areaVisible: Bool) -> Bool {
+        areaVisible || mode == .off
     }
 
     static func visibleAreas(agentsVisible: Bool) -> [DeskArea] {
@@ -168,8 +175,10 @@ struct AreaShell: Equatable {
 
     var showsSwitcher: Bool { AreaVisibility.showsSwitcher(visibleAreas) }
     var usesSharedShell: Bool { ShellGate.usesSharedShell(gate, switcherVisible: showsSwitcher) }
-    /// ⌘1 to ⌘7 and the Navigate menu: published by the Workspace only.
+    /// ⌘1 to ⌘7 and the Navigate menu follow the selected area's list: the
+    /// Workspace publishes its destinations, Agents its own, never both.
     var publishesDestinationCommands: Bool { AreaCommands.destinationCommandsAvailable(in: area) }
+    var publishesAgentsDestinationCommands: Bool { area == .agents }
     var acceptsFileDrop: Bool { AreaVisibility.acceptsFileDrop(in: area) }
     /// ⌘K and the editor menu items act on the Workspace's model.
     var workspaceCommandsEnabled: Bool { AreaCommands.workspaceCommandsEnabled(selected: area) }

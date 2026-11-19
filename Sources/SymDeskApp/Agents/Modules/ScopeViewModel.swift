@@ -70,7 +70,7 @@ struct ScopeClient: Sendable {
             bundle: nil,
             userOverride: userOverride,
             searchPATH: searchPATH,
-            extraDirectories: extraDirectories
+            extraDirectories: SymBrainClient.absoluteDirectories(extraDirectories)
         )
     }
 
@@ -153,6 +153,15 @@ final class ScopeViewModel: ObservableObject, ModuleViewModelProtocol {
         defer { isLoading = false }
 
         moduleEnabled = (try? await ManagedModuleSupport.isEnabled(module: "scope", symbrain: symbrain)) ?? false
+        // A module that is off is managed by nobody: no doctor run, no binary
+        // lookup, no audit read. The sheet shows how to turn it on.
+        guard moduleEnabled else {
+            binaryPath = nil
+            provenance = nil
+            profileExposure = []
+            brokerActivity = []
+            return
+        }
 
         let report = try? await symbrain.doctor()
         if let module = ManagedModuleSupport.installedModule(module: "scope", report: report) {

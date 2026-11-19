@@ -6,27 +6,20 @@ import Foundation
 /// (`AgentBoundaryTests`). It republishes when the Agents mode or the
 /// detection result changes, so the window body re-evaluates the switcher.
 ///
-/// While the area has no pages (`pagesAvailable` is false, as in every
-/// release build) nothing is observed at all: no defaults notification, no
-/// probe subscription, so no write elsewhere in the app can re-render a
-/// window because of Agents.
+/// It observes only the Agents mode and the detection result (not the probe's
+/// progress), so no write elsewhere in the app re-renders a window because of
+/// Agents.
 @MainActor
 final class AgentsAreaState: ObservableObject {
     static let shared = AgentsAreaState()
 
     private let connection: BrainConnection
     private let defaults: UserDefaults
-    private let pagesAvailableOverride: Bool?
     private var subscriptions: Set<AnyCancellable> = []
 
-    init(
-        connection: BrainConnection = .shared, defaults: UserDefaults = .standard,
-        pagesAvailable: Bool? = nil
-    ) {
+    init(connection: BrainConnection = .shared, defaults: UserDefaults = .standard) {
         self.connection = connection
         self.defaults = defaults
-        pagesAvailableOverride = pagesAvailable
-        guard self.pagesAvailable else { return }
 
         // Only the detection result matters here, not the probe's progress.
         connection.probe.$detected
@@ -53,16 +46,18 @@ final class AgentsAreaState: ObservableObject {
             .eraseToAnyPublisher()
     }
 
-    var pagesAvailable: Bool {
-        pagesAvailableOverride ?? AgentsAreaGate.pagesAvailable(defaults: defaults)
-    }
-
     /// Whether the Agents area is shown. `inside` and `wasVisible` carry the
     /// per-window hysteresis (`AreaVisibility.agentsVisible`).
     func isVisible(inside: Bool = false, wasVisible: Bool = false) -> Bool {
         AreaVisibility.agentsVisible(
             mode: AgentsAreaMode.stored(in: defaults), detected: connection.probe.detected,
-            pagesAvailable: pagesAvailable, inside: inside, wasVisible: wasVisible)
+            inside: inside, wasVisible: wasVisible)
+    }
+
+    /// Whether Settings shows the Agents tab (see `AreaVisibility.agentsSettingsTabVisible`).
+    var showsSettingsTab: Bool {
+        AreaVisibility.agentsSettingsTabVisible(
+            mode: AgentsAreaMode.stored(in: defaults), areaVisible: isVisible())
     }
 
     /// The window's area decisions from the live visibility (see `AreaShell`).

@@ -4,7 +4,7 @@ import SymBrainCore
 
 /// Activity: every tool call the gateway routed, across all state cores.
 ///
-/// Screen card — Destination: Activity (7 of 7). Job: find what an agent
+/// Screen card — Destination: Agents ▸ Activity. Job: find what an agent
 /// called, through which profile, and whether it worked; no primary action.
 /// Data: local JSONL audit log (`~/.local/share/symbrain/audit`), newest
 /// 500 matching entries, read on open, on filter change and ⌘R. States:
@@ -56,7 +56,7 @@ struct ActivityPage: View {
                         SymairaPageEmpty(
                             icon: .history,
                             title: "No Activity Yet",
-                            message: "Calls appear here once a harness routes a tool call through Symaira Brain."
+                            message: "Calls appear here once a harness routes a tool call through the agent gateway."
                         )
                     } else {
                         SymairaPageEmpty(

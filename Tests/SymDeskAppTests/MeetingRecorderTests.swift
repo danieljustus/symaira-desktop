@@ -718,6 +718,14 @@ final class MeetingRecorderTests: XCTestCase {
         }
     }
 
+    func testFailureMessagesAreOneSentenceEach() {
+        struct Plain: LocalizedError { var errorDescription: String? { "disk full" } }
+        struct Dotted: LocalizedError { var errorDescription: String? { "disk full. " } }
+        XCTAssertEqual(MeetingRecorder.describe(Plain()), "disk full.")
+        XCTAssertEqual(MeetingRecorder.describe(Dotted()), "disk full.")
+        XCTAssertEqual(MeetingRecorder.sentence("  "), "")
+    }
+
     func testConsentStepCanShowThePurpose() async {
         let h = Harness()
         await h.recorder.initiateRecording(purpose: "Weekly sync")

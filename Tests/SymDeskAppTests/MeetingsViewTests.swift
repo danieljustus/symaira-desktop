@@ -25,6 +25,34 @@ final class MeetingsViewTests: XCTestCase {
         XCTAssertFalse(empty(panel: true), "the recording panel replaces the empty state")
     }
 
+    /// Review I3: `symdesk meeting available` lists only recordings whose
+    /// transcription job has completed, so the copy must not say a fresh
+    /// recording shows up in the import list.
+    func testRecordingCopyDoesNotPromiseAnImmediateImportRow() {
+        let copy = [RecordingCopy.savedMessage, RecordingCopy.libraryEmptyMessage]
+        for text in copy {
+            XCTAssertFalse(text.contains("appears under"), text)
+            XCTAssertFalse(text.contains("already holds"), text)
+            XCTAssertFalse(text.contains("Import Existing SymMeet Meeting"), text)
+        }
+        XCTAssertTrue(RecordingCopy.savedMessage.contains("saved"))
+        XCTAssertTrue(RecordingCopy.savedMessage.contains("not transcribed"))
+        XCTAssertTrue(RecordingCopy.savedMessage.contains("transcribed"))
+        XCTAssertTrue(RecordingCopy.libraryEmptyMessage.contains("transcribed"))
+    }
+
+    func testLeftoverNoticeNamesTheCountAndPromisesNoDeletion() {
+        let one = MeetingsView.leftoverNoticeMessage(count: 1)
+        let three = MeetingsView.leftoverNoticeMessage(count: 3)
+        XCTAssertTrue(one.contains("A recording"))
+        XCTAssertTrue(three.contains("3 recordings"))
+        for text in [one, three] {
+            XCTAssertTrue(text.contains("nothing was deleted or imported"), text)
+            XCTAssertTrue(text.contains("Finder"), text)
+            XCTAssertFalse(text.contains(".."), text)
+        }
+    }
+
     func testRetrievalTimestampFormattingDoesNotInventEpochDate() {
         XCTAssertNotEqual(
             RetrievalStatusView.formatTimestamp("2026-08-28T10:00:00Z"),

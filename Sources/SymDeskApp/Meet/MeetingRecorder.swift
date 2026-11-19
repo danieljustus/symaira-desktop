@@ -297,7 +297,7 @@ final class MeetingRecorder: ObservableObject {
             let staging = stagingDirectory
             if let failedSession { _ = try? await failedSession.stop() }
             if let staging { Self.discardStaging(staging) }
-            state = .failed(Self.sentence(Self.describe(error)))
+            state = .failed(Self.describe(error))
             cleanup()
             refreshOrphans()
         }

@@ -2,6 +2,17 @@ import AppKit
 import SwiftUI
 import SymairaTheme
 
+/// User-facing copy that must stay true while transcription does not run in the
+/// app. `symdesk meeting available` lists only recordings whose transcription
+/// job has completed, so a fresh recording is not in the import list yet.
+enum RecordingCopy {
+    static let savedTitle = "Recording Saved"
+    static let savedMessage =
+        "The recording is saved on this Mac. It is not transcribed yet: transcription is not available in the app. Once a recording has been transcribed, it is offered here for import."
+    static let libraryEmptyMessage =
+        "Press Record Meeting to capture one. Recordings that have been transcribed are offered here for import."
+}
+
 /// The recording flow as one panel: permission gate, purpose, consent
 /// confirmation, then the live controls. Used by the Meetings screen and by
 /// the menu bar content, so both show the same states.
@@ -13,6 +24,7 @@ struct RecordingPanel: View {
     var onCancelEntry: (() -> Void)?
 
     @State private var purpose = ""
+    @FocusState private var purposeFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
@@ -48,16 +60,15 @@ struct RecordingPanel: View {
         case .failed(let message):
             SymairaNotice(
                 title: "Recording Failed",
-                message: message + " Start again when you are ready.",
+                message: message,
                 tone: .critical
             )
             Button("Dismiss") { recorder.resetToIdle() }
                 .symairaButtonStyle(.secondary)
         case .completed(let meetingID):
             SymairaNotice(
-                title: "Recording Saved",
-                message:
-                    "The meeting is in the local Meet store. It appears under Import Existing SymMeet Meeting.",
+                title: RecordingCopy.savedTitle,
+                message: RecordingCopy.savedMessage,
                 tone: .positive
             )
             HStack(spacing: SymairaSpacing.small) {
@@ -86,10 +97,12 @@ struct RecordingPanel: View {
         VStack(alignment: .leading, spacing: SymairaSpacing.small) {
             Text("New Recording")
                 .symairaText(.subheading)
+                .task { purposeFocused = true }
             Text("Purpose")
                 .symairaText(.caption)
             TextField("Weekly sync with the design team", text: $purpose)
                 .textFieldStyle(.symaira)
+                .focused($purposeFocused)
                 .accessibilityLabel("Purpose of the recording")
             Text(
                 trimmedPurpose.isEmpty
@@ -116,6 +129,11 @@ struct RecordingPanel: View {
         VStack(alignment: .leading, spacing: SymairaSpacing.small) {
             Text("Confirm Consent")
                 .symairaText(.subheading)
+            Text("Purpose")
+                .symairaText(.caption)
+            Text(recorder.purpose)
+                .symairaText(.callout)
+                .fixedSize(horizontal: false, vertical: true)
             Text(
                 "By confirming, you attest that all participants have been informed and you authorize this recording. Audio is captured and processed locally on this device."
             )
@@ -150,6 +168,10 @@ struct RecordingPanel: View {
                     .accessibilityLabel("Elapsed \(MeetingRecorder.formatElapsed(elapsed))")
             }
             .accessibilityElement(children: .combine)
+
+            if let notice = recorder.controlNotice {
+                SymairaNotice(message: notice, tone: .warning)
+            }
 
             HStack(spacing: SymairaSpacing.small) {
                 Button {

@@ -12,6 +12,12 @@ struct MeetingsView: View {
     /// Set by "Record Meeting"; reveals the recording panel until the user
     /// cancels or the flow is dismissed.
     @State private var showsRecordingEntry = false
+    /// False from the start of a library load until both lists (imported and
+    /// available to import) have arrived, so the empty state cannot flash in
+    /// between and the loading overlay has a single source of truth.
+    @State private var libraryReady = false
+    /// Leftover folders the user already dismissed in this session.
+    @State private var dismissedLeftovers: Set<String> = []
 
     init(dataSource: MeetingsDataSource? = nil) {
         // `dataSource` is only ever overridden by tests/previews; production
@@ -34,12 +40,54 @@ struct MeetingsView: View {
                 noSelectionState
             }
         }
-        .task { await model.loadLibrary() }
-        .onChange(of: recorder.state) { _, state in
-            // A finished recording is in the Meet store: refresh the library so
-            // `meeting available` lists it. Transcription and import attach to
-            // `MeetingRecorder.onRecordingStored` in a later package.
-            if case .completed = state { Task { await model.loadLibrary() } }
+        .task {
+            recorder.refreshOrphans()
+            await reloadLibrary()
+        }
+        // No refresh after a saved recording: `meeting available` lists only
+        // recordings whose transcription job has completed, so a fresh one is
+        // not in the list. Transcription and import attach to
+        // `MeetingRecorder.onRecordingStored` in a later package.
+    }
+
+    private func reloadLibrary() async {
+        libraryReady = false
+        await model.loadLibrary()
+        libraryReady = true
+    }
+
+    private var visibleLeftovers: [URL] {
+        recorder.leftoverRecordings.filter { !dismissedLeftovers.contains($0.lastPathComponent) }
+    }
+
+    nonisolated static func leftoverNoticeMessage(count: Int) -> String {
+        let subject =
+            count == 1
+            ? "A recording from an earlier session was not saved completely."
+            : "\(count) recordings from earlier sessions were not saved completely."
+        return subject
+            + " The audio is still on this Mac and nothing was deleted or imported. Show it in Finder to keep or remove it yourself."
+    }
+
+    @ViewBuilder
+    private var leftoverNotice: some View {
+        let folders = visibleLeftovers
+        if !folders.isEmpty {
+            VStack(alignment: .leading, spacing: SymairaSpacing.small) {
+                SymairaNotice(
+                    title: "Unsaved Recording Found",
+                    message: Self.leftoverNoticeMessage(count: folders.count),
+                    tone: .warning,
+                    onDismiss: {
+                        dismissedLeftovers.formUnion(folders.map(\.lastPathComponent))
+                    })
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting(folders)
+                }
+                .symairaButtonStyle(.secondary)
+            }
+            .padding(.horizontal, SymairaSpacing.large)
+            .padding(.bottom, SymairaSpacing.large)
         }
     }
 
@@ -50,6 +98,7 @@ struct MeetingsView: View {
     private var libraryLane: some View {
         VStack(spacing: 0) {
             header
+            leftoverNotice
             if showsRecordingPanel {
                 RecordingPanel(recorder: recorder, onCancelEntry: { showsRecordingEntry = false })
                     .padding(.horizontal, SymairaSpacing.large)
@@ -57,15 +106,7 @@ struct MeetingsView: View {
             }
             Divider()
 
-            if isLibraryEmpty {
-                SymairaEmptyState(
-                    icon: .microphone,
-                    title: "No Meetings Yet",
-                    message: "Press Record Meeting to capture one, or import a recording that the Meet store already holds."
-                )
-            } else {
-                libraryList
-            }
+            libraryContent
 
             if let importError = model.importError {
                 Text(importError)
@@ -74,10 +115,23 @@ struct MeetingsView: View {
                     .padding(8)
             }
         }
-        .overlay {
-            if case .loading = model.libraryState, model.importedMeetings.isEmpty {
-                SymairaLoadingState("Loading meetings…")
-            }
+    }
+
+    /// Loading, empty state or list: one area below the header and the
+    /// recording panel, so loading never covers the panel and the empty state
+    /// cannot show before both lists have arrived.
+    @ViewBuilder
+    private var libraryContent: some View {
+        if !libraryReady, model.importedMeetings.isEmpty {
+            SymairaLoadingState("Loading meetings…")
+        } else if isLibraryEmpty {
+            SymairaEmptyState(
+                icon: .microphone,
+                title: "No Meetings Yet",
+                message: RecordingCopy.libraryEmptyMessage
+            )
+        } else {
+            libraryList
         }
     }
 
@@ -120,7 +174,7 @@ struct MeetingsView: View {
     /// Loaded, nothing to show and nothing failed: the list is genuinely empty.
     private var isLibraryEmpty: Bool {
         var loaded = false
-        if case .loaded = model.libraryState { loaded = true }
+        if case .loaded = model.libraryState, libraryReady { loaded = true }
         return Self.libraryIsEmpty(
             loaded: loaded,
             importedCount: model.importedMeetings.count,
@@ -154,7 +208,7 @@ struct MeetingsView: View {
             }
             Spacer()
             recordingButton
-            Button(action: { Task { await model.loadLibrary() } }) {
+            Button(action: { Task { await reloadLibrary() } }) {
                 SymairaIconView(.refresh, size: 16)
             }
             .symairaButtonStyle(.secondary)

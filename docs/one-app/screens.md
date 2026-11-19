@@ -27,15 +27,24 @@ Profiles arrive with A2.4 and Credentials is its own area (A4): none of them is 
    `desk.area`, `desk.destination.agents`. **A2.3: the area is available in release builds** under
    the rule above; the A2.2 compile-time gate and the `-agents.debugArea` flag are gone. With
    `automatic` and no `symbrain` (or no harness config found) the area is hidden and the sidebar
-   and the Settings tabs are the ones the app always had. Behaviour table:
+   and the Settings tabs are the ones the app always had (A2.3 fix: unless a path is set or a harness
+   was seen in this session, see the rule below the table). Behaviour table:
 
    | `agents.areaMode` | `symbrain` / probe result | Area | Settings ▸ Agents tab | Process at launch |
    | --- | --- | --- | --- | --- |
    | `automatic` (default) | not installed | hidden | hidden | none (file lookup only) |
-   | `automatic` | installed, no harness config found | hidden | hidden | `symbrain doctor --json` |
+   | `automatic` | installed, no harness config found | hidden | **visible** (the way to opt in; coordinator ruling M8) | `symbrain doctor --json` |
    | `automatic` | installed, a harness config found | visible | visible | `symbrain doctor --json` |
    | `on` | any | visible | visible | none |
    | `off` | any | hidden | **visible** (the tab that set it is the way back) | none |
+
+   The Settings ▸ Agents tab is visible when any of these holds (`AreaVisibility.agentsSettingsTabVisible`):
+   the area is visible; the mode is `on` or `off`; `symbrain` was found (a probe ended with anything but
+   "no binary"); a binary path override is set; or a harness was detected earlier in this session (the
+   cached answer the app started with counts), so a window that kept the area through the hysteresis
+   never loses the tab under Check Again. Only `automatic` with no `symbrain`, no path and nothing seen
+   keeps today's four tabs. "Open Settings" on the unreachable page therefore always lands on Agents
+   (review I1).
 
 ## 2. Agents area (A2.3: sidebar, pages, unreachable state)
 
@@ -61,9 +70,9 @@ module that is off starts nothing (no doctor, no binary lookup, no audit read) a
 copyable enable command.
 
 **Unreachable (STATE-4, review M5).** Where `symbrain` cannot be used, the pages that need it
-(Overview, Memory, Skills) show one error state instead of starting a process: "Symaira Brain Is
-Not Installed" (install command, searched locations), "symbrain Is Not Responding" (cause and next
-step) or "The symbrain Path Is Not Usable" (reason), each with Check Again (primary) and Open
+(Overview, Memory, Skills) show one error state instead of starting a process: "The Agents CLI Is
+Not Installed" (install command, searched locations), "The Agents CLI Is Not Responding" (cause and
+next step) or "The Agents CLI Path Is Not Usable" (reason), each with Check Again (primary) and Open
 Settings. The decision is the status line's (`AgentsReachability`), so the sidebar and the page
 never disagree. Activity is always shown. Pages keep their own missing/error states for races.
 
@@ -175,9 +184,12 @@ Workspace area. ⇧⌘N is not added (the D3b lifecycle defines no second window
   empty section (only the primary lists, Memories and Library, put the error in the list's place).
 - Activity has no error state by design: an unreadable audit directory reads as "No Activity Yet" (the reader
   returns an empty list).
-- The Settings ▸ Agents tab is hidden with `automatic` and nothing detected, so a user with `symbrain` installed
-  but no harness config found has no in-app way to turn the area on (only `defaults write … agents.areaMode on`).
-  Coordinator decision needed: show the tab when `symbrain` is found (a file check), or add a View-menu item.
+- Resolved in the A2.3 fix: the Settings ▸ Agents tab now shows when `symbrain` is found, a path is set or a
+  harness was seen in the session (review I1, M8); the opt-in no longer needs `defaults write`.
+- "No process at launch" is not absolute: a window that restores `desk.area = agents` (SceneStorage) shows
+  the Agents page at launch, so its sidebar checks `symbrain version` and the page loads (doctor, audit).
+  That is the user's own last view; every other launch starts nothing but the automatic-mode doctor probe.
+  The version check is one run: concurrent callers share it (review M1, M2).
 
 ### Known gaps (CoreKit; text for the coordinator to file, not filed)
 

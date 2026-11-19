@@ -191,23 +191,71 @@ final class AreaShellTests: XCTestCase {
         XCTAssertEqual(DeskSettingsTab.agents.resolved(in: DeskSettingsTab.available(agentsAvailable: true)), .agents)
     }
 
-    /// The live state decides the tab: nothing found hides it, a found harness
-    /// shows it, off keeps it.
-    func testTheSettingsTabFollowsTheLiveAreaState() async {
-        let defaults = makeDefaults()
+    private func makeState(
+        defaults: UserDefaults
+    ) -> (AgentsAreaState, AgentsProbe, BrainConnection) {
         let probe = AgentsProbe(defaults: defaults)
         let connection = BrainConnection(
             defaults: defaults, probe: probe, clientFactory: { _ in BrainConnection.makeClient(overridePath: "") })
-        let state = AgentsAreaState(connection: connection, defaults: defaults)
+        return (AgentsAreaState(connection: connection, defaults: defaults), probe, connection)
+    }
+
+    /// The live state decides the tab: nothing found hides it, a found harness
+    /// shows it, and the tab stays once the area was shown, even when the
+    /// next check finds nothing (A2.3 review I1).
+    func testTheSettingsTabFollowsTheLiveAreaState() async {
+        let defaults = makeDefaults()
+        let (state, probe, _) = makeState(defaults: defaults)
         XCTAssertFalse(state.showsSettingsTab)
         await probe.refresh { [AgentsProbe.Harness(name: "Claude Code", configFound: true)] }.value
         XCTAssertTrue(state.showsSettingsTab)
         await probe.refresh { [] }.value
-        XCTAssertFalse(state.showsSettingsTab)
+        XCTAssertFalse(state.isVisible(), "the area itself is gone for a new window")
+        XCTAssertTrue(state.showsSettingsTab, "a harness was seen in this session")
         defaults.set("off", forKey: AgentsPreferenceKey.areaMode)
         XCTAssertTrue(state.showsSettingsTab)
         defaults.set("on", forKey: AgentsPreferenceKey.areaMode)
         XCTAssertTrue(state.showsSettingsTab)
+    }
+
+    /// The hysteresis flip: the Agents area is open, `symbrain` stops working,
+    /// the user presses Check Again, detection flips to false. "Open Settings"
+    /// of the unreachable page must still land on the Agents tab.
+    func testOpenSettingsFromTheUnreachablePageAlwaysFindsTheAgentsTab() async {
+        let defaults = makeDefaults()
+        defaults.set(true, forKey: AgentsPreferenceKey.detected)  // the cached answer of an earlier run
+        let (state, probe, _) = makeState(defaults: defaults)
+        XCTAssertTrue(state.isVisible())
+        // Check Again: the binary is gone now.
+        await probe.refresh { throw CLIRunnerError.binaryNotFound(tool: "symbrain") }.value
+        XCTAssertFalse(probe.detected)
+        XCTAssertTrue(state.isVisible(inside: true, wasVisible: true), "the window keeps the area")
+        XCTAssertFalse(state.isVisible(), "a new window would not show it")
+        let tabs = DeskSettingsTab.available(agentsAvailable: state.showsSettingsTab)
+        XCTAssertTrue(tabs.contains(.agents))
+        XCTAssertEqual(DeskSettingsTab.agents.resolved(in: tabs), .agents)
+    }
+
+    /// M8: with `symbrain` installed and no harness config the area stays
+    /// hidden, but the tab is there so the user can opt in; with no `symbrain`
+    /// and no path it is not.
+    func testTheTabAppearsWhenSymbrainIsFoundOrAPathIsSetAndNotOtherwise() async {
+        let defaults = makeDefaults()
+        let (state, probe, connection) = makeState(defaults: defaults)
+        await probe.refresh { throw CLIRunnerError.binaryNotFound(tool: "symbrain") }.value
+        XCTAssertFalse(state.showsSettingsTab, "automatic, no symbrain, no path: today's tabs")
+        await probe.refresh { [] }.value
+        XCTAssertFalse(state.isVisible())
+        XCTAssertTrue(state.showsSettingsTab, "symbrain answered: the user can opt in")
+
+        let other = makeDefaults()
+        let (state2, probe2, connection2) = makeState(defaults: other)
+        await probe2.refresh { throw CLIRunnerError.binaryNotFound(tool: "symbrain") }.value
+        XCTAssertFalse(state2.showsSettingsTab)
+        connection2.apply(binaryPath: "/usr/bin/false")
+        XCTAssertTrue(state2.showsSettingsTab, "a path is set")
+        connection2.apply(binaryPath: "")
+        withExtendedLifetime(connection) {}
     }
 
     // MARK: - Commands that act on the Workspace

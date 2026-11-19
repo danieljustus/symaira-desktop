@@ -90,7 +90,7 @@ struct SkillsPage: View {
         case .missing:
             SymairaPageEmpty(
                 icon: .library,
-                title: "Symaira Brain Is Not Installed",
+                title: "The Agents CLI Is Not Installed",
                 message: "Skills run inside the symbrain CLI. Install it, then refresh this page."
             ) {
                 CopyableCommandView(vm.homebrewCommand).frame(maxWidth: 420)

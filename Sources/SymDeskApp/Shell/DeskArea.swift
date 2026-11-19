@@ -73,12 +73,30 @@ enum AreaVisibility {
         }
     }
 
-    /// The Settings ▸ Agents tab appears together with the area. The one
-    /// exception is `off`: the tab that set it stays, or there would be no way
-    /// back. With automatic and no harness (no `symbrain`) the tabs are the
-    /// ones the app always had.
-    static func agentsSettingsTabVisible(mode: AgentsAreaMode, areaVisible: Bool) -> Bool {
-        areaVisible || mode == .off
+    /// What decides the Settings ▸ Agents tab besides the mode and the area.
+    struct SettingsTabEvidence: Equatable {
+        /// `symbrain` was found (a probe ended with anything but "no binary").
+        var symbrainFound = false
+        /// A binary path is set in Settings.
+        var overrideSet = false
+        /// A harness was detected earlier in this session, including the
+        /// cached answer the app started with.
+        var harnessSeenInSession = false
+    }
+
+    /// The Settings ▸ Agents tab is where the mode, the CLI path and the
+    /// unreachable page's "Open Settings" lead, so it is shown whenever one
+    /// of them can matter: the area is visible, the mode is `on` or `off`
+    /// (the tab that set it stays), `symbrain` is found, a path is set, or a
+    /// harness was detected earlier in this session (so a window that kept the
+    /// area through the hysteresis never loses the tab under "Check Again").
+    /// Only automatic, no `symbrain`, no path and nothing seen keeps the tabs
+    /// the app always had.
+    static func agentsSettingsTabVisible(
+        mode: AgentsAreaMode, areaVisible: Bool, evidence: SettingsTabEvidence = SettingsTabEvidence()
+    ) -> Bool {
+        areaVisible || mode != .automatic || evidence.symbrainFound || evidence.overrideSet
+            || evidence.harnessSeenInSession
     }
 
     static func visibleAreas(agentsVisible: Bool) -> [DeskArea] {

@@ -132,7 +132,7 @@ struct OverviewPage: View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
             SymairaPageEmpty(
                 icon: .productBrain,
-                title: "Symaira Brain Is Not Installed",
+                title: "The Agents CLI Is Not Installed",
                 message: "Install the CLI with Homebrew, then check again. A custom path can be set in Settings."
             ) {
                 VStack(spacing: SymairaSpacing.medium) {

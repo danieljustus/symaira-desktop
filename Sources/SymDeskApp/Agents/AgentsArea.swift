@@ -233,9 +233,9 @@ struct AgentsUnreachableView: View {
 
     private var title: String {
         switch reason {
-        case .notInstalled: "Symaira Brain Is Not Installed"
-        case .notResponding: "symbrain Is Not Responding"
-        case .invalidPath: "The symbrain Path Is Not Usable"
+        case .notInstalled: "The Agents CLI Is Not Installed"
+        case .notResponding: "The Agents CLI Is Not Responding"
+        case .invalidPath: "The Agents CLI Path Is Not Usable"
         case .reachable: ""
         }
     }

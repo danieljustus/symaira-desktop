@@ -68,4 +68,23 @@ final class AgentsAreaStateTests: XCTestCase {
         XCTAssertEqual(counter.value, 1)
         XCTAssertTrue(state.isVisible())
     }
+
+    /// The Settings tab also depends on the probe's outcome and the stored
+    /// path, so those republish too, once per change.
+    func testAProbeOutcomeAndAPathChangeRepublish() async {
+        let defaults = makeDefaults()
+        let (state, connection) = makeState(defaults: defaults)
+        let counter = countPublishes(of: state)
+        await connection.probe.refresh { [] }.value
+        XCTAssertEqual(counter.value, 1, "binary missing -> no harness: the outcome changed")
+        await connection.probe.refresh { [] }.value
+        XCTAssertEqual(counter.value, 1, "the same outcome again changes nothing")
+        defaults.set("/usr/bin/false", forKey: AgentsPreferenceKey.binaryPathOverride)
+        await settle()
+        XCTAssertEqual(counter.value, 2)
+        defaults.set("/usr/bin/false", forKey: AgentsPreferenceKey.binaryPathOverride)
+        await settle()
+        XCTAssertEqual(counter.value, 2)
+        withExtendedLifetime(state) {}
+    }
 }

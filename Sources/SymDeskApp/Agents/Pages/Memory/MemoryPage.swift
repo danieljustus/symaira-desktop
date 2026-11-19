@@ -103,7 +103,7 @@ struct MemoryPage: View {
         case .missing:
             SymairaPageEmpty(
                 icon: .productBrain,
-                title: "Symaira Brain Is Not Installed",
+                title: "The Agents CLI Is Not Installed",
                 message: "Memory runs inside the symbrain CLI. Install it, then refresh this page."
             ) {
                 CopyableCommandView(vm.homebrewCommand).frame(maxWidth: 420)

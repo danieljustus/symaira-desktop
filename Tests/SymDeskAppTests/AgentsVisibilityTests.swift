@@ -275,9 +275,44 @@ final class AgentsVisibilityTests: XCTestCase {
         }
     }
 
-    /// The Settings ▸ Agents tab appears together with the area; `off` keeps
-    /// it so the user can turn the area back on.
-    func testTheSettingsTabFollowsTheAreaExceptWhenTheModeIsOff() {
+    /// The Settings ▸ Agents tab is shown whenever the mode, the CLI path or
+    /// the unreachable page's "Open Settings" can matter (A2.3 review I1, M8):
+    /// the area is visible, the mode is on or off, `symbrain` is found, a path
+    /// is set, or a harness was seen earlier in the session. Only automatic
+    /// with none of that keeps today's tabs.
+    func testTheSettingsTabFollowsTheAreaTheModeSymbrainThePathAndTheSession() {
+        typealias Evidence = AreaVisibility.SettingsTabEvidence
+        struct Row {
+            let mode: AgentsAreaMode
+            let areaVisible: Bool
+            let evidence: Evidence
+            let tab: Bool
+        }
+        let none = Evidence()
+        let table = [
+            // Today's tabs: automatic, nothing found, no path, nothing seen.
+            Row(mode: .automatic, areaVisible: false, evidence: none, tab: false),
+            // The area is shown.
+            Row(mode: .automatic, areaVisible: true, evidence: none, tab: true),
+            Row(mode: .on, areaVisible: true, evidence: none, tab: true),
+            // Off keeps the way back.
+            Row(mode: .off, areaVisible: false, evidence: none, tab: true),
+            // M8: symbrain is installed but no harness config was found.
+            Row(mode: .automatic, areaVisible: false, evidence: Evidence(symbrainFound: true), tab: true),
+            // A binary path is set.
+            Row(mode: .automatic, areaVisible: false, evidence: Evidence(overrideSet: true), tab: true),
+            // I1: a harness was seen, then detection flipped and the area is gone
+            // (or kept by the hysteresis): the tab stays.
+            Row(mode: .automatic, areaVisible: false, evidence: Evidence(harnessSeenInSession: true), tab: true),
+            Row(mode: .automatic, areaVisible: true, evidence: Evidence(harnessSeenInSession: true), tab: true),
+        ]
+        for row in table {
+            XCTAssertEqual(
+                AreaVisibility.agentsSettingsTabVisible(
+                    mode: row.mode, areaVisible: row.areaVisible, evidence: row.evidence),
+                row.tab, "\(row.mode) areaVisible=\(row.areaVisible) \(row.evidence)")
+        }
+        // The old two-input table still holds without evidence.
         for detected in [false, true] {
             for mode in AgentsAreaMode.allCases {
                 let areaVisible = AreaVisibility.agentsVisible(
@@ -285,8 +320,7 @@ final class AgentsVisibilityTests: XCTestCase {
                 let tab = AreaVisibility.agentsSettingsTabVisible(mode: mode, areaVisible: areaVisible)
                 switch (mode, detected) {
                 case (.automatic, false): XCTAssertFalse(tab, "automatic and nothing found: today's tabs")
-                case (.automatic, true), (.on, _): XCTAssertTrue(tab, "\(mode) \(detected)")
-                case (.off, _): XCTAssertTrue(tab, "off keeps the way back")
+                case (.automatic, true), (.on, _), (.off, _): XCTAssertTrue(tab, "\(mode) \(detected)")
                 }
             }
         }

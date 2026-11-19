@@ -22,11 +22,19 @@
 //! Neither the token nor any resolved value is logged or put in an error, and the
 //! importer's progress output is dropped: stdout carries JSON-RPC frames only and
 //! stderr stays empty.
-use std::sync::Arc;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 use serde_json::{Value, json};
 use symdesk_ingest::{
-    paperless_run::{Options, Sink, run},
+    paperless_run::{CANCELED, Options, RunOutcome, Sink, run},
+    pipeline::Pipeline,
     secretref,
 };
 
@@ -41,6 +49,14 @@ use crate::{
 };
 
 pub(super) const NAME: &str = "import_paperless";
+
+/// Overall bound of one call when `deadline_seconds` is not given: an hour. A
+/// larger import stops at the deadline with a partial report; a rerun resumes it.
+const DEFAULT_DEADLINE_SECONDS: i64 = 3600;
+/// Largest `deadline_seconds` a call may ask for (six hours).
+const MAX_DEADLINE_SECONDS: i64 = 21_600;
+/// Most document ids one call may name: each one is a separate request.
+const MAX_IDS: usize = 1000;
 
 /// Server environment variable naming the secret reference of the API token.
 const TOKEN_REFERENCE_VARIABLE: &str = "SYMDESK_PAPERLESS_TOKEN_REF";
@@ -104,8 +120,20 @@ fn valid_since(text: &str) -> bool {
         .is_some_and(|(month, day)| time::Date::from_calendar_date(year, month, day).is_ok())
 }
 
-/// `ids`: an array of positive integers or a comma/space separated string.
+/// `ids`: an array of positive integers or a comma/space separated string, at
+/// most `MAX_IDS` of them.
 fn document_ids(value: Option<&Value>) -> Result<Vec<i64>, String> {
+    let ids = parse_document_ids(value)?;
+    if ids.len() > MAX_IDS {
+        return Err(format!(
+            "invalid ids: at most {MAX_IDS} document ids per call, got {}",
+            ids.len()
+        ));
+    }
+    Ok(ids)
+}
+
+fn parse_document_ids(value: Option<&Value>) -> Result<Vec<i64>, String> {
     let invalid = |reason: &str| format!("invalid ids: {reason}");
     let parse = |text: &str| -> Result<i64, String> {
         match text.parse::<i64>() {
@@ -140,6 +168,7 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
             field("limit", "Limit", Kind::I64),
             field("preserve_storage_paths", "PreserveStoragePaths", Kind::Bool),
             field("dry_run", "DryRun", Kind::Bool),
+            field("deadline_seconds", "DeadlineSeconds", Kind::I64),
         ],
     )?;
     // `decode` has checked that the arguments are a JSON object (or null).
@@ -155,6 +184,15 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
     if limit < 0 {
         return Err("limit must be zero or positive".into());
     }
+    let deadline_seconds = match args.i64("deadline_seconds") {
+        0 => DEFAULT_DEADLINE_SECONDS,
+        seconds if (1..=MAX_DEADLINE_SECONDS).contains(&seconds) => seconds,
+        _ => {
+            return Err(format!(
+                "deadline_seconds must be between 1 and {MAX_DEADLINE_SECONDS} (default {DEFAULT_DEADLINE_SECONDS})"
+            ));
+        }
+    };
     let ids = document_ids(object.get("ids"))?;
     let since = args.str("since");
     if !since.is_empty() && !valid_since(&since) {
@@ -225,8 +263,19 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
         ..Options::default()
     };
     let bounded = options.limit > 0 || !options.ids.is_empty();
-    let outcome = run(&options, &pipeline);
-    if let Some(error) = outcome.error {
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut options = options;
+    options.cancel = Some(Arc::clone(&stop));
+    let (outcome, reason) = bounded_run(
+        &options,
+        &pipeline,
+        &stop,
+        &config.cancelled,
+        Duration::from_secs(u64::try_from(deadline_seconds).unwrap_or(0)),
+    );
+    if let Some(error) = outcome.error.as_deref()
+        && reason.is_none()
+    {
         return Err(format!("paperless import failed: {error}"));
     }
     let stats = outcome.stats.unwrap_or_default();
@@ -237,6 +286,11 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
         "failed": stats.failed,
         "total": stats.total,
     });
+    if let Some(reason) = reason {
+        // A stopped call answers what it did; the rerun skips those documents.
+        result["interrupted"] = json!(true);
+        result["reason"] = json!(reason);
+    }
     if bounded && !stats.selected_ids.is_empty() {
         result["selected_ids"] = json!(stats.selected_ids);
     }
@@ -247,4 +301,52 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
         result["warnings"] = json!(stats.warnings);
     }
     encoded(&result)
+}
+
+/// Runs the import until it ends or stops early. The stop flag `stop` is raised
+/// when the server is cancelled (`server`: a write failed or input could not be
+/// read) or when `deadline` has passed. Returns the outcome and, when the import
+/// stopped because of that flag, why (`"cancelled"` or `"deadline"`).
+fn bounded_run(
+    options: &Options,
+    pipeline: &Pipeline,
+    stop: &Arc<AtomicBool>,
+    server: &AtomicBool,
+    deadline: Duration,
+) -> (RunOutcome, Option<&'static str>) {
+    let finished = AtomicBool::new(false);
+    let expired = AtomicBool::new(false);
+    let started = Instant::now();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            while !finished.load(Ordering::SeqCst) {
+                if server.load(Ordering::SeqCst) {
+                    stop.store(true, Ordering::SeqCst);
+                    return;
+                }
+                if started.elapsed() >= deadline {
+                    expired.store(true, Ordering::SeqCst);
+                    stop.store(true, Ordering::SeqCst);
+                    return;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let outcome = run(options, pipeline);
+        finished.store(true, Ordering::SeqCst);
+        let interrupted = outcome
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains(CANCELED));
+        let reason = interrupted.then(|| {
+            if server.load(Ordering::SeqCst) {
+                "cancelled"
+            } else if expired.load(Ordering::SeqCst) {
+                "deadline"
+            } else {
+                "cancelled"
+            }
+        });
+        (outcome, reason)
+    })
 }

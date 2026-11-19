@@ -78,7 +78,7 @@ impl Fixture {
         self.sandbox.root.join("cwd")
     }
 
-    fn session(&self, allow_write: bool, env: &[(&str, &str)]) -> Session {
+    fn command(&self, allow_write: bool, env: &[(&str, &str)]) -> std::process::Command {
         let vault = self.vault.to_str().expect("utf-8 vault path");
         let mut args = vec!["--vault", vault, "mcp"];
         if allow_write {
@@ -94,7 +94,11 @@ impl Fixture {
         for (name, value) in env {
             command.env(name, value);
         }
-        Session::start(command)
+        command
+    }
+
+    fn session(&self, allow_write: bool, env: &[(&str, &str)]) -> Session {
+        Session::start(self.command(allow_write, env))
     }
 
     fn write(&self) -> Session {
@@ -1088,6 +1092,202 @@ fn import_paperless_does_not_follow_a_next_link_to_another_host() {
     );
     assert_eq!(marker_notes(&fixture), Vec::<String>::new());
     finish_clean(session);
+}
+
+// ------------------------------------------------- the bounded paperless import
+
+/// A fake with `count` documents, one per page, and `delay_ms` per request.
+fn slow_paperless(count: i64, delay_ms: u64) -> PaperlessFake {
+    let docs: Vec<(i64, String, String)> = (1..=count)
+        .map(|id| {
+            (
+                id,
+                format!("Slow {id}"),
+                format!("2024-01-{:02}", (id % 27) + 1),
+            )
+        })
+        .collect();
+    let rows: Vec<Value> = docs
+        .iter()
+        .map(|(id, title, created)| {
+            json!({
+                "id": id,
+                "title": title,
+                "original_file_name": format!("doc-{id}.txt"),
+                "mime_type": "text/plain",
+                "file_type": ".txt",
+                "created": format!("{created}T09:00:00Z"),
+                "created_date": created,
+                "added": format!("{created}T09:05:00Z"),
+                "modified": format!("{created}T09:10:00Z"),
+                "page_count": 1,
+            })
+        })
+        .collect();
+    let files: serde_json::Map<String, Value> = docs
+        .iter()
+        .map(|(id, title, _)| {
+            (
+                id.to_string(),
+                json!({
+                    "content_type": "text/plain; charset=utf-8",
+                    "body": format!("{title}\nmarker-paperless-{id}\n"),
+                }),
+            )
+        })
+        .collect();
+    PaperlessFake::start(
+        serde_json::from_value::<FakeSpec>(json!({
+            "token": TOKEN,
+            "page_size": 1,
+            "delay_ms": delay_ms,
+            "documents": rows,
+            "entities": {"tags": [], "correspondents": [], "document_types": [], "storage_paths": []},
+            "files": files,
+        }))
+        .expect("fake spec"),
+    )
+}
+
+/// I1: a deadline stops the import with a partial report; a rerun completes it
+/// without importing any document twice.
+#[test]
+fn import_paperless_stops_at_its_deadline_and_a_rerun_completes_it() {
+    let fixture = Fixture::new("ingest-paperless-deadline");
+    let fake = slow_paperless(8, 150);
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    let started = std::time::Instant::now();
+    let first = ok(
+        &mut session,
+        "import_paperless",
+        json!({"deadline_seconds": 1}),
+    );
+    assert_eq!(first["status"], "success", "{first}");
+    assert_eq!(first["interrupted"], true, "{first}");
+    assert_eq!(first["reason"], "deadline", "{first}");
+    let first_imported = first["imported"].as_i64().expect("imported");
+    assert!(first_imported < 8, "the deadline did not bite: {first}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "the call ran for {:?}",
+        started.elapsed()
+    );
+    // The rerun imports the rest and skips what the first run recorded.
+    let second = ok(&mut session, "import_paperless", json!({}));
+    assert_eq!(second["interrupted"], Value::Null, "{second}");
+    assert_eq!(
+        first_imported + second["imported"].as_i64().expect("imported"),
+        8,
+        "{first} {second}"
+    );
+    let notes = marker_notes(&fixture);
+    assert_eq!(notes.len(), 8, "{notes:?}");
+    let mut unique = notes.clone();
+    unique.dedup();
+    assert_eq!(unique.len(), 8, "a document was imported twice: {notes:?}");
+    finish_clean(session);
+}
+
+/// I1: an out-of-range deadline is a tool error before anything is sent.
+#[test]
+fn import_paperless_refuses_a_deadline_beyond_the_cap() {
+    let fixture = Fixture::new("ingest-paperless-cap");
+    let fake = paperless(&THREE);
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    let message = failed(
+        &mut session,
+        "import_paperless",
+        json!({"deadline_seconds": 1_000_000}),
+    );
+    assert!(message.starts_with("deadline_seconds must be"), "{message}");
+    assert_eq!(fake.take(), Vec::<String>::new(), "no request was made");
+    let message = failed(
+        &mut session,
+        "import_paperless",
+        json!({"deadline_seconds": -5}),
+    );
+    assert!(message.starts_with("deadline_seconds must be"), "{message}");
+    finish_clean(session);
+}
+
+/// I1: `ids` is capped at 1000 entries with a clear error.
+#[test]
+fn import_paperless_caps_the_number_of_ids() {
+    let fixture = Fixture::new("ingest-paperless-ids-cap");
+    let fake = paperless(&THREE);
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    let many: Vec<i64> = (1..=1001).collect();
+    let message = failed(
+        &mut session,
+        "import_paperless",
+        json!({"ids": many, "dry_run": true}),
+    );
+    assert!(message.contains("at most 1000"), "{message}");
+    finish_clean(session);
+}
+
+/// I1: a closed stdout ends a running import. The write of the answer fails, the
+/// process ends by SIGPIPE as Go does, and the import stops before it has
+/// imported the whole instance.
+#[test]
+fn a_closed_stdout_ends_a_running_import() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    let fixture = Fixture::new("ingest-paperless-closed-stdout");
+    let fake = slow_paperless(60, 150);
+    let mut command = fixture.command(true, &configured(&fake, TOKEN));
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("spawn symdesk mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
+    let import = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "import_paperless", "arguments": {}}});
+    writeln!(stdin, "{import}").expect("send import");
+    // A second call is answered while the import runs; its answer is the probe.
+    let probe = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}});
+    writeln!(stdin, "{probe}").expect("send probe");
+    stdin.flush().expect("flush");
+    let mut line = String::new();
+    loop {
+        line.clear();
+        assert!(
+            stdout.read_line(&mut line).expect("read") > 0,
+            "server ended early"
+        );
+        if line.contains("\"id\":2") {
+            break;
+        }
+    }
+    // Close the reader. The next answer cannot be written.
+    drop(stdout);
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}})
+    )
+    .expect("send second probe");
+    stdin.flush().expect("flush");
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("poll") {
+            break status;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the process kept running after its stdout was closed"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(!status.success(), "{status:?}");
+    let imported = marker_notes(&fixture).len();
+    assert!(imported < 60, "the import ran to the end: {imported} notes");
+    drop(stdin);
 }
 
 // ------------------------------------------------------- the omitted watches

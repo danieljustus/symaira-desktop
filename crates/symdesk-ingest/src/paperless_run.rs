@@ -25,7 +25,8 @@ pub type Sink = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// `ReportSchemaVersion`.
 pub const REPORT_SCHEMA_VERSION: i64 = 1;
-const CANCELED: &str = "context canceled";
+/// The error text of a stopped run (Go `context.Canceled`).
+pub const CANCELED: &str = "context canceled";
 
 /// `Options`.
 #[derive(Clone)]
@@ -563,7 +564,8 @@ struct Shared {
 
 /// `Run`.
 pub fn run(opts: &Options, pipeline: &Pipeline) -> RunOutcome {
-    let client = Client::new(opts.base_url.clone(), opts.token.clone());
+    let client =
+        Client::new(opts.base_url.clone(), opts.token.clone()).with_cancel(opts.cancel.clone());
     let started = OffsetDateTime::now_utc();
     let started_instant = Instant::now();
 

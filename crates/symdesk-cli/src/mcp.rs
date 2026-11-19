@@ -69,7 +69,7 @@ struct ServerConfig {
     /// Where the declared journal tools operate (docs/rust-port/mcp-additions.md).
     room: symroom_cli::McpRoom,
     /// Raised with `pdf_context.cancel()` so a waiting `room_run_wait` stops too.
-    cancelled: AtomicBool,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl ServerConfig {
@@ -227,7 +227,7 @@ where
         write_error: Mutex::new(None),
         sidecar_anchor: Mutex::new(None),
         room: symroom_cli::McpRoom::from_environment(),
-        cancelled: AtomicBool::new(false),
+        cancelled: Arc::new(AtomicBool::new(false)),
     });
     let mut calls = Vec::new();
     let mut terminal_error = None;
@@ -745,7 +745,7 @@ impl AgentToolRunner {
                 write_error: Mutex::new(None),
                 sidecar_anchor: Mutex::new(None),
                 room: symroom_cli::McpRoom::from_environment(),
-                cancelled: AtomicBool::new(false),
+                cancelled: Arc::new(AtomicBool::new(false)),
             },
         }
     }
@@ -1412,7 +1412,7 @@ mod tests {
             write_error: Mutex::new(None),
             sidecar_anchor: Mutex::new(None),
             room: symroom_cli::McpRoom::new(std::path::PathBuf::from(".")),
-            cancelled: AtomicBool::new(false),
+            cancelled: Arc::new(AtomicBool::new(false)),
         });
         let mut calls = vec![(
             ResponseMode::Framed,

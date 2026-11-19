@@ -8,6 +8,10 @@ use serde::{
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -138,6 +142,8 @@ pub struct Client {
     token: String,
     agent: ureq::Agent,
     download_timeout: Duration,
+    /// Raised by the caller to stop between pages (`Options.cancel`).
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 /// Overall bound of one document download, body included. A large original can
@@ -161,7 +167,14 @@ impl Client {
             token: token.into(),
             agent: config.into(),
             download_timeout: DOWNLOAD_TIMEOUT,
+            cancel: None,
         }
+    }
+    /// Stops the paginated listings once `cancel` is raised (Go `context`).
+    #[must_use]
+    pub fn with_cancel(mut self, cancel: Option<Arc<AtomicBool>>) -> Self {
+        self.cancel = cancel;
+        self
     }
     /// The overall bound of a download (`DOWNLOAD_TIMEOUT` unless set).
     #[must_use]
@@ -310,6 +323,13 @@ impl Client {
         let mut url = initial.to_owned();
         let mut all = Vec::new();
         while !url.is_empty() {
+            if self
+                .cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::SeqCst))
+            {
+                return Err("context canceled".to_owned());
+            }
             let page: Page<T> = self.get_json(&url)?;
             all.extend(page.results.unwrap_or_default());
             if limit > 0 && all.len() >= limit {

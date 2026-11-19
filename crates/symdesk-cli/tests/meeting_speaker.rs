@@ -1019,6 +1019,44 @@ fn a_speaker_that_only_the_segments_name_cannot_be_edited_like_in_swift() {
     }
 }
 
+/// A Swift-written log with one label event.
+fn write_label_log(sandbox: &Sandbox, label: &str) {
+    let event = serde_json::json!({
+        "schema_version": 1,
+        "event_id": "E1E1E1E1-0000-4000-8000-0000000000E1",
+        "meeting_id": ID.to_ascii_uppercase(),
+        "kind": "label", "speaker_id": "speaker_0", "label": label,
+        "sequence_number": 1, "occurred_at": "2025-03-04T09:10:00Z",
+    });
+    fs::write(
+        sandbox.recording(ID).join("speaker_edits.jsonl"),
+        format!("{event}\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_reader_counts_grapheme_clusters_like_swift_and_accepts_what_swift_accepted() {
+    // `SpeakerEditor.replay` checks `label.count <= 128`: `String.count` is the
+    // number of grapheme clusters, so 128 x "e" + U+0301 (256 scalars) is valid.
+    let sandbox = Sandbox::new();
+    sandbox.imported();
+    let label = "e\u{301}".repeat(128);
+    assert_eq!(label.chars().count(), 256);
+    write_label_log(&sandbox, &label);
+    assert_eq!(sandbox.speakers()[0], pair("speaker_0", &label));
+    let run = sandbox.run(&["meeting", "segments", &sandbox.rel(ID), "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let run = sandbox.run(&["meeting", "refresh", &sandbox.rel(ID), "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+
+    // 129 clusters is invalid for Swift, so it is corrupt here too.
+    write_label_log(&sandbox, &"e\u{301}".repeat(129));
+    let run = sandbox.run(&["meeting", "speakers", &sandbox.rel(ID), "--json"]);
+    assert_eq!(run.code, 1);
+    assert!(run.stdout.contains("invalid label"), "{}", run.stdout);
+}
+
 #[test]
 fn unknown_note_and_note_without_a_recording_are_errors_for_all_four() {
     let sandbox = Sandbox::new();

@@ -28,6 +28,7 @@ toml = "=1.1.5"
 noyalib = "=0.0.60"
 rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }
 unicode-general-category = "=1.1.0"
+unicode-segmentation = "=1.13.3"
 symdesk-core = { path = "crates/symdesk-core", version = "=0.0.0" }
 symdesk-contacts = { path = "crates/symdesk-contacts", version = "=0.0.0" }
 symdesk-vault = { path = "crates/symdesk-vault", version = "=0.0.0" }

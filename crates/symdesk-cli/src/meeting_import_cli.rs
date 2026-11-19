@@ -35,6 +35,7 @@ use cap_std::{ambient_authority, fs::Dir};
 use serde::{Deserialize, Deserializer, Serialize};
 use symdesk_vault::secure_path;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use unicode_segmentation::UnicodeSegmentation;
 
 mod speaker;
 
@@ -983,7 +984,8 @@ fn replay(
                 let (Some(speaker), Some(label)) = (&event.speaker_id, &event.label) else {
                     return Err(corrupt());
                 };
-                if label.is_empty() || label.chars().count() > MAX_LABEL {
+                // `String.count` counts grapheme clusters, not scalars.
+                if label.is_empty() || label.graphemes(true).count() > MAX_LABEL {
                     return Err(format!(
                         "speaker_edits.jsonl has an invalid label {label:?}"
                     ));

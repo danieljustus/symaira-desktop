@@ -30,6 +30,7 @@ symdesk-vault.workspace = true
 symroom-cli.workspace = true
 symaira-core-llm.workspace = true
 time.workspace = true
+unicode-segmentation.workspace = true
 tokio.workspace = true
 rusqlite.workspace = true
 noyalib.workspace = true

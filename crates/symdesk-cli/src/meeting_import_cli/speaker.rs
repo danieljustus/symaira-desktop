@@ -48,7 +48,10 @@ use crate::{write_go_json, write_stdout};
 
 const EDITS_FILE: &str = "speaker_edits.jsonl";
 const MAP_FILE: &str = "speaker_map.json";
-/// `SpeakerEditor.maxLabelLength`.
+/// `SpeakerEditor.maxLabelLength`. Swift counts grapheme clusters; the writer
+/// counts scalars (never more clusters than scalars), so it is stricter and a
+/// label written here is always valid in Swift. The reader replay counts
+/// clusters like Swift and so accepts every label Swift wrote.
 const MAX_LABEL: usize = 128;
 
 /// The event as `SpeakerEditEvent.encode(to:)` writes it. Fields are declared

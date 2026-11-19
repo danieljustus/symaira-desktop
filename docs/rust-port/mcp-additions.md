@@ -90,8 +90,12 @@ loop (`agent_catalog`) still sees the recorded read-only catalog only.
 
 Editing, renaming, reordering or hiding a recorded tool; sources other than
 `symroom`; per-call room/identity switches; the room server's `instructions` string
-(the recorded `initialize` is pinned and has none); cancelling `room_run_wait`
-except by closing the transport.
+(the recorded `initialize` is pinned and has none); cancelling `room_run_wait`.
+A clean end of input does not cancel it: the server drains in-flight calls, so a
+client that closes stdin during a long `timeout_seconds` keeps the process alive
+until the wait ends (as `symdesk room mcp` does). Only a failed write to the
+client or a fatal read error cancels in-flight calls. Clients that need a prompt
+exit should pass a short `timeout_seconds` and poll.
 
 ## Add a tool
 

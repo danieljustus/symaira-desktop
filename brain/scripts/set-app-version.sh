@@ -12,7 +12,7 @@ fi
 
 TAG="${1:-}"
 if [ -z "$TAG" ]; then
-  if ! TAG="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null)" || [ -z "$TAG" ]; then
+  if ! TAG="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)" || [ -z "$TAG" ]; then
     echo "error: no git tag found to derive app version" >&2
     exit 1
   fi

@@ -1,0 +1,107 @@
+# MCP additions: tools the Go oracle never had
+
+Same rule as [cli-additions.md](cli-additions.md), applied to `symdesk mcp`.
+
+## Rule
+
+- The Go recordings are history, never edited or regenerated:
+  `testdata/port/mcp/*.json` (incl. `symdesk-tools.json`, 57 tools) and the source
+  catalogs `src/mcp/assets/tools-read-only.json` (29) / `tools-read-write.json` (57).
+- New tools are declared in one reviewed table next to the product code,
+  `crates/symdesk-cli/src/mcp/assets/tools-additions.json`. `tools/list` is
+  `recorded catalog + declared additions` (`src/mcp/additions.rs`).
+- Product decision: users register ONE server, `symdesk mcp`. The 8 journal tools
+  (`room_*`) are the first additions. `symdesk room mcp` is unchanged.
+
+## The table
+
+Per entry: `name`, `mode` (`read-only` | `write`), `definition: {"source":"symroom"}`.
+Description and input schema are not copied: they come from the linked journal
+library (`symroom_cli::mcp_tool_definitions()`), one source. The table adds the
+reviewed mode. `tests/mcp_additions.rs` pins: table and library agree (names, order,
+mode = the library's `mutates` flag); no name shadows a recorded tool; shadowing,
+duplicate, unknown-source and approval-named (`approve`, `grant`, `decide`) entries
+are rejected.
+
+## tools/list composition
+
+1. The composed list is `recorded[..len-2] + "," + added tools + "]}"`: every
+   recorded byte before the closing `]}` is kept, in order and in key order.
+2. Added tools are appended after the recorded ones (read-only: after tool 29,
+   read-write: after tool 57), in table order. Positions of recorded tools never
+   move; alphabetical merging would splice into a recorded array. Added tools are
+   rendered in the recorded convention: sorted keys (`annotations`, `description`,
+   `inputSchema`, `name`), compact, same `go_escape_json` pass as the response.
+3. Framing: the body is composed first; `Content-Length` (framed) or the newline
+   (line) is computed from the final body, as for every response. No recorded
+   length is reused.
+4. Annotations follow the recorded catalog: reads `{"readOnlyHint":true}`, mutating
+   tools `{}`. No `destructiveHint`: the journal is append-only.
+
+## Modes
+
+`symdesk mcp` is read-only unless `--allow-write`. `read-only` additions are listed
+and callable in both modes, `write` additions only with `--allow-write`; otherwise
+`tools/call` answers `-32601 Unknown tool: <name>`, like every recorded write tool.
+Verified from the code: `room_status`, `room_journal_tail`, `room_artifact_list` and
+`room_run_wait` only read (wait polls the journal); `room_note_post`,
+`room_artifact_link`, `room_run_request`, `room_checkpoint_request` append a signed
+event. `tests/mcp_room_tools.rs` snapshots the room directory around each call.
+
+## tools/call routing
+
+`dispatch_tool_call` first applies all recorded checks (a recorded name always
+wins), then admits table tools and calls `symroom_cli::call_mcp_tool` in-process.
+`symdesk room mcp`'s `call` was split into decode + `run_tool`; the handler code is
+shared, so result bytes equal `symdesk room mcp` for the same call (tested for
+reads and writes; random event ids are masked). Internal errors map to `-32603`.
+
+`symdesk mcp` has no `-room`/`-identity` flags (frozen command tree, no new flags):
+room directory `$SYMROOM_ROOM_DIR` else `.`, artifact root = room directory,
+identity = the journal's default chain (`SYMROOM_DEFAULT_IDENTITY`, `.symroom.toml`,
+global config), loaded lazily on the first write call after the RUST-018 identity
+backup gate. A missing identity is a tool error of that call, not a startup failure
+(`symdesk mcp` keeps serving its other tools; `symdesk room mcp` still fails fast).
+
+Signing, observer-role refusal and approval state stay in the library. No added tool
+grants an approval; `room_run_request` requests, `room_run_wait` waits. The agentic
+loop (`agent_catalog`) still sees the recorded read-only catalog only.
+
+## Not supported
+
+Editing, renaming, reordering or hiding a recorded tool; sources other than
+`symroom`; per-call room/identity switches; the room server's `instructions` string
+(the recorded `initialize` is pinned and has none); cancelling `room_run_wait`
+except by closing the transport.
+
+## Add a tool
+
+Expose definition and call through the owning crate's public API; add an entry to
+`tools-additions.json`; add it to `DECLARED` in `tests/mcp_additions.rs`; update
+this note.
+
+## Test changes
+
+- `mcp_surface.rs`, `mcp_protocol.rs`, `mcp_representative.rs` pass the recorded
+  expectation through `tests/support/mcp_additions.rs` (appends the declared tools
+  to a recorded full catalog). Exact rewrites asserted: surface 4 of 4; protocol 3
+  of 334 (`method-id-17`, `method-null-id-17`, `line-five-mixed`); representative
+  1 of 23 (`tools-list-line`). Everything else stays byte-strict, counts unchanged.
+- Unit tests `src/mcp.rs`, `src/mcp/pdf_tests.rs`: 29/57 + declared additions.
+- `corekit_mcp_compare.rs` compares CoreKit with the recording, not the product:
+  unchanged.
+- New unpinned: `mcp_additions.rs`, `mcp_room_tools.rs`, `mcp_no_input_surface.rs`
+  (also in `mcp-conformance`). `frozen-contract.json`, `frozen_contract.py`,
+  `provenance.json`: unchanged.
+
+## Issue #1400 (not implemented)
+
+Eight of the eleven names are already in the recorded read-write catalog
+(`ingest_file`, `reocr`, `retry_job`, `add_rule`, `delete_rule`, `merge_pdf`,
+`split_pdf`, `rotate_pdf`). Missing: `import_paperless`, `start_watch`, `stop_watch`.
+The mechanism carries them only after a second definition source (inline reviewed
+schema) and a second call route; both are journal-only today. `import_paperless`:
+`symdesk_ingest::paperless_export::import(&ImportOptions)` exists (CLI wrapper in
+`paperless_cli.rs`). `start_watch`/`stop_watch`: `watcher::Watcher::{new,start,close}`
+exist but need a watcher that outlives a call inside the MCP process, against the
+decision in MCP-MIGRATION.md (#637).

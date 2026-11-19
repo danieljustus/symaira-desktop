@@ -7,10 +7,78 @@ use serde_json::{Value, json};
 
 use super::{
     ServerConfig,
-    args::{Kind, decode, field},
+    args::{Args, Kind, decode, decode_with_synonyms, field},
     read::encoded,
 };
-use crate::ingest_common::{SCHEMA_VERSION, configured_vault, open_store, resolve};
+use crate::ingest_common::{
+    SCHEMA_VERSION, configured_vault, go_abs, go_clean, open_store, resolve,
+};
+use symdesk_ingest::pipeline::IngestOptions;
+
+/// Go `list_jobs` pages: the canonical `desk_ingest_jobs` answers the first 100.
+const CANONICAL_JOBS_PAGE: i64 = 100;
+/// Page size when the symingest `list_jobs` asks for all of them.
+const ALL_JOBS_PAGE: i64 = 500;
+
+/// A value given under its symdesk key and, as a synonym, under its symingest key.
+/// Given under both with different values it is a tool error; the one given wins.
+fn synonym_text(args: &Args, canonical: &str, legacy: &str) -> Result<String, String> {
+    let (first, second) = (args.str(canonical), args.str(legacy));
+    if !first.is_empty() && !second.is_empty() && first != second {
+        return Err(format!(
+            "{canonical} and {legacy} differ: give one of them, or the same value"
+        ));
+    }
+    Ok(if first.is_empty() { second } else { first })
+}
+
+/// The integer form of `synonym_text`.
+fn synonym_i64(args: &Args, canonical: &str, legacy: &str) -> Result<i64, String> {
+    match (args.has(canonical), args.has(legacy)) {
+        (true, true) if args.i64(canonical) != args.i64(legacy) => Err(format!(
+            "{canonical} and {legacy} differ: give one of them, or the same value"
+        )),
+        (false, true) => Ok(args.i64(legacy)),
+        _ => Ok(args.i64(canonical)),
+    }
+}
+
+/// Whether two locations name the same directory, both made absolute and clean the
+/// way the Go tools did. Anything else is not the configured location.
+fn same_location(requested: &str, configured: &str) -> bool {
+    let normal = |path: &str| go_abs(path).map(|absolute| go_clean(&absolute)).ok();
+    matches!((normal(requested), normal(configured)), (Some(a), Some(b)) if a == b)
+}
+
+/// The symingest `ingest_file` tags: a JSON array of strings (last duplicate wins).
+fn preset_tags(raw: Option<&str>) -> Result<Vec<String>, String> {
+    let mut tags = Vec::new();
+    // `decode` has checked the object already; anything else carries no tags.
+    let Some(text) = raw.filter(|text| text.trim_start().starts_with('{')) else {
+        return Ok(tags);
+    };
+    for (key, token) in super::go_raw_fields(text)?.0 {
+        if !symdesk_vault::dataset::go_equal_fold("tags", &key) || token.get() == "null" {
+            continue;
+        }
+        tags = serde_json::from_str::<Vec<String>>(token.get()).map_err(|_| {
+            format!(
+                "json: cannot unmarshal {} into Go struct field .tags of type []string",
+                super::go_json_type(token.get())
+            )
+        })?;
+    }
+    Ok(tags)
+}
+
+/// A Tesseract language code as the tool passes it on: letters, digits, `_` and
+/// `+` (`eng`, `deu+eng`). Anything else would be an option or a path.
+fn valid_lang(lang: &str) -> bool {
+    !lang.is_empty()
+        && lang
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'+')
+}
 
 pub(super) fn canonical(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -95,8 +163,12 @@ pub(super) fn call(name: &str, raw: Option<&str>, config: &ServerConfig) -> Resu
             )
         }
         "desk_rules_delete" => {
-            let args = decode(raw, &[field("id", "ID", Kind::I64)])?;
-            let id = args.i64("id");
+            let args = decode_with_synonyms(
+                raw,
+                &[field("id", "ID", Kind::I64)],
+                &[field("rule_id", "RuleID", Kind::I64)],
+            )?;
+            let id = synonym_i64(&args, "id", "rule_id")?;
             if id == 0 {
                 return Err("id is required".into());
             }
@@ -105,27 +177,87 @@ pub(super) fn call(name: &str, raw: Option<&str>, config: &ServerConfig) -> Resu
             encoded(&json!({"deleted": true, "id": id, "schema_version": SCHEMA_VERSION}))
         }
         "desk_ingest" => {
-            let args = decode(raw, &[field("source_path", "SourcePath", Kind::Str)])?;
-            let source = args.str("source_path");
+            let args = decode_with_synonyms(
+                raw,
+                &[field("source_path", "SourcePath", Kind::Str)],
+                &[field("path", "Path", Kind::Str)],
+            )?;
+            let source = synonym_text(&args, "source_path", "path")?;
             if source.is_empty() {
                 return Err("source_path is required".into());
             }
+            // The symingest locations and presets. The locations may only name the
+            // configured vault and archive; the presets override the rules.
+            let options = decode(
+                raw,
+                &[
+                    field("vault_path", "VaultPath", Kind::Str),
+                    field("archive_path", "ArchivePath", Kind::Str),
+                    field("category", "Category", Kind::Str),
+                    field("correspondent", "Correspondent", Kind::Str),
+                    field("document_type", "DocumentType", Kind::Str),
+                ],
+            )?;
+            let resolved = resolve(&configured_vault(config.vault.as_deref())?)?;
+            for (name, configured) in [
+                ("vault_path", resolved.vault.as_str()),
+                ("archive_path", resolved.archive.as_str()),
+            ] {
+                let requested = options.str(name);
+                if !requested.is_empty() && !same_location(&requested, configured) {
+                    return Err(format!(
+                        "{name} must be the configured location ({configured}): the server writes only there"
+                    ));
+                }
+            }
+            let presets = IngestOptions {
+                preset_category: options.str("category"),
+                preset_tags: preset_tags(raw)?,
+                preset_correspondent: options.str("correspondent"),
+                preset_document_type: options.str("document_type"),
+                ..IngestOptions::default()
+            };
+            let any_preset = !presets.preset_category.is_empty()
+                || !presets.preset_tags.is_empty()
+                || !presets.preset_correspondent.is_empty()
+                || !presets.preset_document_type.is_empty();
             let (root, mut sidecar) = super::open_sidecar(config)?;
-            let outcome = crate::ingest_cli::service_ingest(&root, &mut sidecar, &source);
+            let outcome = crate::ingest_cli::service_ingest_with(
+                &root,
+                &mut sidecar,
+                &source,
+                any_preset.then_some(&presets),
+            );
             crate::ingest_cli::close_sidecar(sidecar);
             encoded(&json!({"path": outcome?}))
         }
         "desk_ingest_jobs" => {
-            // Go decodes no arguments for this tool; the service is opened first.
+            // Go decodes no arguments for the canonical tool; the service is opened first.
+            let limit = list_limit(name, raw)?;
             let (root, sidecar) = super::open_sidecar(config)?;
             crate::ingest_cli::close_sidecar(sidecar);
-            encoded(&jobs(&root)?)
+            encoded(&jobs(&root, limit)?)
         }
         "desk_ingest_retry" => {
-            let args = decode(raw, &[field("id", "ID", Kind::Str)])?;
+            let args = decode_with_synonyms(
+                raw,
+                &[field("id", "ID", Kind::Str)],
+                &[field("job_id", "JobID", Kind::I64)],
+            )?;
+            let id = if args.has("job_id") {
+                // The symingest tool took an integer; the same job named twice must agree.
+                let job = args.i64("job_id").to_string();
+                let given = args.str("id");
+                if !given.is_empty() && given.trim() != job {
+                    return Err("id and job_id differ: give one of them, or the same job".into());
+                }
+                job
+            } else {
+                args.str("id")
+            };
             let (_, sidecar) = super::open_sidecar(config)?;
             crate::ingest_cli::close_sidecar(sidecar);
-            retry(&args.str("id"))?;
+            retry(&id)?;
             encoded(&json!({"status": "ok"}))
         }
         "desk_ingest_reocr" => reocr(raw, config),
@@ -133,9 +265,24 @@ pub(super) fn call(name: &str, raw: Option<&str>, config: &ServerConfig) -> Resu
     }
 }
 
-/// Go `Jobs(limit 0)`: the first page of the vault's jobs, marshalled through
-/// a generic value, so keys come out sorted and an empty queue is `[]`.
-fn jobs(root: &std::path::Path) -> Result<Value, String> {
+/// The page size the call asks for. The canonical tool takes no arguments and
+/// answers the first page (`None`). The symingest `list_jobs` takes `limit`: a
+/// positive value caps the list; absent, zero or negative is Go's "all jobs", and a
+/// non-object argument (recorded as ignored) is the same as no argument.
+fn list_limit(name: &str, raw: Option<&str>) -> Result<Option<i64>, String> {
+    if name != "list_jobs" {
+        return Ok(None);
+    }
+    if raw.is_some_and(|text| text.trim_start().starts_with('{')) {
+        let args = decode_with_synonyms(raw, &[], &[field("limit", "Limit", Kind::Int)])?;
+        return Ok(Some(args.i64("limit")));
+    }
+    Ok(Some(0))
+}
+
+/// Go `Jobs`: the vault's jobs, marshalled through a generic value, so keys come
+/// out sorted and an empty queue is `[]`. `limit` as `list_limit` gives it.
+fn jobs(root: &std::path::Path, limit: Option<i64>) -> Result<Value, String> {
     let root_text = root.to_string_lossy().into_owned();
     let resolved = resolve(&root_text)?;
     let store = open_store(&resolved)?;
@@ -143,11 +290,38 @@ fn jobs(root: &std::path::Path) -> Result<Value, String> {
         Ok(absolute) => crate::ingest_common::go_clean(&absolute),
         Err(_) => root_text,
     };
-    let (listed, _total) = store
-        .list_jobs_page(&vault_root, 100, 0)
-        .map_err(|error| format!("list jobs: {error}"))?;
+    let mut listed = Vec::new();
+    match limit {
+        None => {
+            let (page, _total) = store
+                .list_jobs_page(&vault_root, CANONICAL_JOBS_PAGE, 0)
+                .map_err(|error| format!("list jobs: {error}"))?;
+            listed.extend(page.unwrap_or_default());
+        }
+        Some(count) if count > 0 => {
+            let (page, _total) = store
+                .list_jobs_page(&vault_root, count, 0)
+                .map_err(|error| format!("list jobs: {error}"))?;
+            listed.extend(page.unwrap_or_default());
+        }
+        Some(_) => {
+            let mut offset = 0_i64;
+            loop {
+                let (page, total) = store
+                    .list_jobs_page(&vault_root, ALL_JOBS_PAGE, offset)
+                    .map_err(|error| format!("list jobs: {error}"))?;
+                let page = page.unwrap_or_default();
+                let fetched = i64::try_from(page.len()).unwrap_or(i64::MAX);
+                listed.extend(page);
+                offset = offset.saturating_add(fetched);
+                if fetched == 0 || offset >= total {
+                    break;
+                }
+            }
+        }
+    }
     let mut out = Vec::new();
-    for job in listed.unwrap_or_default() {
+    for job in listed {
         let mut object = serde_json::Map::new();
         object.insert("attempts".into(), json!(job.attempts));
         object.insert("created_at".into(), json!(job.created_at));
@@ -190,12 +364,16 @@ fn retry(job: &str) -> Result<(), String> {
 
 fn reocr(raw: Option<&str>, config: &ServerConfig) -> Result<Value, String> {
     use crate::ingest_cli::ReocrFailure;
-    let args = decode(
+    let args = decode_with_synonyms(
         raw,
         &[
             field("document_id", "DocumentID", Kind::I64),
             field("archive_path", "ArchivePath", Kind::Str),
             field("source", "Source", Kind::Str),
+        ],
+        &[
+            field("lang", "Lang", Kind::Str),
+            field("vault_path", "VaultPath", Kind::Str),
         ],
     )?;
     let document_id = args.i64("document_id");
@@ -210,7 +388,18 @@ fn reocr(raw: Option<&str>, config: &ServerConfig) -> Result<Value, String> {
         return Err("provide either document_id or archive_path, not both".into());
     }
     let vault = configured_vault(config.vault.as_deref())?;
-    match crate::ingest_cli::reprocess(&vault, document_id, &archive_path) {
+    let vault_path = args.str("vault_path");
+    if !vault_path.is_empty() && !same_location(&vault_path, &vault) {
+        return Err(format!(
+            "vault_path must be the configured vault ({vault}): the server writes notes only there"
+        ));
+    }
+    let lang = args.str("lang");
+    let lang = lang.trim();
+    if !lang.is_empty() && !valid_lang(lang) {
+        return Err("lang must be a Tesseract language code such as eng or deu+eng".into());
+    }
+    match crate::ingest_cli::reprocess(&vault, document_id, &archive_path, lang) {
         Ok((document, job_id, status, output)) => encoded(&json!({
             "document_id": document,
             "job_id": job_id,

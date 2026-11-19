@@ -462,6 +462,193 @@ fn reocr_reprocesses_an_ingested_document_by_id() {
     finish_clean(session);
 }
 
+// ---------------------------------------------- the symingest argument names
+
+/// The argument names of the retired `symingest mcp` (its `Register`): a harness
+/// configured for it must keep working against `symdesk mcp` (C1, desktop#1400).
+#[test]
+fn legacy_symingest_argument_names_are_accepted_end_to_end() {
+    let fixture = Fixture::new("ingest-legacy-names");
+    let (first, second) = (
+        fixture.cwd().join("first.txt"),
+        fixture.cwd().join("second.txt"),
+    );
+    fs::write(&first, "first legacy\n").expect("first");
+    fs::write(&second, "second legacy\n").expect("second");
+    let mut session = fixture.write();
+    // ingest_file: `path` is the symingest name of the source.
+    assert_eq!(
+        ok(
+            &mut session,
+            "ingest_file",
+            json!({"path": first.to_str().unwrap()})
+        ),
+        json!({"path": "first.txt.md"})
+    );
+    ok(
+        &mut session,
+        "ingest_file",
+        json!({"path": second.to_str().unwrap()}),
+    );
+    // list_jobs: `limit` caps the page; without it both jobs are listed.
+    assert_eq!(
+        ok(&mut session, "list_jobs", json!({"limit": 1}))
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        ok(&mut session, "list_jobs", json!({}))
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+    // retry_job: `job_id` is an integer.
+    assert_eq!(
+        ok(&mut session, "retry_job", json!({"job_id": 1})),
+        json!({"status": "ok"})
+    );
+    // reocr: `lang` is accepted and `vault_path` may name the configured vault.
+    let vault = fixture.vault.to_str().unwrap();
+    let outcome = ok(
+        &mut session,
+        "reocr",
+        json!({"document_id": 1, "lang": "eng", "vault_path": vault}),
+    );
+    assert_eq!(outcome["status"], "completed", "{outcome}");
+    // delete_rule: `rule_id` is an integer.
+    let rule = ok(
+        &mut session,
+        "add_rule",
+        json!({"pattern": "tax*", "kind": "tag", "value": "tax"}),
+    )["rule"]["id"]
+        .clone();
+    assert_eq!(
+        ok(&mut session, "delete_rule", json!({"rule_id": rule})),
+        json!({"deleted": true, "id": rule, "schema_version": 1})
+    );
+    assert_eq!(
+        ok(&mut session, "list_rules", json!({}))["rules"],
+        json!([])
+    );
+    finish_clean(session);
+}
+
+/// The symingest presets of `ingest_file` (`tags`, `category`) reach the note, and
+/// the locations are accepted when they name the configured ones.
+#[test]
+fn legacy_ingest_file_presets_are_applied() {
+    let fixture = Fixture::new("ingest-legacy-presets");
+    let source = fixture.cwd().join("preset.txt");
+    fs::write(&source, "preset body\n").expect("source");
+    let mut session = fixture.write();
+    let archive = fixture.vault.join("archive").join("ingest");
+    let outcome = ok(
+        &mut session,
+        "ingest_file",
+        json!({
+            "path": source.to_str().unwrap(),
+            "vault_path": fixture.vault.to_str().unwrap(),
+            "archive_path": archive.to_str().unwrap(),
+            "category": "finance",
+            "tags": ["tax", "2024"],
+        }),
+    );
+    assert_eq!(outcome, json!({"path": "preset.txt.md"}));
+    let notes = vault_notes(&fixture);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].1.contains("finance"), "{}", notes[0].1);
+    assert!(notes[0].1.contains("tax"), "{}", notes[0].1);
+    let message = failed(
+        &mut session,
+        "ingest_file",
+        json!({"path": source.to_str().unwrap(), "tags": "tax"}),
+    );
+    assert!(message.contains("tags"), "{message}");
+    finish_clean(session);
+}
+
+/// A legacy key and its canonical twin that disagree are a tool error naming both;
+/// the same value twice is fine.
+#[test]
+fn legacy_and_canonical_names_that_disagree_are_a_tool_error() {
+    let fixture = Fixture::new("ingest-legacy-conflict");
+    let (first, second) = (
+        fixture.cwd().join("first.txt"),
+        fixture.cwd().join("second.txt"),
+    );
+    fs::write(&first, "first\n").expect("first");
+    fs::write(&second, "second\n").expect("second");
+    let mut session = fixture.write();
+    let message = failed(
+        &mut session,
+        "ingest_file",
+        json!({"source_path": first.to_str().unwrap(), "path": second.to_str().unwrap()}),
+    );
+    assert!(
+        message.contains("source_path") && message.contains("path"),
+        "{message}"
+    );
+    assert_eq!(vault_notes(&fixture), Vec::new(), "nothing was ingested");
+    ok(
+        &mut session,
+        "ingest_file",
+        json!({"source_path": first.to_str().unwrap()}),
+    );
+    let message = failed(&mut session, "retry_job", json!({"id": "1", "job_id": 2}));
+    assert!(
+        message.contains("id") && message.contains("job_id"),
+        "{message}"
+    );
+    assert_eq!(
+        ok(&mut session, "retry_job", json!({"id": "1", "job_id": 1})),
+        json!({"status": "ok"})
+    );
+    ok(
+        &mut session,
+        "add_rule",
+        json!({"pattern": "tax*", "kind": "tag", "value": "tax"}),
+    );
+    let message = failed(&mut session, "delete_rule", json!({"id": 1, "rule_id": 2}));
+    assert!(
+        message.contains("id") && message.contains("rule_id"),
+        "{message}"
+    );
+    finish_clean(session);
+}
+
+/// `vault_path` and `archive_path` name locations the server does not own: a
+/// location other than the configured one is refused before anything is written.
+#[test]
+fn legacy_location_arguments_cannot_point_outside_the_configured_vault() {
+    let fixture = Fixture::new("ingest-legacy-locations");
+    let source = fixture.cwd().join("note.txt");
+    fs::write(&source, "location\n").expect("source");
+    let elsewhere = fixture.cwd().join("elsewhere");
+    let outside = elsewhere.to_str().unwrap();
+    let mut session = fixture.write();
+    ok(
+        &mut session,
+        "ingest_file",
+        json!({"source_path": source.to_str().unwrap()}),
+    );
+    for field in ["vault_path", "archive_path"] {
+        let mut arguments = json!({"path": source.to_str().unwrap()});
+        arguments[field] = json!(outside);
+        let message = failed(&mut session, "ingest_file", arguments);
+        assert!(message.contains(field), "{field}: {message}");
+    }
+    let message = failed(
+        &mut session,
+        "reocr",
+        json!({"document_id": 1, "vault_path": outside}),
+    );
+    assert!(message.contains("vault_path"), "{message}");
+    assert!(!elsewhere.exists(), "nothing was written outside the vault");
+    assert_eq!(vault_notes(&fixture).len(), 1);
+    finish_clean(session);
+}
+
 // ------------------------------------------------------------------ the PDFs
 
 /// The PDF tools need qpdf. Without it on the host they answer a tool error

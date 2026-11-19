@@ -57,6 +57,11 @@ impl Args {
     pub(super) fn bool(&self, key: &str) -> bool {
         self.0.get(key).and_then(Value::as_bool).unwrap_or_default()
     }
+
+    /// Whether the key was given with a non-null value of the right type.
+    pub(super) fn has(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
 }
 
 fn struct_type(fields: &[Field]) -> String {
@@ -73,6 +78,17 @@ fn mismatch(value_type: &str, key: &str, target: &str) -> String {
 }
 
 pub(super) fn decode(raw: Option<&str>, fields: &[Field]) -> Result<Args, String> {
+    decode_with_synonyms(raw, fields, &[])
+}
+
+/// `synonyms` are further keys the handler accepts, the symingest names of the
+/// same arguments. The Go struct text of an error is the one of `fields` alone:
+/// the recorded replies pin it, so a synonym never widens that text.
+pub(super) fn decode_with_synonyms(
+    raw: Option<&str>,
+    fields: &[Field],
+    synonyms: &[Field],
+) -> Result<Args, String> {
     let raw = raw.ok_or_else(|| "unexpected end of JSON input".to_owned())?;
     let mut args = Args::default();
     if raw == "null" {
@@ -88,6 +104,7 @@ pub(super) fn decode(raw: Option<&str>, fields: &[Field]) -> Result<Args, String
     for (key, token) in go_raw_fields(raw)?.0 {
         let Some(field) = fields
             .iter()
+            .chain(synonyms)
             .find(|field| symdesk_vault::dataset::go_equal_fold(field.key, &key))
         else {
             continue;

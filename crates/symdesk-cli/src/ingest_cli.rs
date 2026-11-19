@@ -13,7 +13,7 @@ use symaira_core_exit::ExitCode as CoreExitCode;
 use symdesk_ingest::{
     Store,
     ocr::{self, Runner},
-    pipeline::{Engine, Pipeline, PipelineError},
+    pipeline::{Engine, IngestOptions, Pipeline, PipelineError},
     vlm::VlmRunner,
     writer::NoteWriter,
 };
@@ -217,6 +217,18 @@ pub fn service_ingest(
     sidecar: &mut symdesk_index::Sidecar,
     source: &str,
 ) -> Result<String, String> {
+    service_ingest_with(root, sidecar, source, None)
+}
+
+/// `service_ingest` with the preset metadata of the symingest `ingest_file` tool
+/// (`category`, `tags`, `correspondent`, `document_type`), which override the
+/// classification rules. `None` is the plain ingest.
+pub fn service_ingest_with(
+    root: &std::path::Path,
+    sidecar: &mut symdesk_index::Sidecar,
+    source: &str,
+    presets: Option<&IngestOptions>,
+) -> Result<String, String> {
     let root_text = root.to_string_lossy().into_owned();
     let resolved = resolve(&root_text)?;
     if resolved.vault.is_empty() {
@@ -227,7 +239,7 @@ pub fn service_ingest(
     let store = open_store(&resolved)?;
     let pipeline = pipeline_for(&resolved, store);
     let result = pipeline
-        .ingest(&absolute, None)
+        .ingest(&absolute, presets)
         .map_err(|error: PipelineError| error.to_string())?;
     let rel = if result.vault_path.starts_with('/') {
         go_rel(&root_text, &result.vault_path).unwrap_or_else(|| result.vault_path.clone())
@@ -409,7 +421,7 @@ fn reocr(sub: &ArgMatches, vault: Option<&str>, json: bool) -> ExitCode {
     }
     let outcome = configured_vault(vault)
         .map_err(ReocrFailure::Plain)
-        .and_then(|configured| reprocess(&configured, document_id, &archive_path));
+        .and_then(|configured| reprocess(&configured, document_id, &archive_path, ""));
     match outcome {
         Ok((document, job_id, status, output)) => {
             if json {
@@ -495,12 +507,18 @@ fn archive_candidates(resolved: &Resolved, input: &str) -> Result<Vec<String>, S
     Ok(candidates)
 }
 
+/// `lang` is the symingest `reocr` Tesseract language override; empty keeps the
+/// configured one.
 pub(crate) fn reprocess(
     configured_vault: &str,
     document_id: i64,
     archive_path: &str,
+    lang: &str,
 ) -> Result<(i64, i64, &'static str, String), ReocrFailure> {
-    let resolved = resolve(configured_vault).map_err(ReocrFailure::Other)?;
+    let mut resolved = resolve(configured_vault).map_err(ReocrFailure::Other)?;
+    if !lang.is_empty() {
+        resolved.ocr_lang = lang.to_owned();
+    }
     let candidates = if archive_path.is_empty() {
         Vec::new()
     } else {

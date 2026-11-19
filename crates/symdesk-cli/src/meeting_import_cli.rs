@@ -811,6 +811,12 @@ fn load_segments(dir: &Dir) -> Result<Vec<SegmentRecord>, String> {
     Ok(segments)
 }
 
+/// `MeetingStore.rawSegments`: the engine evidence, which is what Swift's
+/// `symmeet speaker split` and the pipeline replay check segment ids against.
+fn load_raw_segments(dir: &Dir) -> Result<Vec<SegmentRecord>, String> {
+    read_log::<SegmentRecord>(dir, "segments.raw.jsonl", check_segment)
+}
+
 /// What replaying `speaker_edits.jsonl` leaves (`SpeakerMap`): the labels, the
 /// merges (canonical speaker -> speakers merged into it) and the new speaker id
 /// of every split segment (keyed by the upper-case segment UUID).
@@ -843,6 +849,9 @@ impl SpeakerState {
 struct Edits {
     /// The transcript segments with their recorded (diarization) speaker ids.
     segments: Vec<SegmentRecord>,
+    /// `segments.raw.jsonl` alone (`segments` is `segments.edited.jsonl` when
+    /// that holds segments).
+    raw_segments: Vec<SegmentRecord>,
     /// The speakers of `turns.raw.jsonl`: the only ones Swift lets an edit
     /// name (`SpeakerCommand`, `PostRecordingPipeline.runProjection`).
     turn_speakers: BTreeSet<String>,
@@ -852,6 +861,7 @@ struct Edits {
 
 fn load_edits(dir: &Dir) -> Result<Edits, String> {
     let segments = load_segments(dir)?;
+    let raw_segments = load_raw_segments(dir)?;
     // The reader is lenient: it replays against the segments' speakers plus the
     // turns', so a log never fails here for a speaker the panel listed. Writing
     // validates against the turns alone (`speaker.rs`).
@@ -874,9 +884,14 @@ fn load_edits(dir: &Dir) -> Result<Edits, String> {
             ))
         }
     })?;
-    let state = replay(&events, &known, &segment_ids(&segments))?;
+    // The reader accepts a segment id of either file, so it never rejects what
+    // the Swift replay (raw segments) accepted.
+    let mut ids = segment_ids(&raw_segments);
+    ids.extend(segment_ids(&segments));
+    let state = replay(&events, &known, &ids)?;
     Ok(Edits {
         segments,
+        raw_segments,
         turn_speakers,
         events,
         state,

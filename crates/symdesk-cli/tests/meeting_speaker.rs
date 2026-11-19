@@ -1058,6 +1058,59 @@ fn the_reader_counts_grapheme_clusters_like_swift_and_accepts_what_swift_accepte
 }
 
 #[test]
+fn a_split_is_validated_against_the_raw_segments_like_swift() {
+    // `symmeet speaker split` and the pipeline replay check the segment id
+    // against `rawSegments`. An edited transcript that dropped S3 or added a
+    // segment of its own does not change what Swift accepts.
+    let sandbox = Sandbox::new();
+    let note = sandbox.imported();
+    let dir = sandbox.recording(ID);
+    let raw = fs::read_to_string(dir.join("segments.raw.jsonl")).unwrap();
+    let mut edited: Vec<String> = raw
+        .lines()
+        .filter(|line| !line.contains(S3))
+        .map(str::to_owned)
+        .collect();
+    edited.push(
+        serde_json::json!({
+            "schema_version": 1, "segment_id": "A9A9A9A9-0000-4000-8000-000000000009",
+            "track_id": "B0B0B0B0-0000-4000-8000-0000000000B0",
+            "speaker_id": "speaker_0", "start_ms": 9000, "end_ms": 9500,
+            "engine_text": "Only edited.", "revision": "engine",
+        })
+        .to_string(),
+    );
+    fs::write(dir.join("segments.edited.jsonl"), edited.join("\n") + "\n").unwrap();
+
+    let run = sandbox.run(&[
+        "meeting",
+        "speaker",
+        "split",
+        &note,
+        "speaker_0",
+        "--segment",
+        "A9A9A9A9-0000-4000-8000-000000000009",
+    ]);
+    assert_eq!(run.code, 1);
+    assert!(run.stderr.contains("A9A9A9A9"), "{}", run.stderr);
+    assert!(sandbox.edit_lines().is_empty());
+
+    let run = sandbox.run(&[
+        "meeting",
+        "speaker",
+        "split",
+        &note,
+        "speaker_0",
+        "--segment",
+        S3,
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // The edited transcript does not hold S3, yet the log replays everywhere.
+    let run = sandbox.run(&["meeting", "segments", &note, "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+#[test]
 fn unknown_note_and_note_without_a_recording_are_errors_for_all_four() {
     let sandbox = Sandbox::new();
     let note = sandbox.imported();

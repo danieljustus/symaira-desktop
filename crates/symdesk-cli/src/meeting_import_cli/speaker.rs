@@ -41,8 +41,8 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use super::{
-    EditEvent, Edits, Invocation, LOG_LIMIT, load_edits, load_recording, note_recording,
-    read_member, replay, rfc3339, segment_ids, split_speaker_id, uuid_text,
+    EditEvent, Edits, Invocation, LOG_LIMIT, SegmentRecord, load_edits, load_recording,
+    note_recording, read_member, replay, rfc3339, segment_ids, split_speaker_id, uuid_text,
 };
 use crate::{write_go_json, write_stdout};
 
@@ -117,8 +117,12 @@ pub(super) fn run(inv: &Invocation, root: &Path, json: bool) -> Result<ExitCode,
     // The log must still replay with the new event, whatever hand edits it has.
     let mut check = edits.events;
     check.push(parse_event(&line)?);
-    replay(&check, &edits.turn_speakers, &segment_ids(&edits.segments))
-        .map_err(|error| format!("recording {id}: {error}"))?;
+    replay(
+        &check,
+        &edits.turn_speakers,
+        &segment_ids(&edits.raw_segments),
+    )
+    .map_err(|error| format!("recording {id}: {error}"))?;
 
     if matches!(request, Edit::Reset) {
         // The derived map first: the log stays the source of truth, and an
@@ -171,7 +175,7 @@ fn not_found(speaker: &str) -> String {
 }
 
 /// `SpeakerEditor.validate*`, then the extra checks that keep the log replayable.
-fn plan(request: &Edit, edits: &Edits) -> Result<(Planned, Done), String> {
+fn plan<'a>(request: &Edit, edits: &'a Edits) -> Result<(Planned, Done), String> {
     let known = |speaker: &str| -> Result<(), String> {
         if !edits.turn_speakers.contains(speaker) {
             return Err(not_found(speaker));
@@ -241,10 +245,13 @@ fn plan(request: &Edit, edits: &Edits) -> Result<(Planned, Done), String> {
             };
             let uuid = uuid.to_ascii_uppercase();
             known(speaker)?;
-            let Some(found) = edits
-                .segments
-                .iter()
-                .find(|candidate| candidate.segment_id.0 == uuid)
+            // Swift checks the id against `rawSegments`; the owner is read from
+            // the transcript the panel shows when it still holds the segment.
+            let find = |list: &'a [SegmentRecord]| -> Option<&'a SegmentRecord> {
+                list.iter().find(|candidate| candidate.segment_id.0 == uuid)
+            };
+            let Some(found) = find(&edits.raw_segments)
+                .and(find(&edits.segments).or_else(|| find(&edits.raw_segments)))
             else {
                 return Err(format!(
                     "segment {} does not exist in this recording",

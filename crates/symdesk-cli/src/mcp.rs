@@ -3,6 +3,7 @@
 mod additions;
 mod args;
 mod ingest_tools;
+mod paperless_tool;
 mod pdf;
 #[cfg(test)]
 mod pdf_tests;
@@ -488,9 +489,10 @@ where
         );
     }
 
-    // Declared additions (the journal tools) are answered by their own library;
-    // a recorded name never reaches this branch because the table cannot shadow one.
-    if !recorded {
+    // Declared additions are answered by their owner: the journal tools by their
+    // own library, the inline ones by a handler of this crate (below). A recorded
+    // name never reaches this branch because the table cannot shadow one.
+    if !recorded && additions::is_journal_tool(name) {
         let outcome = symroom_cli::call_mcp_tool(
             &config.room,
             name,
@@ -522,7 +524,11 @@ where
         };
     }
 
-    let result = call_tool(name, request.raw_arguments.as_deref(), config);
+    let result = if recorded {
+        call_tool(name, request.raw_arguments.as_deref(), config)
+    } else {
+        call_inline_addition(name, request.raw_arguments.as_deref(), config)
+    };
     if !request.has_id {
         return Ok(());
     }
@@ -535,6 +541,18 @@ where
             Value::String(message),
             true,
         ),
+    }
+}
+
+/// The declared additions whose definition is inline (`assets/tools-additions.json`).
+fn call_inline_addition(
+    name: &str,
+    raw_arguments: Option<&str>,
+    config: &ServerConfig,
+) -> Result<Value, String> {
+    match name {
+        paperless_tool::NAME => paperless_tool::call(raw_arguments, config),
+        other => Err(format!("Unknown tool: {other}")),
     }
 }
 

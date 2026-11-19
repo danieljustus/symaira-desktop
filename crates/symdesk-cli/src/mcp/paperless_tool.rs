@@ -1,0 +1,250 @@
+//! `import_paperless`: the retired `symingest mcp` tool of the same name
+//! (desktop#1400, docs/mcp-ingest-migration.md). A declared addition with an
+//! inline definition (`assets/tools-additions.json`); the work is the one of
+//! `symdesk paperless migrate`: same pipeline (`paperless_cli::migrate_pipeline`),
+//! same importer (`symdesk_ingest::paperless_run::run`).
+//!
+//! The credential and the endpoint never come from the call. A tool whose
+//! arguments chose both would let an agent send any secret the server can resolve
+//! to a host of its choosing, so:
+//!
+//! * the instance URL is the configured one (`SYMINGEST_PAPERLESS_BASE_URL`, the
+//!   symingest config files, or `PAPERLESS_URL`); a `base_url` argument is only
+//!   accepted when it names that same instance;
+//! * the API token is a secret reference (`env://`, `symvault://`, `keychain://`)
+//!   named by the server environment (`SYMDESK_PAPERLESS_TOKEN_REF`, default
+//!   `env://PAPERLESS_TOKEN`) and resolved by the shared secret-reference resolver;
+//!   a `token` argument is refused and never echoed;
+//! * the vault, archive and document store are the server's configuration, like
+//!   every other ingest tool (no `vault_path`, `archive_path`, `db_path` or
+//!   `report_path` override).
+//!
+//! Neither the token nor any resolved value is logged or put in an error, and the
+//! importer's progress output is dropped: stdout carries JSON-RPC frames only and
+//! stderr stays empty.
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use symdesk_ingest::{
+    paperless_run::{Options, Sink, run},
+    secretref,
+};
+
+use super::{
+    ServerConfig,
+    args::{Kind, decode, field},
+    read::encoded,
+};
+use crate::{
+    ingest_common::{configured_vault, resolve},
+    paperless_cli::{MigrateLocations, migrate_pipeline},
+};
+
+pub(super) const NAME: &str = "import_paperless";
+
+/// Server environment variable naming the secret reference of the API token.
+const TOKEN_REFERENCE_VARIABLE: &str = "SYMDESK_PAPERLESS_TOKEN_REF";
+const DEFAULT_TOKEN_REFERENCE: &str = "env://PAPERLESS_TOKEN";
+
+/// Arguments that would move the credential, the endpoint or a write location
+/// into the call. Refused, whatever their value.
+const REFUSED: [(&str, &str); 5] = [
+    (
+        "token",
+        "token is not accepted as an argument: name a secret reference in the server environment (SYMDESK_PAPERLESS_TOKEN_REF, e.g. symvault://paperless or env://PAPERLESS_TOKEN)",
+    ),
+    (
+        "vault_path",
+        "vault_path is not supported: the import writes to the vault of the server (--vault or the configuration)",
+    ),
+    (
+        "archive_path",
+        "archive_path is not supported: the archive is the one of the server configuration",
+    ),
+    (
+        "db_path",
+        "db_path is not supported: the document store is the one of the server configuration",
+    ),
+    (
+        "report_path",
+        "report_path is not supported: use symdesk paperless migrate for a migration report",
+    ),
+];
+
+fn silent() -> Sink {
+    Arc::new(|_| {})
+}
+
+fn trim_url(url: &str) -> &str {
+    url.trim().trim_end_matches('/')
+}
+
+/// `YYYY-MM-DD`, a real calendar day.
+fn valid_since(text: &str) -> bool {
+    let mut parts = text.splitn(3, '-');
+    let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    if year.len() != 4 || month.len() != 2 || day.len() != 2 {
+        return false;
+    }
+    let number = |part: &str| {
+        part.bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| part.parse::<i32>().ok())
+            .flatten()
+    };
+    let (Some(year), Some(month), Some(day)) = (number(year), number(month), number(day)) else {
+        return false;
+    };
+    u8::try_from(month)
+        .ok()
+        .and_then(|month| time::Month::try_from(month).ok())
+        .zip(u8::try_from(day).ok())
+        .is_some_and(|(month, day)| time::Date::from_calendar_date(year, month, day).is_ok())
+}
+
+/// `ids`: an array of positive integers or a comma/space separated string.
+fn document_ids(value: Option<&Value>) -> Result<Vec<i64>, String> {
+    let invalid = |reason: &str| format!("invalid ids: {reason}");
+    let parse = |text: &str| -> Result<i64, String> {
+        match text.parse::<i64>() {
+            Ok(id) if id > 0 => Ok(id),
+            _ => Err(invalid("document ids are positive integers")),
+        }
+    };
+    match value {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| match item {
+                Value::Number(number) => parse(&number.to_string()),
+                _ => Err(invalid("document ids are positive integers")),
+            })
+            .collect(),
+        Some(Value::String(text)) => text
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|part| !part.is_empty())
+            .map(parse)
+            .collect(),
+        Some(_) => Err(invalid("want an array of integers or a string")),
+    }
+}
+
+pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, String> {
+    let args = decode(
+        raw,
+        &[
+            field("base_url", "BaseURL", Kind::Str),
+            field("since", "Since", Kind::Str),
+            field("limit", "Limit", Kind::I64),
+            field("preserve_storage_paths", "PreserveStoragePaths", Kind::Bool),
+            field("dry_run", "DryRun", Kind::Bool),
+        ],
+    )?;
+    // `decode` has checked that the arguments are a JSON object (or null).
+    let object: serde_json::Map<String, Value> = raw
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default();
+    for (key, message) in REFUSED {
+        if object.get(key).is_some_and(|value| !value.is_null()) {
+            return Err(message.to_owned());
+        }
+    }
+    let limit = args.i64("limit");
+    if limit < 0 {
+        return Err("limit must be zero or positive".into());
+    }
+    let ids = document_ids(object.get("ids"))?;
+    let since = args.str("since");
+    if !since.is_empty() && !valid_since(&since) {
+        return Err(format!(
+            "invalid since date: want YYYY-MM-DD, a calendar day (got {} characters)",
+            since.chars().count()
+        ));
+    }
+
+    let vault = configured_vault(config.vault.as_deref())?;
+    let resolved = resolve(&vault)?;
+    if resolved.vault.is_empty() {
+        return Err("no vault configured".into());
+    }
+
+    // The endpoint: configuration first, then the environment variable the
+    // importer's client has always read. The call may only repeat it.
+    let configured = [
+        resolved.paperless_base_url.clone(),
+        std::env::var("PAPERLESS_URL").unwrap_or_default(),
+    ]
+    .into_iter()
+    .map(|url| trim_url(&url).to_owned())
+    .find(|url| !url.is_empty())
+    .ok_or(
+        "no Paperless instance configured: set SYMINGEST_PAPERLESS_BASE_URL or PAPERLESS_URL in the server environment",
+    )?;
+    let requested = args.str("base_url");
+    if !requested.is_empty() && trim_url(&requested) != configured {
+        return Err(
+            "base_url differs from the configured Paperless instance and is not accepted: the server sends its API token only to the instance it is configured for"
+                .into(),
+        );
+    }
+
+    // The credential: a reference resolved here, the value used once and dropped.
+    let reference = std::env::var(TOKEN_REFERENCE_VARIABLE)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_TOKEN_REFERENCE.to_owned());
+    let token = secretref::resolve(&reference, "")?;
+
+    let pipeline = migrate_pipeline(
+        &MigrateLocations {
+            vault: &resolved.vault,
+            archive: &resolved.archive,
+            db_path: &resolved.db_path,
+            ocr_lang: &resolved.ocr_lang,
+            ollama_base_url: &resolved.ollama_base_url,
+            ollama_model: &resolved.ollama_model,
+        },
+        Box::new(|_| {}),
+    )?;
+    let dry_run = args.bool("dry_run");
+    let options = Options {
+        base_url: configured,
+        token,
+        since,
+        dry_run,
+        limit: usize::try_from(limit).unwrap_or(0),
+        ids,
+        preserve_storage_paths: args.bool("preserve_storage_paths"),
+        target_vault: resolved.vault.clone(),
+        target_archive: resolved.archive.clone(),
+        progress: Some(silent()),
+        stderr: silent(),
+        log: silent(),
+        ..Options::default()
+    };
+    let bounded = options.limit > 0 || !options.ids.is_empty();
+    let outcome = run(&options, &pipeline);
+    if let Some(error) = outcome.error {
+        return Err(format!("paperless import failed: {error}"));
+    }
+    let stats = outcome.stats.unwrap_or_default();
+    let mut result = json!({
+        "status": "success",
+        "imported": stats.imported,
+        "skipped": stats.skipped,
+        "failed": stats.failed,
+        "total": stats.total,
+    });
+    if bounded && !stats.selected_ids.is_empty() {
+        result["selected_ids"] = json!(stats.selected_ids);
+    }
+    if let Some(audit) = &stats.audit {
+        result["audit"] = serde_json::to_value(audit).map_err(|error| error.to_string())?;
+    }
+    if !stats.warnings.is_empty() {
+        result["warnings"] = json!(stats.warnings);
+    }
+    encoded(&result)
+}

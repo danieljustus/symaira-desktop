@@ -33,6 +33,13 @@ pub enum Mode {
 pub enum Definition {
     /// The linked-in project journal (`symroom_cli`).
     Symroom,
+    /// Description and input schema reviewed in the table itself, for a tool
+    /// whose handler lives in this crate (`import_paperless`, desktop#1400). The
+    /// text is part of the reviewed surface: `tests/mcp_additions.rs` pins it.
+    Inline {
+        description: String,
+        input_schema: Value,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -138,6 +145,26 @@ pub fn check(additions: &[Addition], recorded: &[String]) -> Result<(), String> 
         }
         seen.push(name);
         match &addition.definition {
+            Definition::Inline {
+                description,
+                input_schema,
+            } => {
+                // Inline tools are owned by this crate: a name the journal also
+                // serves would be answered by two handlers.
+                if library.iter().any(|tool| tool.name == name) {
+                    return Err(format!("{name}: the journal serves a tool of this name"));
+                }
+                if description.trim().is_empty() {
+                    return Err(format!("{name}: empty description"));
+                }
+                if input_schema.get("type") != Some(&json!("object")) {
+                    return Err(format!("{name}: the input schema must be an object schema"));
+                }
+                // Reviewed rule: only tools that change something, behind --allow-write.
+                if addition.mode != Mode::Write {
+                    return Err(format!("{name}: an inline tool must be declared write"));
+                }
+            }
             Definition::Symroom => {
                 let Some(definition) = library.iter().find(|tool| tool.name == name) else {
                     return Err(format!("{name}: the journal has no such tool"));
@@ -168,6 +195,14 @@ pub fn declared() -> &'static [Addition] {
         check(&additions, &recorded_names()).expect("tools-additions.json is consistent");
         additions
     })
+}
+
+/// Whether the journal library answers calls to `name` (as opposed to a handler of
+/// this crate): the routing question of `dispatch_tool_call`.
+pub fn is_journal_tool(name: &str) -> bool {
+    declared()
+        .iter()
+        .any(|addition| addition.name == name && addition.definition == Definition::Symroom)
 }
 
 fn listed(addition: &Addition, allow_write: bool) -> bool {
@@ -201,20 +236,28 @@ fn sorted(value: &Value) -> Value {
 /// One tool in the recorded convention: `readOnlyHint` for reads, `{}` for
 /// writes, no `destructiveHint`.
 fn render(addition: &Addition) -> Result<String, String> {
-    let Definition::Symroom = &addition.definition;
-    let definition = symroom_cli::mcp_tool_definitions()
-        .into_iter()
-        .find(|tool| tool.name == addition.name)
-        .ok_or_else(|| format!("{}: the journal has no such tool", addition.name))?;
+    let (description, input_schema) = match &addition.definition {
+        Definition::Symroom => {
+            let definition = symroom_cli::mcp_tool_definitions()
+                .into_iter()
+                .find(|tool| tool.name == addition.name)
+                .ok_or_else(|| format!("{}: the journal has no such tool", addition.name))?;
+            (definition.description, definition.input_schema)
+        }
+        Definition::Inline {
+            description,
+            input_schema,
+        } => (description.clone(), input_schema.clone()),
+    };
     let annotations = match addition.mode {
         Mode::ReadOnly => json!({"readOnlyHint": true}),
         Mode::Write => json!({}),
     };
     let tool = json!({
         "annotations": annotations,
-        "description": definition.description,
-        "inputSchema": definition.input_schema,
-        "name": definition.name,
+        "description": description,
+        "inputSchema": input_schema,
+        "name": addition.name,
     });
     serde_json::to_string(&sorted(&tool)).map_err(|error| error.to_string())
 }

@@ -296,6 +296,14 @@ fn serve(mut stream: TcpStream, spec: &FakeSpec, requests: &Mutex<Vec<String>>, 
                 b"404 page not found\n",
             ),
         }
+    } else if let Some(document) = path
+        .strip_prefix("/api/documents/")
+        .and_then(|rest| rest.strip_suffix('/'))
+        .and_then(|id| id.parse::<i64>().ok())
+        .and_then(|id| spec.documents.iter().find(|doc| doc["id"] == id))
+    {
+        // `GET /api/documents/<id>/`, used when the importer is given explicit ids.
+        respond_json(&mut stream, document);
     } else if path.starts_with("/api/") && path.matches('/').count() == 3 {
         let kind = path.trim_start_matches("/api/").trim_matches('/');
         let results = spec.entities.get(kind).cloned().unwrap_or_default();

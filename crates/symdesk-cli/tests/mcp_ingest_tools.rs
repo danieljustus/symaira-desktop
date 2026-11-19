@@ -1,0 +1,895 @@
+//! The tools of the retired `symingest mcp` (desktop#1400, docs/mcp-ingest-migration.md),
+//! one process-level test per tool against a temporary document vault. Every test
+//! talks to a real `symdesk mcp` over stdio; stdout must carry JSON-RPC frames only.
+//!
+//! Eleven of the thirteen names are served (ten were already; `import_paperless` is
+//! the declared addition of this package). `start_watch` and `stop_watch` are a
+//! deliberate omission: their tests pin that they are neither listed nor callable.
+#![deny(unsafe_code)]
+// Windows is not a supported platform and every process test of this crate is
+// gated the same way; nothing here depends on unix beyond that convention.
+#![cfg(unix)]
+
+#[path = "../../test-support/process_env.rs"]
+mod process_env;
+
+#[path = "support/mcp_client.rs"]
+mod mcp_client;
+#[path = "support/paperless_fake.rs"]
+mod paperless_fake;
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use mcp_client::{Sandbox, Session, snapshot, tool_text};
+use paperless_fake::{FakeSpec, PaperlessFake};
+use serde_json::{Value, json};
+
+/// The 13 tools of `symingest mcp`, with the symdesk tool each one maps to.
+const SYMINGEST: [(&str, &str); 13] = [
+    ("add_rule", "desk_rules_add"),
+    ("delete_rule", "desk_rules_delete"),
+    ("import_paperless", "import_paperless"),
+    ("ingest_file", "desk_ingest"),
+    ("list_jobs", "desk_ingest_jobs"),
+    ("list_rules", "desk_rules_list"),
+    ("merge_pdf", "desk_merge_pdf"),
+    ("reocr", "desk_ingest_reocr"),
+    ("retry_job", "desk_ingest_retry"),
+    ("rotate_pdf", "desk_rotate_pdf"),
+    ("split_pdf", "desk_split_pdf"),
+    ("start_watch", ""),
+    ("stop_watch", ""),
+];
+/// Not served on purpose (docs/mcp-ingest-migration.md).
+const OMITTED: [&str; 2] = ["start_watch", "stop_watch"];
+/// Served without `--allow-write`.
+const READ_ONLY: [&str; 2] = ["list_jobs", "list_rules"];
+
+const TOKEN: &str = "fake-paperless-token-0123456789";
+
+struct Fixture {
+    sandbox: Sandbox,
+    vault: PathBuf,
+    path: String,
+}
+
+impl Fixture {
+    fn new(label: &str) -> Self {
+        let sandbox = Sandbox::new(label);
+        let vault = sandbox.root.join("vault");
+        // The PDF tools shell out to qpdf: give the sandbox exactly the directory
+        // that holds it (an empty PATH is the sandbox default).
+        let dirs: Vec<PathBuf> = find_on_host_path("qpdf").into_iter().collect();
+        let path = std::env::join_paths(dirs)
+            .expect("join PATH")
+            .to_string_lossy()
+            .into_owned();
+        Self {
+            sandbox,
+            vault,
+            path,
+        }
+    }
+
+    fn cwd(&self) -> PathBuf {
+        self.sandbox.root.join("cwd")
+    }
+
+    fn session(&self, allow_write: bool, env: &[(&str, &str)]) -> Session {
+        let vault = self.vault.to_str().expect("utf-8 vault path");
+        let mut args = vec!["--vault", vault, "mcp"];
+        if allow_write {
+            args.push("--allow-write");
+        }
+        let mut command = self.sandbox.command(&args);
+        command
+            .env(
+                "SYMDESK_SIDECAR",
+                self.sandbox.root.join("data").join("sidecar.db"),
+            )
+            .env("PATH", &self.path);
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        Session::start(command)
+    }
+
+    fn write(&self) -> Session {
+        self.session(true, &[])
+    }
+}
+
+fn find_on_host_path(tool: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .find(|dir| dir.is_absolute() && dir.join(tool).is_file())
+}
+
+/// A session must end cleanly: every answer was read, nothing else is on stdout,
+/// stderr is empty and the exit code is 0.
+fn finish_clean(session: Session) {
+    let (rest, stderr, code) = session.finish();
+    assert_eq!(rest, "", "stdout carried more than the answers");
+    assert_eq!(String::from_utf8_lossy(&stderr), "", "stderr is not empty");
+    assert_eq!(code, Some(0));
+}
+
+/// The decoded JSON text of a successful tool call.
+fn ok(session: &mut Session, name: &str, arguments: Value) -> Value {
+    let frame = session.call(name, arguments);
+    let (text, is_error) = tool_text(&frame);
+    assert!(!is_error, "{name} failed: {text}");
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{name}: {error}: {text}"))
+}
+
+/// The message of a failed tool call.
+fn failed(session: &mut Session, name: &str, arguments: Value) -> String {
+    let frame = session.call(name, arguments);
+    let (text, is_error) = tool_text(&frame);
+    assert!(is_error, "{name} should fail, answered: {text}");
+    text
+}
+
+fn names(tools: &[Value]) -> Vec<String> {
+    tools
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("name").to_owned())
+        .collect()
+}
+
+/// A valid PDF with `pages` empty pages (xref offsets computed, no repair needed).
+fn pdf(pages: usize) -> Vec<u8> {
+    let kids: Vec<String> = (0..pages).map(|page| format!("{} 0 R", 3 + page)).collect();
+    let mut objects = vec![
+        "<</Type/Catalog/Pages 2 0 R>>".to_owned(),
+        format!("<</Type/Pages/Kids[{}]/Count {pages}>>", kids.join(" ")),
+    ];
+    for _ in 0..pages {
+        objects.push("<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<<>>>>".to_owned());
+    }
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{object}\nendobj\n", index + 1).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+    for offset in offsets {
+        out.extend(format!("{offset:010} 00000 n \n").bytes());
+    }
+    out.extend(
+        format!(
+            "trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .bytes(),
+    );
+    out
+}
+
+fn page_count(fixture: &Fixture, file: &Path) -> usize {
+    let output = std::process::Command::new("qpdf")
+        .env("PATH", &fixture.path)
+        .arg("--show-npages")
+        .arg(file)
+        .output()
+        .expect("run qpdf");
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .unwrap_or_else(|_| panic!("qpdf: {}", String::from_utf8_lossy(&output.stderr)))
+}
+
+/// Whether qpdf is installed on the host running the tests.
+fn pdf_tools_installed() -> bool {
+    find_on_host_path("qpdf").is_some()
+}
+
+fn vault_notes(fixture: &Fixture) -> Vec<(String, String)> {
+    snapshot(&fixture.vault)
+        .into_iter()
+        .filter(|(name, _)| name.ends_with(".md") && !name.starts_with('.'))
+        .map(|(name, bytes)| (name, String::from_utf8_lossy(&bytes).into_owned()))
+        .collect()
+}
+
+// ------------------------------------------------------------------ catalog
+
+#[test]
+fn all_thirteen_symingest_names_are_served_or_deliberately_omitted() {
+    let fixture = Fixture::new("ingest-catalog");
+    let mut session = fixture.write();
+    let served = names(&session.tools());
+    finish_clean(session);
+    for (name, canonical) in SYMINGEST {
+        if OMITTED.contains(&name) {
+            assert!(!served.iter().any(|tool| tool == name), "{name} is served");
+            assert_eq!(canonical, "");
+        } else {
+            assert!(served.iter().any(|tool| tool == name), "{name} is missing");
+            assert!(
+                served.iter().any(|tool| tool == canonical),
+                "{canonical} is missing"
+            );
+        }
+    }
+    assert_eq!(SYMINGEST.len() - OMITTED.len(), 11);
+}
+
+#[test]
+fn read_only_mode_serves_only_the_two_read_tools_and_refuses_the_rest() {
+    let fixture = Fixture::new("ingest-readonly");
+    let mut session = fixture.session(false, &[]);
+    let served = names(&session.tools());
+    for (name, _) in SYMINGEST {
+        assert_eq!(
+            served.iter().any(|tool| tool == name),
+            READ_ONLY.contains(&name),
+            "{name}: listed in read-only mode"
+        );
+    }
+    for (name, _) in SYMINGEST {
+        if READ_ONLY.contains(&name) {
+            continue;
+        }
+        let frame = session.call(name, json!({}));
+        assert_eq!(frame["error"]["code"], -32601, "{name}: {frame}");
+        assert_eq!(
+            frame["error"]["message"],
+            format!("Unknown tool: {name}"),
+            "{name}"
+        );
+    }
+    // Nothing was created: not even the document store.
+    assert!(
+        !fixture
+            .sandbox
+            .root
+            .join("data/symdesk/symingest.db")
+            .exists()
+    );
+    finish_clean(session);
+}
+
+#[test]
+fn write_tools_carry_no_read_only_hint_and_the_two_read_tools_do() {
+    let fixture = Fixture::new("ingest-annotations");
+    let mut session = fixture.write();
+    let tools = session.tools();
+    finish_clean(session);
+    for (name, _) in SYMINGEST {
+        if OMITTED.contains(&name) {
+            continue;
+        }
+        let tool = tools
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(
+            tool["annotations"].get("readOnlyHint") == Some(&json!(true)),
+            READ_ONLY.contains(&name),
+            "{name}: {}",
+            tool["annotations"]
+        );
+        assert_eq!(tool["inputSchema"]["type"], "object", "{name}");
+    }
+}
+
+// ------------------------------------------------------- the rules and jobs
+
+#[test]
+fn list_rules_lists_the_rules_of_the_vault_in_both_modes() {
+    let fixture = Fixture::new("ingest-list-rules");
+    let mut session = fixture.write();
+    assert_eq!(
+        ok(&mut session, "list_rules", json!({})),
+        json!({"rules": [], "schema_version": 1})
+    );
+    let added = ok(
+        &mut session,
+        "add_rule",
+        json!({"pattern": "invoice*", "kind": "tag", "value": "billing"}),
+    );
+    let listed = ok(&mut session, "list_rules", json!({}));
+    assert_eq!(listed["rules"], json!([added["rule"]]));
+    finish_clean(session);
+
+    // The same rule is listed by a read-only server over the same store.
+    let mut read_only = fixture.session(false, &[]);
+    assert_eq!(ok(&mut read_only, "list_rules", json!({})), listed);
+    finish_clean(read_only);
+}
+
+#[test]
+fn add_rule_stores_a_rule_and_requires_all_three_fields() {
+    let fixture = Fixture::new("ingest-add-rule");
+    let mut session = fixture.write();
+    let added = ok(
+        &mut session,
+        "add_rule",
+        json!({"pattern": "invoice*", "kind": "tag", "value": "billing"}),
+    );
+    assert_eq!(added["schema_version"], 1);
+    assert_eq!(added["rule"]["id"], 1);
+    assert_eq!(added["rule"]["pattern"], "invoice*");
+    assert_eq!(added["rule"]["kind"], "tag");
+    assert_eq!(added["rule"]["value"], "billing");
+    assert_eq!(
+        failed(&mut session, "add_rule", json!({"pattern": "x"})),
+        "pattern, kind and value are required"
+    );
+    finish_clean(session);
+}
+
+#[test]
+fn delete_rule_removes_the_rule_by_id() {
+    let fixture = Fixture::new("ingest-delete-rule");
+    let mut session = fixture.write();
+    let id = ok(
+        &mut session,
+        "add_rule",
+        json!({"pattern": "tax*", "kind": "tag", "value": "tax"}),
+    )["rule"]["id"]
+        .clone();
+    assert_eq!(
+        ok(&mut session, "delete_rule", json!({"id": id})),
+        json!({"deleted": true, "id": id, "schema_version": 1})
+    );
+    assert_eq!(
+        ok(&mut session, "list_rules", json!({}))["rules"],
+        json!([])
+    );
+    assert_eq!(
+        failed(&mut session, "delete_rule", json!({})),
+        "id is required"
+    );
+    finish_clean(session);
+}
+
+#[test]
+fn ingest_file_writes_a_note_into_the_vault_and_archives_the_original() {
+    let fixture = Fixture::new("ingest-file");
+    let source = fixture.cwd().join("note.txt");
+    fs::write(&source, "plain text to ingest\n").expect("source");
+    let mut session = fixture.write();
+    let outcome = ok(
+        &mut session,
+        "ingest_file",
+        json!({"source_path": source.to_str().unwrap()}),
+    );
+    assert_eq!(outcome, json!({"path": "note.txt.md"}));
+    let notes = vault_notes(&fixture);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].0, "note.txt.md");
+    assert!(
+        notes[0].1.contains("plain text to ingest"),
+        "{}",
+        notes[0].1
+    );
+    assert!(
+        snapshot(&fixture.vault)
+            .keys()
+            .any(|name| name.starts_with("archive/ingest/")),
+        "the original is archived"
+    );
+    assert_eq!(
+        failed(&mut session, "ingest_file", json!({})),
+        "source_path is required"
+    );
+    finish_clean(session);
+}
+
+#[test]
+fn list_jobs_lists_the_ingestion_queue_in_both_modes() {
+    let fixture = Fixture::new("ingest-list-jobs");
+    let source = fixture.cwd().join("note.txt");
+    fs::write(&source, "queue me\n").expect("source");
+    let mut session = fixture.write();
+    assert_eq!(ok(&mut session, "list_jobs", json!({})), json!([]));
+    ok(
+        &mut session,
+        "ingest_file",
+        json!({"source_path": source.to_str().unwrap()}),
+    );
+    let jobs = ok(&mut session, "list_jobs", json!({}));
+    let jobs = jobs.as_array().expect("jobs");
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["status"], "completed");
+    assert_eq!(jobs[0]["source_path"], source.to_str().unwrap());
+    assert_eq!(jobs[0]["document_id"], 1);
+    finish_clean(session);
+
+    let mut read_only = fixture.session(false, &[]);
+    assert_eq!(
+        ok(&mut read_only, "list_jobs", json!({}))
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    finish_clean(read_only);
+}
+
+#[test]
+fn retry_job_resets_the_job_with_the_given_id() {
+    let fixture = Fixture::new("ingest-retry-job");
+    let source = fixture.cwd().join("note.txt");
+    fs::write(&source, "retry me\n").expect("source");
+    let mut session = fixture.write();
+    ok(
+        &mut session,
+        "ingest_file",
+        json!({"source_path": source.to_str().unwrap()}),
+    );
+    assert_eq!(
+        ok(&mut session, "retry_job", json!({"id": "1"})),
+        json!({"status": "ok"})
+    );
+    // A job id that is not a number is a tool error, not a crash.
+    let message = failed(&mut session, "retry_job", json!({"id": "one"}));
+    assert!(message.starts_with("invalid job ID"), "{message}");
+    finish_clean(session);
+}
+
+#[test]
+fn reocr_reprocesses_an_ingested_document_by_id() {
+    let fixture = Fixture::new("ingest-reocr");
+    let source = fixture.cwd().join("note.txt");
+    fs::write(&source, "reprocess me\n").expect("source");
+    let mut session = fixture.write();
+    ok(
+        &mut session,
+        "ingest_file",
+        json!({"source_path": source.to_str().unwrap()}),
+    );
+    let outcome = ok(&mut session, "reocr", json!({"document_id": 1}));
+    assert_eq!(outcome["status"], "completed", "{outcome}");
+    assert_eq!(outcome["document_id"], 1);
+    assert_eq!(
+        outcome["output_path"],
+        fixture.vault.join("note.txt.md").to_str().unwrap()
+    );
+    // An unknown document is the legacy `failed` envelope, not a protocol error.
+    let missing = ok(&mut session, "reocr", json!({"document_id": 99}));
+    assert_eq!(missing["status"], "failed");
+    assert_eq!(missing["error"]["code"], "not_found");
+    assert_eq!(
+        failed(&mut session, "reocr", json!({})),
+        "document_id or archive_path is required"
+    );
+    finish_clean(session);
+}
+
+// ------------------------------------------------------------------ the PDFs
+
+/// The PDF tools need qpdf. Without it on the host they answer a tool error
+/// naming the missing tool; that is asserted instead.
+fn without_pdf_tools(session: &mut Session, name: &str, arguments: Value) {
+    let message = failed(session, name, arguments);
+    assert!(message.contains("not found in PATH"), "{name}: {message}");
+}
+
+#[test]
+fn split_pdf_splits_a_pdf_after_the_given_page() {
+    let fixture = Fixture::new("ingest-split-pdf");
+    let input = fixture.cwd().join("a.pdf");
+    fs::write(&input, pdf(3)).expect("pdf");
+    let out = fixture.cwd().join("out");
+    let mut session = fixture.write();
+    let arguments = json!({
+        "input": input.to_str().unwrap(),
+        "at": "1",
+        "output_dir": out.to_str().unwrap(),
+    });
+    if pdf_tools_installed() {
+        let outcome = ok(&mut session, "split_pdf", arguments);
+        let parts = outcome["parts"].as_array().expect("parts");
+        assert_eq!(parts.len(), 2, "{outcome}");
+        let counts: Vec<usize> = parts
+            .iter()
+            .map(|part| page_count(&fixture, Path::new(part.as_str().unwrap())))
+            .collect();
+        assert_eq!(counts, [1, 2]);
+        assert_eq!(fs::read(&input).unwrap(), pdf(3), "the input is untouched");
+    } else {
+        without_pdf_tools(&mut session, "split_pdf", arguments);
+    }
+    assert_eq!(
+        failed(&mut session, "split_pdf", json!({})),
+        "input, at and output_dir are required"
+    );
+    finish_clean(session);
+}
+
+#[test]
+fn merge_pdf_merges_pdfs_into_one() {
+    let fixture = Fixture::new("ingest-merge-pdf");
+    let (a, b) = (fixture.cwd().join("a.pdf"), fixture.cwd().join("b.pdf"));
+    fs::write(&a, pdf(3)).expect("pdf");
+    fs::write(&b, pdf(2)).expect("pdf");
+    let merged = fixture.cwd().join("merged.pdf");
+    let mut session = fixture.write();
+    let arguments = json!({
+        "inputs": [a.to_str().unwrap(), b.to_str().unwrap()],
+        "output": merged.to_str().unwrap(),
+    });
+    if pdf_tools_installed() {
+        let outcome = ok(&mut session, "merge_pdf", arguments);
+        assert_eq!(outcome, json!({"output": merged.to_str().unwrap()}));
+        assert_eq!(page_count(&fixture, &merged), 5);
+    } else {
+        without_pdf_tools(&mut session, "merge_pdf", arguments);
+    }
+    let message = failed(&mut session, "merge_pdf", json!({}));
+    assert!(!message.is_empty());
+    finish_clean(session);
+}
+
+#[test]
+fn rotate_pdf_writes_a_rotated_copy_and_keeps_the_input() {
+    let fixture = Fixture::new("ingest-rotate-pdf");
+    let input = fixture.cwd().join("a.pdf");
+    fs::write(&input, pdf(2)).expect("pdf");
+    let rotated = fixture.cwd().join("rotated.pdf");
+    let mut session = fixture.write();
+    let arguments = json!({
+        "input": input.to_str().unwrap(),
+        "output": rotated.to_str().unwrap(),
+        "degrees": 90,
+    });
+    if pdf_tools_installed() {
+        let outcome = ok(&mut session, "rotate_pdf", arguments);
+        assert_eq!(outcome, json!({"output": rotated.to_str().unwrap()}));
+        assert_eq!(page_count(&fixture, &rotated), 2);
+        let bytes = fs::read(&rotated).expect("rotated pdf");
+        assert!(
+            String::from_utf8_lossy(&bytes).contains("/Rotate 90"),
+            "the pages carry /Rotate 90"
+        );
+        assert_eq!(fs::read(&input).unwrap(), pdf(2), "the input is untouched");
+    } else {
+        without_pdf_tools(&mut session, "rotate_pdf", arguments);
+    }
+    finish_clean(session);
+}
+
+// ---------------------------------------------------------- import_paperless
+
+fn paperless(documents: &[(i64, &str, &str)]) -> PaperlessFake {
+    let docs: Vec<Value> = documents
+        .iter()
+        .map(|(id, title, created)| {
+            json!({
+                "id": id,
+                "title": title,
+                "original_file_name": format!("doc-{id}.txt"),
+                "mime_type": "text/plain",
+                "file_type": ".txt",
+                "created": format!("{created}T09:00:00Z"),
+                "created_date": created,
+                "added": format!("{created}T09:05:00Z"),
+                "modified": format!("{created}T09:10:00Z"),
+                "page_count": 1,
+            })
+        })
+        .collect();
+    let files: serde_json::Map<String, Value> = documents
+        .iter()
+        .map(|(id, title, _)| {
+            (
+                id.to_string(),
+                json!({
+                    "content_type": "text/plain; charset=utf-8",
+                    "body": format!("{title}\nmarker-paperless-{id}\n"),
+                }),
+            )
+        })
+        .collect();
+    PaperlessFake::start(
+        serde_json::from_value::<FakeSpec>(json!({
+            "token": TOKEN,
+            "documents": docs,
+            "entities": {"tags": [], "correspondents": [], "document_types": [], "storage_paths": []},
+            "files": files,
+        }))
+        .expect("fake spec"),
+    )
+}
+
+const THREE: [(i64, &str, &str); 3] = [
+    (1, "Invoice March", "2024-03-05"),
+    (2, "Letter February", "2024-02-10"),
+    (3, "Receipt January", "2024-01-15"),
+];
+
+fn marker_notes(fixture: &Fixture) -> Vec<String> {
+    let mut found: Vec<String> = vault_notes(fixture)
+        .into_iter()
+        .flat_map(|(_, text)| {
+            text.lines()
+                .filter(|line| line.starts_with("marker-paperless-"))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The environment of a server that is configured for the fake instance: the URL
+/// and the reference of the token, resolved from a variable only the server sees.
+fn configured<'a>(fake: &'a PaperlessFake, token: &'a str) -> [(&'a str, &'a str); 3] {
+    [
+        ("PAPERLESS_URL", fake.url.as_str()),
+        ("SYMDESK_PAPERLESS_TOKEN_REF", "env://TEST_PAPERLESS_TOKEN"),
+        ("TEST_PAPERLESS_TOKEN", token),
+    ]
+}
+
+#[test]
+fn import_paperless_imports_documents_with_a_token_reference() {
+    let fixture = Fixture::new("ingest-paperless");
+    let fake = paperless(&THREE);
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    let outcome = ok(&mut session, "import_paperless", json!({}));
+    assert_eq!(outcome["status"], "success", "{outcome}");
+    assert_eq!(outcome["total"], 3);
+    assert_eq!(outcome["imported"], 3);
+    assert_eq!(outcome["failed"], 0);
+    assert_eq!(
+        marker_notes(&fixture),
+        [
+            "marker-paperless-1",
+            "marker-paperless-2",
+            "marker-paperless-3"
+        ]
+    );
+    // Resumable: a second run imports nothing new.
+    let again = ok(&mut session, "import_paperless", json!({}));
+    assert_eq!(
+        (again["imported"].clone(), again["failed"].clone()),
+        (json!(0), json!(0))
+    );
+    assert_eq!(marker_notes(&fixture).len(), 3);
+    finish_clean(session);
+}
+
+#[test]
+fn import_paperless_dry_run_changes_nothing() {
+    let fixture = Fixture::new("ingest-paperless-dry");
+    let fake = paperless(&THREE);
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    let before = snapshot(&fixture.vault);
+    let outcome = ok(&mut session, "import_paperless", json!({"dry_run": true}));
+    assert_eq!(outcome["status"], "success", "{outcome}");
+    assert_eq!(outcome["total"], 3);
+    assert_eq!(outcome["imported"], 0);
+    assert_eq!(snapshot(&fixture.vault), before, "the vault is untouched");
+    finish_clean(session);
+}
+
+#[test]
+fn import_paperless_ids_limit_and_since_select_documents() {
+    let fixture = Fixture::new("ingest-paperless-select");
+    let fake = paperless(&THREE);
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    let base = |extra: Value| {
+        let mut arguments = json!({"dry_run": true});
+        for (key, value) in extra.as_object().expect("object") {
+            arguments[key] = value.clone();
+        }
+        arguments
+    };
+    let by_ids = ok(&mut session, "import_paperless", base(json!({"ids": [2]})));
+    assert_eq!(by_ids["selected_ids"], json!([2]), "{by_ids}");
+    let by_text = ok(
+        &mut session,
+        "import_paperless",
+        base(json!({"ids": "1,3"})),
+    );
+    assert_eq!(by_text["total"], 2, "{by_text}");
+    let limited = ok(&mut session, "import_paperless", base(json!({"limit": 1})));
+    assert_eq!(limited["selected_ids"], json!([1]), "{limited}");
+    let since = ok(
+        &mut session,
+        "import_paperless",
+        base(json!({"since": "2024-03-01"})),
+    );
+    assert_eq!(since["total"], 1, "{since}");
+    assert!(
+        failed(
+            &mut session,
+            "import_paperless",
+            base(json!({"since": "yesterday"}))
+        )
+        .starts_with("invalid since date")
+    );
+    assert_eq!(
+        failed(&mut session, "import_paperless", base(json!({"limit": -1}))),
+        "limit must be zero or positive"
+    );
+    assert!(
+        failed(
+            &mut session,
+            "import_paperless",
+            base(json!({"ids": ["x"]}))
+        )
+        .starts_with("invalid ids")
+    );
+    finish_clean(session);
+}
+
+#[test]
+fn import_paperless_reads_the_url_from_the_configuration_and_the_default_token_reference() {
+    let fixture = Fixture::new("ingest-paperless-default");
+    let fake = paperless(&THREE);
+    // Configuration variable for the URL, the default reference for the token.
+    let mut session = fixture.session(
+        true,
+        &[
+            ("SYMINGEST_PAPERLESS_BASE_URL", fake.url.as_str()),
+            ("PAPERLESS_TOKEN", TOKEN),
+        ],
+    );
+    let outcome = ok(&mut session, "import_paperless", json!({"ids": [1]}));
+    assert_eq!(outcome["imported"], 1, "{outcome}");
+    assert_eq!(marker_notes(&fixture), ["marker-paperless-1"]);
+    // Repeating the configured URL is accepted (a trailing slash does not matter).
+    let repeated = ok(
+        &mut session,
+        "import_paperless",
+        json!({"ids": [1], "base_url": format!("{}/", fake.url), "dry_run": true}),
+    );
+    assert_eq!(repeated["status"], "success");
+    finish_clean(session);
+}
+
+#[test]
+fn import_paperless_needs_a_configured_instance_and_a_resolvable_token() {
+    let fixture = Fixture::new("ingest-paperless-unconfigured");
+    let fake = paperless(&THREE);
+    let mut session = fixture.session(true, &[]);
+    let message = failed(&mut session, "import_paperless", json!({}));
+    assert!(
+        message.starts_with("no Paperless instance configured"),
+        "{message}"
+    );
+    finish_clean(session);
+
+    let mut session = fixture.session(true, &[("PAPERLESS_URL", fake.url.as_str())]);
+    let message = failed(&mut session, "import_paperless", json!({}));
+    assert!(message.contains("PAPERLESS_TOKEN"), "{message}");
+    assert_eq!(fake.take(), Vec::<String>::new(), "no request was made");
+    finish_clean(session);
+}
+
+#[test]
+fn import_paperless_refuses_a_token_argument_and_another_instance() {
+    let fixture = Fixture::new("ingest-paperless-exfiltration");
+    let (fake, elsewhere) = (paperless(&THREE), paperless(&THREE));
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    // The raw token the old tool took: refused, never echoed, nothing sent.
+    let message = failed(&mut session, "import_paperless", json!({"token": TOKEN}));
+    assert!(message.starts_with("token is not accepted"), "{message}");
+    assert!(
+        !message.contains(TOKEN),
+        "the raw token is echoed: {message}"
+    );
+    // A secret reference as the argument is refused as well: the call does not
+    // choose which secret leaves the server.
+    let message = failed(
+        &mut session,
+        "import_paperless",
+        json!({"token": "env://TEST_PAPERLESS_TOKEN"}),
+    );
+    assert!(message.starts_with("token is not accepted"), "{message}");
+    // Another instance would receive the server's token: refused before any request.
+    let message = failed(
+        &mut session,
+        "import_paperless",
+        json!({"base_url": elsewhere.url}),
+    );
+    assert!(message.starts_with("base_url differs"), "{message}");
+    assert_eq!(fake.take(), Vec::<String>::new(), "no request was made");
+    assert_eq!(
+        elsewhere.take(),
+        Vec::<String>::new(),
+        "no request was made"
+    );
+    assert_eq!(marker_notes(&fixture), Vec::<String>::new());
+    finish_clean(session);
+}
+
+#[test]
+fn import_paperless_never_leaks_a_resolved_token() {
+    let fixture = Fixture::new("ingest-paperless-canary");
+    let fake = paperless(&THREE);
+    let wrong = "wrong-token-canary-9f3a1c";
+    let mut session = fixture.session(true, &configured(&fake, wrong));
+    let message = failed(&mut session, "import_paperless", json!({}));
+    assert!(!message.contains(wrong), "{message}");
+    assert!(!message.contains(TOKEN), "{message}");
+    // The importer did reach the instance with the wrong token and was refused.
+    assert!(!fake.take().is_empty());
+    let (rest, stderr, code) = session.finish();
+    assert_eq!((rest.as_str(), code), ("", Some(0)));
+    assert!(
+        !String::from_utf8_lossy(&stderr).contains(wrong),
+        "stderr carries the token"
+    );
+
+    // An unresolvable reference names the reference, never a value.
+    let mut session = fixture.session(
+        true,
+        &[
+            ("PAPERLESS_URL", fake.url.as_str()),
+            (
+                "SYMDESK_PAPERLESS_TOKEN_REF",
+                "env://NO_SUCH_TOKEN_VARIABLE",
+            ),
+        ],
+    );
+    let message = failed(&mut session, "import_paperless", json!({}));
+    assert!(message.contains("NO_SUCH_TOKEN_VARIABLE"), "{message}");
+    finish_clean(session);
+}
+
+#[test]
+fn import_paperless_does_not_take_locations_from_the_caller() {
+    let fixture = Fixture::new("ingest-paperless-locations");
+    let fake = paperless(&THREE);
+    let mut session = fixture.session(true, &configured(&fake, TOKEN));
+    for field in ["vault_path", "archive_path", "db_path", "report_path"] {
+        let mut arguments = json!({});
+        arguments[field] = json!(fixture.cwd().join("elsewhere").to_str().unwrap());
+        let message = failed(&mut session, "import_paperless", arguments);
+        assert!(message.contains(field), "{field}: {message}");
+    }
+    assert_eq!(fake.take(), Vec::<String>::new(), "no request was made");
+    assert!(!fixture.cwd().join("elsewhere").exists());
+    finish_clean(session);
+}
+
+// ------------------------------------------------------- the omitted watches
+
+#[test]
+fn start_watch_is_not_served_and_is_refused_in_both_modes() {
+    let fixture = Fixture::new("ingest-start-watch");
+    let inbox = fixture.cwd().join("inbox");
+    fs::create_dir_all(&inbox).expect("inbox");
+    for allow_write in [true, false] {
+        let mut session = fixture.session(allow_write, &[]);
+        assert!(
+            !names(&session.tools())
+                .iter()
+                .any(|name| name == "start_watch")
+        );
+        let frame = session.call("start_watch", json!({"directory": inbox.to_str().unwrap()}));
+        assert_eq!(frame["error"]["code"], -32601, "{frame}");
+        assert_eq!(frame["error"]["message"], "Unknown tool: start_watch");
+        finish_clean(session);
+    }
+    // Nothing started watching: a file dropped into the directory stays put.
+    fs::write(inbox.join("dropped.txt"), "x\n").expect("drop");
+    assert!(inbox.join("dropped.txt").exists());
+    assert_eq!(vault_notes(&fixture), Vec::new());
+}
+
+#[test]
+fn stop_watch_is_not_served_and_is_refused_in_both_modes() {
+    let fixture = Fixture::new("ingest-stop-watch");
+    for allow_write in [true, false] {
+        let mut session = fixture.session(allow_write, &[]);
+        assert!(
+            !names(&session.tools())
+                .iter()
+                .any(|name| name == "stop_watch")
+        );
+        let frame = session.call("stop_watch", json!({"directory": "/nowhere"}));
+        assert_eq!(frame["error"]["code"], -32601, "{frame}");
+        assert_eq!(frame["error"]["message"], "Unknown tool: stop_watch");
+        finish_clean(session);
+    }
+}

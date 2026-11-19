@@ -29,7 +29,12 @@ const DECLARED: &[(&str, Mode)] = &[
     ("room_run_request", Mode::Write),
     ("room_run_wait", Mode::ReadOnly),
     ("room_checkpoint_request", Mode::Write),
+    // desktop#1400: the one tool of the retired `symingest mcp` that was missing.
+    ("import_paperless", Mode::Write),
 ];
+
+/// The journal's tools: `DECLARED` before the inline ones.
+const JOURNAL_TOOLS: usize = 8;
 
 fn names(catalog: &str) -> Vec<String> {
     let value: Value = serde_json::from_str(catalog).expect("catalog");
@@ -49,6 +54,17 @@ fn add(name: &str, mode: Mode) -> Addition {
     }
 }
 
+fn inline(name: &str, mode: Mode, description: &str, schema: Value) -> Addition {
+    Addition {
+        name: name.to_owned(),
+        mode,
+        definition: Definition::Inline {
+            description: description.to_owned(),
+            input_schema: schema,
+        },
+    }
+}
+
 #[test]
 fn the_declared_additions_are_exactly_the_reviewed_list() {
     let actual: Vec<(&str, Mode)> = additions::declared()
@@ -61,13 +77,17 @@ fn the_declared_additions_are_exactly_the_reviewed_list() {
 #[test]
 fn the_table_and_the_journal_library_agree() {
     let library = symroom_cli::mcp_tool_definitions();
-    // Same tools in the same order as `symdesk room mcp` lists them.
+    // Same tools in the same order as `symdesk room mcp` lists them, then the
+    // inline ones.
     assert_eq!(
         library
             .iter()
             .map(|tool| tool.name.as_str())
             .collect::<Vec<_>>(),
-        DECLARED.iter().map(|(name, _)| *name).collect::<Vec<_>>()
+        DECLARED[..JOURNAL_TOOLS]
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
     );
     for (tool, (name, mode)) in library.iter().zip(DECLARED) {
         assert_eq!(&tool.name, name);
@@ -142,6 +162,71 @@ fn a_bad_table_is_rejected() {
             .unwrap_err()
             .contains("journal says")
     );
+    // Inline definitions (desktop#1400): a reviewed description and an object
+    // schema, write mode only, and never a name the journal also serves.
+    let object = json!({"type": "object"});
+    check(vec![inline(
+        "a_tool",
+        Mode::Write,
+        "does a thing",
+        object.clone(),
+    )])
+    .expect("a well-formed inline tool");
+    assert!(
+        check(vec![inline(
+            "a_tool",
+            Mode::ReadOnly,
+            "does a thing",
+            object.clone()
+        )])
+        .unwrap_err()
+        .contains("must be declared write")
+    );
+    assert!(
+        check(vec![inline("a_tool", Mode::Write, "  ", object.clone())])
+            .unwrap_err()
+            .contains("empty description")
+    );
+    assert!(
+        check(vec![inline(
+            "a_tool",
+            Mode::Write,
+            "x",
+            json!({"type": "string"})
+        )])
+        .unwrap_err()
+        .contains("object schema")
+    );
+    assert!(
+        check(vec![inline(
+            "room_status",
+            Mode::Write,
+            "x",
+            object.clone()
+        )])
+        .unwrap_err()
+        .contains("the journal serves")
+    );
+    assert!(
+        check(vec![inline(
+            "desk_status",
+            Mode::Write,
+            "x",
+            object.clone()
+        )])
+        .unwrap_err()
+        .contains("shadows")
+    );
+    assert!(
+        check(vec![inline(
+            "import_paperless_approve",
+            Mode::Write,
+            "x",
+            object
+        )])
+        .unwrap_err()
+        .contains("approvals")
+    );
     for name in ["room_run_approve", "room_grant_access", "room_decide"] {
         assert!(
             check(vec![add(name, Mode::Write)])
@@ -161,6 +246,8 @@ fn a_bad_table_is_rejected() {
         r#"{"schema_version":1,"additions":[{"name":"a","mode":"rw","definition":{"source":"symroom"}}]}"#,
         r#"{"schema_version":1,"additions":[{"name":"a","mode":"write","definition":{"source":"elsewhere"}}]}"#,
         r#"{"schema_version":1,"additions":[{"name":"a","mode":"write","definition":{"source":"symroom"},"x":1}]}"#,
+        r#"{"schema_version":1,"additions":[{"name":"a","mode":"write","definition":{"source":"inline","description":"d"}}]}"#,
+        r#"{"schema_version":1,"additions":[{"name":"a","mode":"write","definition":{"source":"inline","description":"d","input_schema":{},"x":1}}]}"#,
     ] {
         assert!(additions::parse(table).is_err(), "{table}");
     }
@@ -209,10 +296,13 @@ fn compose_keeps_every_recorded_byte_and_appends_the_declared_tools() {
         assert_eq!(tools.len(), recorded_tools.len() + wanted.len());
         let library = symroom_cli::mcp_tool_definitions();
         for (tool, (name, mode)) in tools[recorded_tools.len()..].iter().zip(wanted) {
-            let definition = library
-                .iter()
-                .find(|tool| tool.name == *name)
-                .expect("definition");
+            let Some(definition) = library.iter().find(|tool| tool.name == *name) else {
+                // An inline tool: its definition is the table's own; the literal
+                // pin below is the review of its bytes.
+                assert_eq!(tool["name"], *name);
+                assert_eq!(tool["annotations"], json!({}), "{name}: inline tools write");
+                continue;
+            };
             // The recorded convention: reads carry readOnlyHint, writes `{}`.
             let annotations = match mode {
                 Mode::ReadOnly => json!({"readOnlyHint": true}),
@@ -245,7 +335,14 @@ const ROOM_RUN_REQUEST: &str = r#"{"annotations":{},"description":"Request a run
 const ROOM_RUN_WAIT: &str = r#"{"annotations":{"readOnlyHint":true},"description":"Wait for a run approval decision","inputSchema":{"properties":{"run_id":{"type":"string"},"timeout_seconds":{"type":"number"}},"required":["run_id"],"type":"object"},"name":"room_run_wait"}"#;
 const ROOM_CHECKPOINT_REQUEST: &str = r#"{"annotations":{},"description":"Request a signed human checkpoint","inputSchema":{"properties":{"question":{"type":"string"},"run_id":{"type":"string"}},"required":["run_id","question"],"type":"object"},"name":"room_checkpoint_request"}"#;
 
-const PINNED: [(&str, &str, Mode); 8] = [
+/// `import_paperless` (desktop#1400): the definition is inline in
+/// `tools-additions.json`; written out literally here so a change of the reviewed
+/// text fails this test. Legacy `symingest` arguments `base_url`, `token`,
+/// `vault_path`, `archive_path`, `db_path` and `report_path` are deliberately not
+/// part of the schema (docs/mcp-ingest-migration.md).
+const IMPORT_PAPERLESS: &str = r#"{"annotations":{},"description":"Import documents from a Paperless-ngx instance into the vault: downloads the original files and ingests them with the Paperless metadata (tags, correspondent, document type). Resumable: documents that are already imported are skipped. The instance URL (SYMINGEST_PAPERLESS_BASE_URL or PAPERLESS_URL), the API token (a secret reference: SYMDESK_PAPERLESS_TOKEN_REF, default env://PAPERLESS_TOKEN) and the vault, archive and document store come from the server configuration, never from the call.","inputSchema":{"properties":{"dry_run":{"description":"List what would be imported without writing","type":"boolean"},"ids":{"description":"Import only these Paperless document IDs (array, or a comma-separated string); takes precedence over since and limit","oneOf":[{"items":{"type":"integer"},"type":"array"},{"type":"string"}]},"limit":{"description":"Import at most N documents (newest first); 0 means no limit","type":"integer"},"preserve_storage_paths":{"description":"Place notes under vault subdirectories derived from each document's Paperless storage path","type":"boolean"},"since":{"description":"Only import documents whose Paperless created date is on or after this date (YYYY-MM-DD)","type":"string"}},"type":"object"},"name":"import_paperless"}"#;
+
+const PINNED: [(&str, &str, Mode); 9] = [
     ("room_status", ROOM_STATUS, Mode::ReadOnly),
     ("room_journal_tail", ROOM_JOURNAL_TAIL, Mode::ReadOnly),
     ("room_note_post", ROOM_NOTE_POST, Mode::Write),
@@ -258,6 +355,7 @@ const PINNED: [(&str, &str, Mode); 8] = [
         ROOM_CHECKPOINT_REQUEST,
         Mode::Write,
     ),
+    ("import_paperless", IMPORT_PAPERLESS, Mode::Write),
 ];
 
 /// The recorded catalog's bytes before its closing `]}`, then the pinned tools
@@ -338,6 +436,12 @@ fn admission_follows_the_mode() {
             "{name}"
         );
     }
+    // Routing: the journal answers its own tools, this crate the inline ones.
+    for (name, _) in &DECLARED[..JOURNAL_TOOLS] {
+        assert!(additions::is_journal_tool(name), "{name}");
+    }
+    assert!(!additions::is_journal_tool("import_paperless"));
+    assert!(!additions::is_journal_tool("desk_status"));
     assert!(!additions::admits("desk_status", true));
     assert!(!additions::admits("room_nope", true));
 }

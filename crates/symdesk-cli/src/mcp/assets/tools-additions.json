@@ -8,6 +8,24 @@
     {"name": "room_artifact_link", "mode": "write", "definition": {"source": "symroom"}},
     {"name": "room_run_request", "mode": "write", "definition": {"source": "symroom"}},
     {"name": "room_run_wait", "mode": "read-only", "definition": {"source": "symroom"}},
-    {"name": "room_checkpoint_request", "mode": "write", "definition": {"source": "symroom"}}
+    {"name": "room_checkpoint_request", "mode": "write", "definition": {"source": "symroom"}},
+    {
+      "name": "import_paperless",
+      "mode": "write",
+      "definition": {
+        "source": "inline",
+        "description": "Import documents from a Paperless-ngx instance into the vault: downloads the original files and ingests them with the Paperless metadata (tags, correspondent, document type). Resumable: documents that are already imported are skipped. The instance URL (SYMINGEST_PAPERLESS_BASE_URL or PAPERLESS_URL), the API token (a secret reference: SYMDESK_PAPERLESS_TOKEN_REF, default env://PAPERLESS_TOKEN) and the vault, archive and document store come from the server configuration, never from the call.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "since": {"type": "string", "description": "Only import documents whose Paperless created date is on or after this date (YYYY-MM-DD)"},
+            "limit": {"type": "integer", "description": "Import at most N documents (newest first); 0 means no limit"},
+            "ids": {"oneOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "string"}], "description": "Import only these Paperless document IDs (array, or a comma-separated string); takes precedence over since and limit"},
+            "preserve_storage_paths": {"type": "boolean", "description": "Place notes under vault subdirectories derived from each document's Paperless storage path"},
+            "dry_run": {"type": "boolean", "description": "List what would be imported without writing"}
+          }
+        }
+      }
+    }
   ]
 }

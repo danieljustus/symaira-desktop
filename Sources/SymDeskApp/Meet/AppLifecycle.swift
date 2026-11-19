@@ -70,9 +70,18 @@ enum LifecyclePolicy {
 
     /// The quit confirmation for a running transcription job.
     static let stopProcessingTitle = "Stop processing and quit?"
+    /// One sentence that states the consequence (GUIDELINES ACTION-3).
     static let stopProcessingMessage =
-        "A recording is being transcribed. Quitting stops it. The recording stays on this Mac and you can transcribe it again later."
+        "Quitting stops the transcription, and the recording stays on this Mac so you can transcribe it again later."
     static let stopProcessingConfirmButton = "Stop and Quit"
+
+    /// The quit confirmation while a recording is active. A running transcription job is stopped
+    /// by the same \"Stop and Quit\", so the message names it when there is one.
+    static func stopRecordingMessage(processingActive: Bool) -> String {
+        processingActive
+            ? "Quitting stops the recording and the running transcription, and keeps all audio on this Mac."
+            : "Quitting stops the recording and keeps the audio recorded so far."
+    }
 
 
     /// Upper bound for waiting on a transition and for "Stop and Quit". After
@@ -186,6 +195,22 @@ final class RecordingHost {
         // A stored recording is transcribed when the model is already here; otherwise it waits
         // for the user's Transcribe (`MeetingProcessor.handleStoredRecording`).
         recorder.onRecordingStored = { [weak processor] id in processor?.handleStoredRecording(id) }
+        // A job started without a window or the menu bar item stays visible as a Dock badge
+        // (`ProcessingIndicator`).
+        processingBadge = processor.$activity.sink { [weak self] activity in
+            // `activity` is only ever set on the main actor.
+            MainActor.assumeIsolated { self?.updateDockBadge(for: activity) }
+        }
+    }
+
+    private var processingBadge: AnyCancellable?
+
+    private func updateDockBadge(for activity: MeetingProcessor.Activity) {
+        let present = LifecyclePolicy.menuBarItemInserted(
+            recordingActive: recorder.isActive, menuBarEnabled: menuBarEnabled,
+            dictationEnabled: dictationEnabled)
+        NSApplication.shared.dockTile.badgeLabel = ProcessingIndicator.dockBadge(
+            for: activity, menuBarItemPresent: present)
     }
 
     var menuBarEnabled: Bool { defaults.bool(forKey: MeetPreferenceKey.menuBarEnabled) }
@@ -296,10 +321,8 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     private func confirmStopAndQuit() -> Bool {
         let alert = NSAlert()
         alert.messageText = "Quit Symaira Desktop?"
-        alert.informativeText = """
-            A recording is in progress. Quitting stops it and keeps the audio \
-            recorded so far.
-            """
+        alert.informativeText = LifecyclePolicy.stopRecordingMessage(
+            processingActive: host.processor.isBusy)
         alert.addButton(withTitle: "Stop and Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn

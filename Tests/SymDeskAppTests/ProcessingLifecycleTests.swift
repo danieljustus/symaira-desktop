@@ -59,10 +59,53 @@ final class ProcessingLifecycleTests: XCTestCase {
         }
     }
 
+    /// ACTION-3: the message states the consequence in one sentence.
+    private func sentences(_ text: String) -> Int {
+        text.split(whereSeparator: { ".!?".contains($0) }).count
+    }
+
     func testTheQuitConfirmationCopy() {
         XCTAssertEqual(LifecyclePolicy.stopProcessingTitle, "Stop processing and quit?")
         XCTAssertTrue(LifecyclePolicy.stopProcessingMessage.contains("stays on this Mac"))
         XCTAssertTrue(LifecyclePolicy.stopProcessingMessage.contains("transcribe it again"))
         XCTAssertEqual(LifecyclePolicy.stopProcessingConfirmButton, "Stop and Quit")
+        XCTAssertEqual(sentences(LifecyclePolicy.stopProcessingMessage), 1)
+    }
+
+    /// Review M-2: the recording dialog's "Stop and Quit" also stops a running job, so it says so.
+    func testTheRecordingQuitMessageNamesARunningTranscriptionAndStaysOneSentence() {
+        let recordingOnly = LifecyclePolicy.stopRecordingMessage(processingActive: false)
+        let both = LifecyclePolicy.stopRecordingMessage(processingActive: true)
+        XCTAssertFalse(recordingOnly.contains("transcription"))
+        XCTAssertTrue(recordingOnly.contains("keeps the audio"))
+        XCTAssertTrue(both.contains("transcription"), "the second thing Stop and Quit stops")
+        XCTAssertTrue(both.contains("stops the recording"))
+        XCTAssertTrue(both.contains("keeps all audio"))
+        XCTAssertEqual(sentences(recordingOnly), 1)
+        XCTAssertEqual(sentences(both), 1)
+        XCTAssertNotEqual(recordingOnly, both)
+    }
+
+    /// Review M-8: a running job is visible without a window and without the menu bar item.
+    func testTheDockBadgeShowsTheJobOnlyWhenTheMenuBarItemIsAbsent() {
+        let id = UUID()
+        func badge(_ activity: MeetingProcessor.Activity, menuBar: Bool) -> String? {
+            ProcessingIndicator.dockBadge(for: activity, menuBarItemPresent: menuBar)
+        }
+        XCTAssertNil(badge(.idle, menuBar: false), "no job, no badge")
+        XCTAssertEqual(badge(.running(id, .preparing, fraction: nil), menuBar: false), "…")
+        XCTAssertEqual(badge(.running(id, .transcribing, fraction: 0.42), menuBar: false), "42 %")
+        XCTAssertEqual(badge(.running(id, .transcribing, fraction: 0), menuBar: false), "0 %")
+        XCTAssertEqual(badge(.running(id, .finishing, fraction: 1), menuBar: false), "100 %")
+        XCTAssertEqual(badge(.downloadingModel(id, fraction: 0.4), menuBar: false), "40 %")
+        XCTAssertEqual(badge(.downloadingModel(id, fraction: nil), menuBar: false), "…")
+        XCTAssertEqual(badge(.stopping(id), menuBar: false), "…")
+        for activity: MeetingProcessor.Activity in [
+            .running(id, .transcribing, fraction: 0.5), .downloadingModel(id, fraction: nil),
+            .stopping(id),
+        ] {
+            XCTAssertNil(
+                badge(activity, menuBar: true), "the menu bar status row already shows the job")
+        }
     }
 }

@@ -20,7 +20,10 @@ final class MeetingProcessorTests: XCTestCase {
         private var _installed: Bool
         private var _installCalls = 0
         private var _engineCalls = 0
+        private var _presenceCalls = 0
+        private var _verifyCalls = 0
         private var _failInstall = false
+        private var _verifies = true
         private var _installDelay: Duration = .zero
         let engine: ScriptedEngine
 
@@ -31,12 +34,28 @@ final class MeetingProcessorTests: XCTestCase {
 
         var installCalls: Int { lock.withLock { _installCalls } }
         var engineCalls: Int { lock.withLock { _engineCalls } }
+        /// Cheap checks (the Meetings screen, refresh) and full SHA-256 checks (job start).
+        var presenceCalls: Int { lock.withLock { _presenceCalls } }
+        var verifyCalls: Int { lock.withLock { _verifyCalls } }
         func setFailInstall(_ value: Bool) { lock.withLock { _failInstall = value } }
+        func setVerifies(_ value: Bool) { lock.withLock { _verifies = value } }
         func setInstallDelay(_ value: Duration) { lock.withLock { _installDelay = value } }
 
         let modelDownloadBytes: Int64? = 75_000_000
 
-        func isModelInstalled() async -> Bool { lock.withLock { _installed } }
+        func isModelPresent() async -> Bool {
+            lock.withLock {
+                _presenceCalls += 1
+                return _installed
+            }
+        }
+
+        func isModelVerified() async -> Bool {
+            lock.withLock {
+                _verifyCalls += 1
+                return _installed && _verifies
+            }
+        }
 
         func installModel(progress: @escaping @Sendable (Double) -> Void) async throws {
             lock.withLock { _installCalls += 1 }
@@ -358,6 +377,141 @@ final class MeetingProcessorTests: XCTestCase {
         XCTAssertEqual(again, [id])
     }
 
+    // MARK: Model checks (review M-4)
+
+    /// The Meetings screen and every refresh only look for the model; the full SHA-256 check
+    /// runs once per job, at its start, however often the screen refreshes before and after.
+    func testTheModelIsVerifiedOncePerJobAndNeverByARefresh() async throws {
+        let id = try await storeRecording()
+        let backend = FakeBackend(installed: true)
+        let processor = makeProcessor(backend: backend)
+
+        await processor.refresh()
+        await processor.refresh()
+        await processor.refresh()
+        XCTAssertEqual(processor.modelInstalled, true)
+        XCTAssertEqual(backend.verifyCalls, 0, "a refresh never hashes the model")
+        XCTAssertEqual(backend.presenceCalls, 3)
+
+        processor.handleStoredRecording(id)
+        await processor.waitUntilSettled()
+        let completed = try await completedIDs()
+        XCTAssertEqual(completed, [id])
+        XCTAssertEqual(backend.verifyCalls, 1, "one verification for the whole job")
+        XCTAssertEqual(backend.engineCalls, 1)
+
+        await processor.refresh()
+        XCTAssertEqual(backend.verifyCalls, 1, "the refresh after the job does not hash either")
+    }
+
+    func testAnAutomaticStartWithADamagedModelNeverDownloads() async throws {
+        let id = try await storeRecording()
+        let backend = FakeBackend(installed: true)
+        backend.setVerifies(false)
+        let processor = makeProcessor(backend: backend)
+        await processor.refresh()
+        XCTAssertEqual(processor.modelInstalled, true, "present, so the automatic start is tried")
+
+        processor.handleStoredRecording(id)
+        await processor.waitUntilSettled()
+
+        XCTAssertEqual(backend.verifyCalls, 1)
+        XCTAssertEqual(backend.installCalls, 0, "only the user's Transcribe downloads")
+        XCTAssertEqual(backend.engineCalls, 0)
+        XCTAssertNotNil(processor.failures[id], "the row offers Try Again")
+        XCTAssertFalse(processor.isBusy)
+    }
+
+    // MARK: A stop that lands while the job is starting (review I-1)
+
+    /// Where, between "Transcribe was pressed" and "the engine is running", the stop arrives.
+    private enum StopMoment: CustomStringConvertible {
+        case yields(Int)
+        case microseconds(Int)
+
+        var description: String {
+            switch self {
+            case .yields(let count): "after \(count) yields"
+            case .microseconds(let count): "after \(count) µs"
+            }
+        }
+
+        func wait() async {
+            switch self {
+            case .yields(let count):
+                for _ in 0..<count { await Task.yield() }
+            case .microseconds(let count):
+                if count > 0 { try? await Task.sleep(for: .microseconds(count)) }
+            }
+        }
+    }
+
+    private static let stopMoments: [StopMoment] =
+        (0..<40).map { .yields($0) } + (1..<30).map { .microseconds($0 * 400) }
+
+    /// The held engine only ends when the job is cancelled, so a stop that never reaches the
+    /// pipeline leaves the job running: the test then times out instead of finishing. The
+    /// stop is sent at many moments from "right now" (no sleep) to a few milliseconds in, across
+    /// the manifest load, the duration probe, the lock and the first progress event.
+    func testACancelRightAfterStartAlwaysEndsTheJob() async throws {
+        let id = try await storeRecording()
+        let engine = ScriptedEngine()
+        await engine.hold()
+        let backend = FakeBackend(installed: true, engine: engine)
+        let processor = makeProcessor(backend: backend)
+        await processor.refresh()
+
+        for moment in Self.stopMoments {
+            processor.beginTranscription(id)
+            await moment.wait()
+            processor.cancelProcessing()
+
+            let deadline = ContinuousClock.now + .seconds(5)
+            while processor.isBusy, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            let settled = !processor.isBusy
+            if !settled {
+                await engine.release()
+                await processor.waitUntilSettled()
+                await engine.hold()
+            }
+            XCTAssertTrue(settled, "the cancel was lost \(moment): the job kept running")
+            if !settled { return }
+            XCTAssertTrue(processor.failures.isEmpty, "a cancel is not an error (\(moment))")
+            let completed = try await completedIDs()
+            XCTAssertTrue(completed.isEmpty, "a cancelled job never looks transcribed (\(moment))")
+            let lock = try await DataRootLock(dataRoot: dataRoot).currentOwner()
+            XCTAssertNil(lock, "the data-root lock is released (\(moment))")
+        }
+    }
+
+    /// Quitting right after a job started: the quit stop is the same request, and the app must
+    /// not run into its 30 s timeout.
+    func testQuitRightAfterStartStopsTheJobWithoutWaitingForTheTimeout() async throws {
+        let id = try await storeRecording()
+        for moment in Self.stopMoments.prefix(40) {
+            let engine = ScriptedEngine()
+            await engine.hold()
+            let processor = makeProcessor(backend: FakeBackend(installed: true, engine: engine))
+            await processor.refresh()
+            processor.beginTranscription(id)
+            await moment.wait()
+
+            let started = ContinuousClock.now
+            let stopped = await processor.shutdownForQuit(timeout: 5)
+            if !stopped {
+                await engine.release()
+                await processor.waitUntilSettled()
+            }
+            XCTAssertTrue(stopped, "the quit stop did not reach the pipeline \(moment)")
+            XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
+            let completed = try await completedIDs()
+            XCTAssertTrue(completed.isEmpty, "a stopped job never looks transcribed (\(moment))")
+            if !stopped { return }
+        }
+    }
+
     func testAFailureKeepsTheRecordingAndTryAgainCompletes() async throws {
         let id = try await storeRecording()
         let engine = ScriptedEngine()
@@ -531,6 +685,28 @@ final class MeetingProcessorTests: XCTestCase {
         XCTAssertFalse(
             row(.running(other, .transcribing, fraction: nil), failure: "x.").actionEnabled,
             "Try Again waits for the running job")
+    }
+
+    // MARK: VoiceOver labels (review M-3)
+
+    func testEveryRowActionHasItsOwnVoiceOverLabel() {
+        let first = Date(timeIntervalSince1970: 1_800_000_000)
+        let second = first.addingTimeInterval(3 * 3_600)
+        var labels: [String] = []
+        for date in [first, second] {
+            for action: PendingRecordingRowModel.Action in [.transcribe, .tryAgain, .cancel] {
+                let label = PendingRecordingRowModel.actionAccessibilityLabel(
+                    for: action, recordedAt: date)
+                labels.append(label ?? "")
+                XCTAssertTrue(
+                    (label ?? "").contains(date.formatted(date: .abbreviated, time: .shortened)),
+                    "names the recording the way the row's title does")
+            }
+        }
+        XCTAssertEqual(Set(labels).count, labels.count, "no two buttons read the same: \(labels)")
+        XCTAssertFalse(labels.contains("Transcribe"))
+        XCTAssertFalse(labels.contains("Cancel"))
+        XCTAssertNil(PendingRecordingRowModel.actionAccessibilityLabel(for: .none, recordedAt: first))
     }
 
     // MARK: Interop fixture

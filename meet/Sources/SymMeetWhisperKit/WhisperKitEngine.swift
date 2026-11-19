@@ -64,15 +64,36 @@ public actor WhisperKitEngine: TranscriptionEngine {
     } catch {
       throw WhisperKitEngineError.modelUnavailable
     }
-    guard record.descriptor.engineID == "whisperkit" else {
+    self.transcriber = try await Self.loadTranscriber(
+      descriptor: record.descriptor, modelStore: modelStore)
+    self.modelID = modelID
+  }
+
+  /// Loads a model the caller has verified just before (`ModelStore.verify`), without hashing
+  /// the payload a second time. A job that already checked the model at its start uses this so
+  /// the check runs once per job. A model that is missing or changed after that check still
+  /// fails to load and surfaces as ``WhisperKitEngineError/modelUnavailable``.
+  public init(verifiedModelID modelID: String, modelStore: ModelStore = ModelStore()) async throws {
+    guard let descriptor = await modelStore.catalog.descriptor(for: modelID) else {
+      throw WhisperKitEngineError.modelUnavailable
+    }
+    self.transcriber = try await Self.loadTranscriber(
+      descriptor: descriptor, modelStore: modelStore)
+    self.modelID = modelID
+  }
+
+  private static func loadTranscriber(
+    descriptor: ModelDescriptor, modelStore: ModelStore
+  ) async throws -> any WhisperKitTranscribing {
+    guard descriptor.engineID == "whisperkit" else {
       throw WhisperKitEngineError.unsupportedModel
     }
 
     let root = await modelStore.root
-    let modelFolder = root.appending(path: modelID, directoryHint: .isDirectory)
+    let modelFolder = root.appending(path: descriptor.id, directoryHint: .isDirectory)
       .appending(path: "payload", directoryHint: .isDirectory)
     let config = WhisperKitConfig(
-      model: record.descriptor.upstreamRevision,
+      model: descriptor.upstreamRevision,
       modelFolder: modelFolder.path,
       verbose: false,
       logLevel: .none,
@@ -85,8 +106,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
     } catch {
       throw WhisperKitEngineError.modelUnavailable
     }
-    self.transcriber = WhisperKitTranscriberAdapter(whisperKit: whisperKit)
-    self.modelID = modelID
+    return WhisperKitTranscriberAdapter(whisperKit: whisperKit)
   }
 
   /// Test seam: builds the engine around a stubbed upstream transcriber so

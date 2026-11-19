@@ -85,7 +85,6 @@ final class MeetingProcessor: ObservableObject {
     private var autoStart: Task<Void, Never>?
     private var pipeline: TranscriptionPipeline?
     private var cancelRequested = false
-    private var cancelForwarded = false
     private var quitting = false
 
     init(
@@ -114,7 +113,9 @@ final class MeetingProcessor: ObservableObject {
             pending = []
             storeError = MeetingRecorder.describe(error)
         }
-        modelInstalled = await backend.isModelInstalled()
+        // Presence only: this runs on every Meetings view open and after every job. The
+        // SHA-256 check is made once, when a job starts (`run`).
+        modelInstalled = await backend.isModelPresent()
     }
 
     // MARK: - Entry points
@@ -164,7 +165,6 @@ final class MeetingProcessor: ObservableObject {
         guard !isBusy, !quitting else { return }
         failures[id] = nil
         cancelRequested = false
-        cancelForwarded = false
         // Busy from here on, so a second press is ignored while the job spins up.
         activity = .running(id, .preparing, fraction: nil)
         job = Task { [weak self] in
@@ -176,9 +176,11 @@ final class MeetingProcessor: ObservableObject {
         var failure: String?
         var finished = false
         do {
-            if !(await backend.isModelInstalled()) {
-                // Unreachable from an automatic start (it requires an installed model); kept as
-                // a guard so that path can never download.
+            // The one SHA-256 check of this job; the engine then loads the model without
+            // hashing it again.
+            if !(await backend.isModelVerified()) {
+                // Reached from an automatic start only when the cached model is present but
+                // damaged; that path never downloads, the user's Transcribe does.
                 guard userInitiated else { throw JobStop.needsUserAction }
                 activity = .downloadingModel(id, fraction: nil)
                 try await backend.installModel { [weak self] fraction in
@@ -266,11 +268,13 @@ final class MeetingProcessor: ObservableObject {
         forwardCancellation()
     }
 
-    /// Asks the running pipeline to stop at a safe write boundary. Also called from progress
-    /// events: a request that arrives before the pipeline has started its run is reset by it.
+    /// Asks the running pipeline to stop at a safe write boundary. The pipeline keeps a request
+    /// that arrives before or while it starts (`transcribeRecording` does not reset it), and
+    /// this is sent again with every progress event while the stop is pending, so no ordering
+    /// of the unstructured hops can leave the job running after the user stopped it. The call
+    /// is idempotent.
     private func forwardCancellation() {
         guard cancelRequested, let pipeline else { return }
-        cancelForwarded = true
         Task { await pipeline.requestCancellation() }
     }
 
@@ -284,7 +288,7 @@ final class MeetingProcessor: ObservableObject {
     }
 
     private func apply(_ progress: PipelineProgress, id: UUID) {
-        if cancelRequested, !cancelForwarded { forwardCancellation() }
+        if cancelRequested { forwardCancellation() }
         guard case .running(let current, let phase, let fraction) = activity, current == id else { return }
         switch progress {
         case .phase(let next):

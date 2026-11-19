@@ -75,6 +75,18 @@ struct PendingRecordingRowModel: Equatable {
             actionEnabled: true)
     }
 
+    /// The VoiceOver label of the row's button. Every row has the same visible verb, so the
+    /// label names the recording by its date and time, the same text as the row's title.
+    static func actionAccessibilityLabel(for action: Action, recordedAt: Date) -> String? {
+        let when = recordedAt.formatted(date: .abbreviated, time: .shortened)
+        switch action {
+        case .transcribe: return "Transcribe recording from \(when)"
+        case .tryAgain: return "Try again to transcribe recording from \(when)"
+        case .cancel: return "Cancel transcription of recording from \(when)"
+        case .none: return nil
+        }
+    }
+
     /// " (about 75 MB)", or nothing when the size is unknown.
     private static func sizeText(_ bytes: Int64?) -> String {
         guard let bytes, bytes > 0 else { return "" }
@@ -107,6 +119,33 @@ enum ProcessingCaption {
     private static func percent(_ fraction: Double?) -> String {
         guard let fraction else { return "" }
         return " \(Int((fraction * 100).rounded())) %"
+    }
+}
+
+/// Where a running job is visible (review M-8). The job never keeps the menu bar item or a
+/// window alive, so a recording that ends with the menu bar item off and no window open would
+/// otherwise start a job nobody can see. The rule, from GUIDELINES STATE-7/ACTION-7 (progress
+/// where the result appears) and A11Y-2 (status as text, not only motion):
+///
+/// - the **Recordings row** in Meetings always shows the job (this is where the result appears);
+/// - the **menu bar item** shows the status row and Cancel while that item exists;
+/// - when the item does not exist, the **Dock icon carries a badge** (the percent, or "…"
+///   while the progress is unknown) for as long as the job runs. No window is opened, no
+///   notification is posted, and nothing takes focus.
+enum ProcessingIndicator {
+    static func dockBadge(
+        for activity: MeetingProcessor.Activity, menuBarItemPresent: Bool
+    ) -> String? {
+        guard !menuBarItemPresent else { return nil }
+        switch activity {
+        case .idle:
+            return nil
+        case .downloadingModel(_, let fraction), .running(_, _, let fraction):
+            guard let fraction else { return "…" }
+            return "\(Int((min(1, max(0, fraction)) * 100).rounded())) %"
+        case .stopping:
+            return "…"
+        }
     }
 }
 
@@ -152,9 +191,15 @@ struct PendingRecordingRow: View {
             }
             .symairaButtonStyle(.secondary)
             .disabled(!model.actionEnabled)
+            .accessibilityLabel(
+                PendingRecordingRowModel.actionAccessibilityLabel(
+                    for: model.action, recordedAt: recording.recordedAt) ?? "")
         case .cancel:
             Button("Cancel") { processor.cancelProcessing() }
                 .symairaButtonStyle(.secondary)
+                .accessibilityLabel(
+                    PendingRecordingRowModel.actionAccessibilityLabel(
+                        for: model.action, recordedAt: recording.recordedAt) ?? "")
         case .none:
             EmptyView()
         }
@@ -198,6 +243,7 @@ struct ProcessingStatusRow: View {
                 } else {
                     Button("Cancel") { processor.cancelProcessing() }
                         .symairaButtonStyle(.secondary)
+                        .accessibilityLabel("Cancel transcription")
                 }
             }
         }

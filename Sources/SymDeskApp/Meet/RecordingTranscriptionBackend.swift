@@ -2,7 +2,8 @@ import Foundation
 import SymMeetCore
 import SymMeetWhisperKit
 
-// The model side of in-process transcription: is the speech model on this Mac, put it there
+// The model side of in-process transcription: is the speech model on this Mac (a cheap presence
+// check for the screen, one SHA-256 check per job), put it there
 // (the only network access, and only for a job the user started), and build the engine.
 // `MeetingProcessor` reaches all of it through `RecordingTranscriptionBackend`, so tests
 // substitute a fake and never download or load a model.
@@ -17,8 +18,13 @@ struct PreparedTranscriptionEngine: Sendable {
 protocol RecordingTranscriptionBackend: Sendable {
     /// Size of the download, for the caption before the user presses Transcribe.
     var modelDownloadBytes: Int64? { get }
-    /// Reads the local cache only; never touches the network.
-    func isModelInstalled() async -> Bool
+    /// The model is in the local cache: a directory and its metadata, no hashing and no network.
+    /// For the Meetings screen, the refresh after every job and the automatic-start decision,
+    /// which all run often.
+    func isModelPresent() async -> Bool
+    /// The cached model is complete (its SHA-256 matches). Hashes the whole payload, so it runs
+    /// once per job start (`MeetingProcessor.run`) and nowhere else. Never touches the network.
+    func isModelVerified() async -> Bool
     /// Downloads and publishes the model. The one place that uses the network.
     func installModel(progress: @escaping @Sendable (Double) -> Void) async throws
     func makeEngine() async throws -> PreparedTranscriptionEngine
@@ -44,7 +50,13 @@ struct LocalWhisperKitBackend: RecordingTranscriptionBackend {
         modelDownloadBytes = ModelCatalog.beta.descriptor(for: modelID)?.expectedSizeBytes
     }
 
-    func isModelInstalled() async -> Bool {
+    func isModelPresent() async -> Bool {
+        // `list()` reads the metadata and checks the payload folder exists; it does not hash.
+        let records = try? await store.list()
+        return records?.first { $0.descriptor.id == modelID }?.status == .installed
+    }
+
+    func isModelVerified() async -> Bool {
         (try? await store.verify(id: modelID)) != nil
     }
 
@@ -52,11 +64,14 @@ struct LocalWhisperKitBackend: RecordingTranscriptionBackend {
         _ = try await WhisperKitModelInstaller(store: store).install(id: modelID, progress: progress)
     }
 
+    /// Called after `isModelVerified()` of the same job: the engine loads the model without
+    /// hashing it again.
     func makeEngine() async throws -> PreparedTranscriptionEngine {
-        let record = try await store.verify(id: modelID)
-        let engine = try await WhisperKitEngine(modelID: modelID, modelStore: store)
+        guard let descriptor = await store.catalog.descriptor(for: modelID) else {
+            throw WhisperKitEngineError.modelUnavailable
+        }
+        let engine = try await WhisperKitEngine(verifiedModelID: modelID, modelStore: store)
         return PreparedTranscriptionEngine(
-            engine: engine, modelID: record.descriptor.id,
-            modelVersion: record.descriptor.upstreamRevision)
+            engine: engine, modelID: descriptor.id, modelVersion: descriptor.upstreamRevision)
     }
 }

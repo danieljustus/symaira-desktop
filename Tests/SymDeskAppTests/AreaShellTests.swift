@@ -167,6 +167,9 @@ final class AreaShellTests: XCTestCase {
         XCTAssertEqual(
             DeskSettingsTab.allCases.map(\.rawValue),
             ["general", "agents", "rules", "searchIndex", "companionTools"])
+        XCTAssertEqual(
+            DeskSettingsTab.available(agentsAvailable: true).map(\.rawValue),
+            ["general", "agents", "rules", "searchIndex", "companionTools"])
         XCTAssertEqual(DeskSettingsTab.agents.title, "Agents")
         XCTAssertEqual(DeskSettingsTab.agents.icon, .productBrain)
         // The keys of the shell are the ones the navigation draft names.
@@ -175,6 +178,93 @@ final class AreaShellTests: XCTestCase {
         XCTAssertEqual(AgentsPreferenceKey.detectedAt, "agents.detectedAt")
         XCTAssertEqual(AgentsPreferenceKey.binaryPathOverride, "brain.binaryPathOverride")
         XCTAssertEqual(AgentsAreaGate.debugFlagKey, "agents.debugArea")
+    }
+
+    /// Release: the Agents area has no pages, so Settings has the tabs it
+    /// had before the area shell (review I1; no release UI change).
+    func testWithoutPagesTheSettingsTabsAreTheOnesTheAppAlwaysHad() {
+        let shipped = ["general", "rules", "searchIndex", "companionTools"]
+        XCTAssertEqual(DeskSettingsTab.available(agentsAvailable: false).map(\.rawValue), shipped)
+        XCTAssertFalse(AgentsAreaGate.pagesAvailable(flag: true, isDebugBuild: false))
+        // A stored Agents selection falls back to General when the tab is absent.
+        let tabs = DeskSettingsTab.available(agentsAvailable: false)
+        XCTAssertEqual(DeskSettingsTab.agents.resolved(in: tabs), .general)
+        XCTAssertEqual(DeskSettingsTab.rules.resolved(in: tabs), .rules)
+        XCTAssertEqual(DeskSettingsTab.agents.resolved(in: DeskSettingsTab.available(agentsAvailable: true)), .agents)
+    }
+
+    // MARK: - Commands that act on the Workspace
+
+    func testWorkspaceCommandsAreOffWhileAgentsIsSelected() {
+        XCTAssertTrue(AreaCommands.workspaceCommandsEnabled(selected: .workspace))
+        XCTAssertFalse(AreaCommands.workspaceCommandsEnabled(selected: .agents))
+        XCTAssertTrue(AreaCommands.workspaceCommandsEnabled(selected: nil), "no focused window: as before")
+    }
+
+    // MARK: - Wiring: the decisions ContentView renders from
+
+    /// `ContentView` renders from `AreaShell`, which `AgentsAreaState` fills.
+    /// This runs the real state with a real connection and a stub probe.
+    func testTheWindowDecisionsFollowTheLiveAreaState() async {
+        let defaults = makeDefaults()
+        let probe = AgentsProbe(defaults: defaults)
+        let connection = BrainConnection(
+            defaults: defaults, probe: probe, clientFactory: { _ in BrainConnection.makeClient(overridePath: "") })
+        let state = AgentsAreaState(connection: connection, defaults: defaults, pagesAvailable: true)
+
+        // Nothing detected: one area, today's window.
+        var shell = state.shell(storedArea: "agents", wasVisible: false, vaultConfigured: true, coreReady: true)
+        XCTAssertEqual(shell.visibleAreas, [.workspace])
+        XCTAssertEqual(shell.area, .workspace, "a stored Agents selection falls back")
+        XCTAssertFalse(shell.showsSwitcher)
+        XCTAssertEqual(shell.gate, .workspace)
+        XCTAssertTrue(shell.publishesDestinationCommands)
+        XCTAssertTrue(shell.acceptsFileDrop)
+        XCTAssertTrue(shell.workspaceCommandsEnabled)
+
+        // A harness is found: the area appears and the selection holds.
+        await probe.refresh { [AgentsProbe.Harness(name: "Claude Code", configFound: true)] }.value
+        shell = state.shell(storedArea: "agents", wasVisible: false, vaultConfigured: false, coreReady: false)
+        XCTAssertEqual(shell.visibleAreas, [.workspace, .agents])
+        XCTAssertEqual(shell.area, .agents)
+        XCTAssertEqual(shell.gate, .agents, "Agents never waits for a vault or the core")
+        XCTAssertTrue(shell.usesSharedShell)
+        XCTAssertFalse(shell.publishesDestinationCommands, "⌘1 to ⌘7 are Workspace only")
+        XCTAssertFalse(shell.acceptsFileDrop)
+        XCTAssertFalse(shell.workspaceCommandsEnabled, "⌘K and the editor items are off")
+        XCTAssertEqual(shell.newNote, .ignore, "no vault: nothing to create")
+
+        // With a ready workspace, ⌘N from Agents switches first.
+        shell = state.shell(storedArea: "agents", wasVisible: true, vaultConfigured: true, coreReady: true)
+        XCTAssertEqual(shell.newNote, .switchToWorkspaceThenOpen)
+
+        // Detection flips to false while inside Agents: hysteresis keeps it.
+        await probe.refresh { [] }.value
+        shell = state.shell(storedArea: "agents", wasVisible: true, vaultConfigured: true, coreReady: true)
+        XCTAssertEqual(shell.area, .agents)
+        // The user left (the Workspace is selected): it goes.
+        shell = state.shell(storedArea: "workspace", wasVisible: true, vaultConfigured: true, coreReady: true)
+        XCTAssertEqual(shell.visibleAreas, [.workspace])
+
+        // The user switched it off: hidden even when detected.
+        await probe.refresh { [AgentsProbe.Harness(name: "Cursor", configFound: true)] }.value
+        defaults.set("off", forKey: AgentsPreferenceKey.areaMode)
+        shell = state.shell(storedArea: "agents", wasVisible: true, vaultConfigured: true, coreReady: true)
+        XCTAssertEqual(shell.visibleAreas, [.workspace])
+    }
+
+    func testWithoutPagesTheWindowIsAlwaysTheWorkspace() async {
+        let defaults = makeDefaults()
+        defaults.set("on", forKey: AgentsPreferenceKey.areaMode)
+        let probe = AgentsProbe(defaults: defaults)
+        let connection = BrainConnection(
+            defaults: defaults, probe: probe, clientFactory: { _ in BrainConnection.makeClient(overridePath: "") })
+        let state = AgentsAreaState(connection: connection, defaults: defaults, pagesAvailable: false)
+        await probe.refresh { [AgentsProbe.Harness(name: "Claude Code", configFound: true)] }.value
+        let shell = state.shell(storedArea: "agents", wasVisible: true, vaultConfigured: true, coreReady: true)
+        XCTAssertEqual(shell.visibleAreas, [.workspace])
+        XCTAssertEqual(shell.area, .workspace)
+        XCTAssertFalse(shell.showsSwitcher)
     }
 
     // MARK: - Accessibility labels of the area buttons

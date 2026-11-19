@@ -37,7 +37,7 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if ShellGate.usesSharedShell(gate, switcherVisible: showsSwitcher) {
+            if shell.usesSharedShell {
                 workspace
             } else if gate == .onboarding {
                 OnboardingView(missingVaultPath: missingVaultPath)
@@ -50,18 +50,20 @@ struct ContentView: View {
 
     // MARK: - Areas
 
-    private var agentsVisible: Bool {
-        agents.isVisible(inside: storedArea == DeskArea.agents.rawValue, wasVisible: agentsWasVisible)
+    /// The area decisions of this window, from the live Agents visibility with
+    /// this window's hysteresis (`AreaShell`).
+    private var shell: AreaShell {
+        agents.shell(
+            storedArea: storedArea, wasVisible: agentsWasVisible, vaultConfigured: vaultConfigured,
+            coreReady: core.isReady)
     }
 
-    private var visibleAreas: [DeskArea] { AreaVisibility.visibleAreas(agentsVisible: agentsVisible) }
-    private var showsSwitcher: Bool { AreaVisibility.showsSwitcher(visibleAreas) }
-    private var area: DeskArea { AreaVisibility.effectiveArea(stored: storedArea, visible: visibleAreas) }
-    private var workspaceReady: Bool { vaultConfigured && core.isReady }
-
-    private var gate: ShellContent {
-        ShellGate.content(area: area, vaultConfigured: vaultConfigured, coreReady: core.isReady)
-    }
+    private var agentsVisible: Bool { shell.visibleAreas.contains(.agents) }
+    private var visibleAreas: [DeskArea] { shell.visibleAreas }
+    private var showsSwitcher: Bool { shell.showsSwitcher }
+    private var area: DeskArea { shell.area }
+    private var workspaceReady: Bool { shell.workspaceReady }
+    private var gate: ShellContent { shell.gate }
 
     private var areaBinding: Binding<DeskArea> {
         Binding(get: { area }, set: { storedArea = $0.rawValue })
@@ -150,7 +152,7 @@ struct ContentView: View {
         }
         // A file dropped on another area would start an ingest: Workspace only.
         .onDrop(
-            of: AreaVisibility.acceptsFileDrop(in: area) ? [.fileURL] : [], isTargeted: nil,
+            of: shell.acceptsFileDrop ? [.fileURL] : [], isTargeted: nil,
             perform: { providers in model.handleDrop(providers, core: core) }
         )
         .toolbar {
@@ -160,13 +162,15 @@ struct ContentView: View {
         // ⌘1 to ⌘7 follow the selected area: only the Workspace has a destination list.
         .focusedSceneValue(
             \.deskDestination,
-            AreaCommands.destinationCommandsAvailable(in: area) ? destinationBinding : nil
+            shell.publishesDestinationCommands ? destinationBinding : nil
         )
         .focusedSceneValue(
             \.areaNavigation, AreaNavigation(visibleAreas: visibleAreas, selection: areaBinding)
         )
         .onChange(of: agentsVisible, initial: true) { _, visible in agentsWasVisible = visible }
-        .onChange(of: area, initial: true) { _, area in model.isKeyMonitorEnabled = area == .workspace }
+        .onChange(of: shell.workspaceCommandsEnabled, initial: true) { _, enabled in
+            model.isKeyMonitorEnabled = enabled
+        }
         .contentSheets(model: model, core: core)
     }
 
@@ -187,21 +191,24 @@ struct ContentView: View {
             model.openDashboard()
         }
         .onReceive(NotificationCenter.default.publisher(for: .openCommandPalette)) { _ in
-            guard gate == .workspace else { return }
+            guard shell.workspaceCommandsEnabled, gate == .workspace else { return }
             model.isShowingPalette = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleEditorPreview)) { _ in
+            guard shell.workspaceCommandsEnabled else { return }
             model.isShowingPreview.toggle()
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleEditorInspector)) { _ in
+            guard shell.workspaceCommandsEnabled else { return }
             model.toggleInspector()
         }
         .onReceive(NotificationCenter.default.publisher(for: .openEditorAIDock)) { _ in
+            guard shell.workspaceCommandsEnabled else { return }
             model.openAIDock()
         }
         .onReceive(NotificationCenter.default.publisher(for: .openNewNoteSheet)) { _ in
             // ⌘N creates a note, which is Workspace work.
-            switch NewNoteRouting.action(area: area, workspaceReady: workspaceReady) {
+            switch shell.newNote {
             case .open:
                 model.isShowingNewNoteSheet = true
             case .switchToWorkspaceThenOpen:

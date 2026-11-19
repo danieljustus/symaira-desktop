@@ -14,6 +14,8 @@ final class AppStatus: ObservableObject {
         case ready(version: String)
         case missing
         case failed(String)
+        /// The path the user entered cannot be used (reason as next step).
+        case invalidOverride(String)
     }
 
     @Published private(set) var state: State = .checking
@@ -22,11 +24,15 @@ final class AppStatus: ObservableObject {
     /// The probe runs in its own task: SwiftUI cancels a view's `.task` when
     /// the window rebuilds during launch, and a cancelled probe must not read
     /// as "CLI not responding". A newer refresh supersedes an older one.
-    func refresh(client: SymBrainClient) async {
+    ///
+    /// The last state stays visible while a background refresh runs, so the
+    /// status line does not flicker; `showsChecking` (first load, a changed
+    /// path) puts `.checking` there until the answer arrives.
+    func refresh(client: SymBrainClient, showsChecking: Bool = false) async {
         probe?.cancel()
         let task = Task { try await client.version() }
         probe = task
-        state = .checking
+        if showsChecking { state = .checking }
         do {
             let info = try await task.value
             guard probe == task else { return }
@@ -43,12 +49,34 @@ final class AppStatus: ObservableObject {
         }
     }
 
+    /// The configured path cannot be used: nothing is run, and whatever is
+    /// still in flight for the previous path is dropped.
+    func markInvalidOverride(_ reason: String) {
+        probe?.cancel()
+        probe = nil
+        state = .invalidOverride(reason)
+    }
+
     var label: String {
         switch state {
         case .checking: "Checking CLI…"
         case .ready(let version): "CLI \(version) connected"
         case .missing: "CLI not found"
         case .failed: "CLI not responding"
+        case .invalidOverride: "CLI path not usable"
+        }
+    }
+
+    /// The cause and the next step, for the states that have one (STATE-3).
+    var guidance: String? {
+        switch state {
+        case .failed(let cause):
+            "\(cause.hasSuffix(".") ? cause : cause + ".") Check that symbrain runs in a terminal "
+                + "(symbrain version), or choose another file below."
+        case .invalidOverride(let reason):
+            reason
+        default:
+            nil
         }
     }
 
@@ -56,7 +84,7 @@ final class AppStatus: ObservableObject {
         switch state {
         case .checking: .neutral
         case .ready: .positive
-        case .missing, .failed: .critical
+        case .missing, .failed, .invalidOverride: .critical
         }
     }
 }

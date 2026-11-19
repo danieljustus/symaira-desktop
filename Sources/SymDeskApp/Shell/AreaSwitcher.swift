@@ -36,6 +36,8 @@ struct AreaSwitcher: View {
 struct AreaNavigation {
     let visibleAreas: [DeskArea]
     let selection: Binding<DeskArea>
+
+    var selected: DeskArea { selection.wrappedValue }
 }
 
 private struct AreaNavigationKey: FocusedValueKey {
@@ -69,7 +71,13 @@ struct AreaCommands: Commands {
 
     /// ⌘1 to ⌘7 act on the selected area's destination list; only the
     /// Workspace has one today.
-    static func destinationCommandsAvailable(in area: DeskArea) -> Bool { area == .workspace }
+    nonisolated static func destinationCommandsAvailable(in area: DeskArea) -> Bool { area == .workspace }
+
+    /// ⌘K and the View menu's editor items (preview, inspector, AI dock) act
+    /// on the Workspace's model, which is hidden while another area is shown.
+    /// `selected` is nil when no window is focused, where they stay as they
+    /// were.
+    nonisolated static func workspaceCommandsEnabled(selected: DeskArea?) -> Bool { selected != .agents }
 
     var body: some Commands {
         CommandGroup(after: .sidebar) {
@@ -81,5 +89,35 @@ struct AreaCommands: Commands {
                 }
             }
         }
+    }
+}
+
+/// What the main window shows instead of the full-window onboarding: the
+/// shell (`shell`) when there is a vault, or when Agents is visible and can be
+/// used without one (`ShellGate.mountsShell`). The Agents hysteresis uses this
+/// window's selection and what it showed last, as everywhere else, so the page
+/// under the pointer does not disappear when detection flips.
+struct MainWindowMount<Shell: View, Fallback: View>: View {
+    let vaultConfigured: Bool
+    @ViewBuilder let shell: () -> Shell
+    @ViewBuilder let fallback: () -> Fallback
+
+    @ObservedObject private var agents = AgentsAreaState.shared
+    @SceneStorage(DeskArea.storageKey) private var storedArea = DeskArea.workspace.rawValue
+    @State private var agentsWasVisible = false
+
+    private var agentsVisible: Bool {
+        agents.isVisible(inside: storedArea == DeskArea.agents.rawValue, wasVisible: agentsWasVisible)
+    }
+
+    var body: some View {
+        Group {
+            if ShellGate.mountsShell(vaultConfigured: vaultConfigured, agentsVisible: agentsVisible) {
+                shell()
+            } else {
+                fallback()
+            }
+        }
+        .onChange(of: agentsVisible, initial: true) { _, visible in agentsWasVisible = visible }
     }
 }

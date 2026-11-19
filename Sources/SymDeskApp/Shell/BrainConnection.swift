@@ -1,6 +1,19 @@
 import AppKit
 import Foundation
 import SymBrainCore
+import SymairaCLIRunner
+
+/// Why the Brain connection cannot run a command at all.
+enum BrainConnectionError: Error, Equatable {
+    /// The path in Settings is not usable; nothing else is tried in its place.
+    case invalidOverride(String)
+
+    var message: String {
+        switch self {
+        case .invalidOverride(let reason): "The CLI path in Settings is not usable. \(reason)"
+        }
+    }
+}
 
 /// The app's connection to the `symbrain` CLI: where the binary is found, the
 /// reachability status and the detection probe. One instance serves the whole
@@ -10,7 +23,9 @@ import SymBrainCore
 /// (`brain.binaryPathOverride`), `Contents/Resources` and the executable
 /// directory of the app bundle, `PATH`, then `~/.symaira/bin` and the Homebrew
 /// prefixes. With nothing embedded in the bundle the result is the one the
-/// Brain app had.
+/// Brain app had. An override that is not an absolute path to an executable
+/// file is reported (`overrideState`) and stops the lookup: it is never
+/// replaced by another binary.
 @MainActor
 final class BrainConnection: ObservableObject {
     static let shared = BrainConnection()
@@ -27,27 +42,53 @@ final class BrainConnection: ObservableObject {
     @Published private(set) var client: SymBrainClient
     /// Counts client rebuilds, so pages can re-key themselves.
     @Published private(set) var generation = 0
+    /// What the stored override amounts to (checked when it is applied and
+    /// again before every use).
+    @Published private(set) var overrideState: BrainBinaryOverride
+    /// The absolute path of the `symbrain` that a command would run, as of the
+    /// last status check; nil when none is found or the override is invalid.
+    @Published private(set) var resolvedBinaryPath: String?
 
     private let defaults: UserDefaults
+    private let home: String
     private let clientFactory: (String) -> SymBrainClient
     private var activationObserver: NSObjectProtocol?
+    private var statusGeneration = -1
 
     init(
-        defaults: UserDefaults = .standard, probe: AgentsProbe? = nil,
-        clientFactory: @escaping (String) -> SymBrainClient = BrainConnection.makeClient
+        defaults: UserDefaults = .standard, probe: AgentsProbe? = nil, home: String = NSHomeDirectory(),
+        clientFactory: ((String) -> SymBrainClient)? = nil
     ) {
         self.defaults = defaults
+        self.home = home
         self.probe = probe ?? AgentsProbe(defaults: defaults)
-        self.clientFactory = clientFactory
-        client = clientFactory(defaults.string(forKey: AgentsPreferenceKey.binaryPathOverride) ?? "")
+        let factory = clientFactory ?? { BrainConnection.makeClient(overridePath: $0, home: home) }
+        self.clientFactory = factory
+        let stored = defaults.string(forKey: AgentsPreferenceKey.binaryPathOverride) ?? ""
+        client = factory(stored)
+        overrideState = BrainBinaryOverride.validate(stored, home: home)
     }
 
-    /// The standard client: user override first, then the app bundle, `PATH`
-    /// and the Homebrew prefixes.
-    nonisolated static func makeClient(overridePath: String) -> SymBrainClient {
-        let trimmed = overridePath.trimmingCharacters(in: .whitespaces)
-        return SymBrainClient(
-            userOverride: trimmed.isEmpty ? nil : URL(fileURLWithPath: trimmed), bundle: Bundle.main)
+    /// Where an automatic lookup also searches, after the app bundle and PATH.
+    nonisolated static func installDirectories(home: String) -> [String] {
+        [home + "/.symaira/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+    }
+
+    /// The standard client: a valid user override first, then the app bundle,
+    /// `PATH` and the install folders. An invalid override gets a client that
+    /// finds nothing, so it cannot be answered by some other binary.
+    nonisolated static func makeClient(overridePath: String, home: String = NSHomeDirectory()) -> SymBrainClient {
+        switch BrainBinaryOverride.validate(overridePath, home: home) {
+        case .automatic:
+            return SymBrainClient(
+                extraDirectories: installDirectories(home: home), bundle: Bundle.main, home: home)
+        case .valid(let url):
+            return SymBrainClient(
+                userOverride: url, extraDirectories: installDirectories(home: home), bundle: Bundle.main,
+                home: home)
+        case .invalid:
+            return SymBrainClient(searchPATH: "", extraDirectories: [], bundle: nil, home: home)
+        }
     }
 
     var binaryPathOverride: String {
@@ -56,29 +97,86 @@ final class BrainConnection: ObservableObject {
 
     /// Stores the override (an empty path means auto-detect), rebuilds the
     /// client and re-checks the status. Applied on demand, not per keystroke.
+    /// A probe that is still running for the old path is stopped and the
+    /// failure backoff starts over.
     func apply(binaryPath: String) {
-        let trimmed = binaryPath.trimmingCharacters(in: .whitespaces)
+        let trimmed = binaryPath.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             defaults.removeObject(forKey: AgentsPreferenceKey.binaryPathOverride)
         } else {
             defaults.set(trimmed, forKey: AgentsPreferenceKey.binaryPathOverride)
         }
         client = clientFactory(trimmed)
+        overrideState = BrainBinaryOverride.validate(trimmed, home: home)
+        resolvedBinaryPath = nil
         generation += 1
+        probe.cancel()
+        probe.resetBackoff()
+        if Self.shouldProbeAtLaunch(
+            mode: AgentsAreaMode.stored(in: defaults), pagesAvailable: AgentsAreaGate.pagesAvailable(defaults: defaults))
+        {
+            refreshDetection()
+        }
     }
 
     // MARK: - Status and detection
 
+    /// Checks the stored override again (the file may be gone since), shows
+    /// the binary that would run, and asks it for its version. The status
+    /// line shows "checking" on the first check and after a changed path only.
     func refreshStatus() async {
-        await status.refresh(client: client)
+        let state = BrainBinaryOverride.validate(binaryPathOverride, home: home)
+        overrideState = state
+        let showsChecking = statusGeneration != generation
+        statusGeneration = generation
+        if let reason = state.reason {
+            resolvedBinaryPath = nil
+            status.markInvalidOverride(reason)
+            return
+        }
+        resolvedBinaryPath = client.resolveBinary()?.path
+        await status.refresh(client: client, showsChecking: showsChecking)
     }
 
     /// Runs the detection probe against the current client. Returns the
-    /// probe's own task; it is independent of the caller.
+    /// probe's own task; it is independent of the caller. While a probe is
+    /// running a second one is not started: the running task is returned.
     @discardableResult
     func refreshDetection() -> Task<Void, Never> {
+        if let running = probe.runningTask { return running }
         let client = client
-        return probe.refresh { try await AgentsProbe.harnesses(in: client.doctor()) }
+        let state = BrainBinaryOverride.validate(binaryPathOverride, home: home)
+        return probe.refresh {
+            if let reason = state.reason { throw BrainConnectionError.invalidOverride(reason) }
+            guard let binary = client.resolveBinary() else {
+                throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            }
+            return AgentsProbe.harnesses(in: try await Self.doctorReport(binary: binary))
+        }
+    }
+
+    /// `symbrain doctor --json`, with the process killed if the probe is
+    /// cancelled or times out (see `ProbeProcess`).
+    nonisolated static func doctorReport(binary: URL) async throws -> BrainDoctorReport {
+        let output = try await ProbeProcess.run(
+            executable: binary, arguments: ["doctor", "--json"],
+            environment: CLIRunner.augmentedEnvironment(ProcessInfo.processInfo.environment))
+        guard !output.truncated else {
+            throw CLIRunnerError.outputTruncated(size: ProbeProcess.defaultMaxOutputBytes)
+        }
+        guard output.status == 0 else {
+            throw CLIRunnerError.executionFailed(
+                code: output.status,
+                fullStderr: String(decoding: output.stderr, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            return try decoder.decode(BrainDoctorReport.self, from: output.stdout)
+        } catch {
+            throw CLIRunnerError.invalidJSON(description: String(describing: error))
+        }
     }
 
     // MARK: - Launch
@@ -103,7 +201,7 @@ final class BrainConnection: ObservableObject {
                 guard let self else { return }
                 let mode = AgentsAreaMode.stored(in: self.defaults)
                 if Self.shouldProbeAtLaunch(mode: mode, pagesAvailable: AgentsAreaGate.pagesAvailable()),
-                    self.probe.isStale
+                    self.probe.isDueForAutomaticRefresh()
                 {
                     self.refreshDetection()
                 }

@@ -163,6 +163,32 @@ final class AgentsVisibilityTests: XCTestCase {
         XCTAssertFalse(probe.detected)
     }
 
+    /// Cancelling the task that waits for the probe must reach the operation:
+    /// a superseded probe has to stop its process instead of running on.
+    func testCancellingTheWaiterCancelsTheOperation() async {
+        let observed = expectation(description: "operation saw the cancellation")
+        let started = expectation(description: "operation started")
+        let waiter = Task {
+            try await AgentsProbe.bounded(timeout: .seconds(4)) { @Sendable () async throws -> Int in
+                started.fulfill()
+                do { try await Task.sleep(for: .seconds(30)) } catch {
+                    observed.fulfill()
+                    throw error
+                }
+                return 1
+            }
+        }
+        await fulfillment(of: [started], timeout: 5)
+        waiter.cancel()
+        await fulfillment(of: [observed], timeout: 1.5)
+        do {
+            _ = try await waiter.value
+            XCTFail("a cancelled wait must throw")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+    }
+
     // MARK: - Cache and staleness
 
     func testTheResultIsCachedForTheNextLaunch() async {

@@ -3,7 +3,9 @@ import SymairaTheme
 
 /// Settings ▸ Agents: when the Agents area shows itself and how the app finds
 /// `symbrain`. Switches apply at once; Apply Path and Check Again are
-/// secondary actions (no primary action on this page, NN-4).
+/// secondary actions (no primary action on this page, NN-4). The tab exists
+/// only where the Agents area has pages (`DeskSettingsTab.available`), so a
+/// build without them never runs `symbrain` from Settings.
 struct AgentsSettingsPage: View {
     @ObservedObject private var connection = BrainConnection.shared
     @ObservedObject private var status = BrainConnection.shared.status
@@ -12,8 +14,10 @@ struct AgentsSettingsPage: View {
     @State private var pathDraft = ""
     @FocusState private var pathFocused: Bool
 
-    private var pagesAvailable: Bool { AgentsAreaGate.pagesAvailable() }
     private var applied: String { connection.binaryPathOverride }
+    private var draftIsApplied: Bool {
+        pathDraft.trimmingCharacters(in: .whitespacesAndNewlines) == applied
+    }
 
     var body: some View {
         ScrollView {
@@ -32,32 +36,25 @@ struct AgentsSettingsPage: View {
 
     // MARK: - Visibility
 
-    @ViewBuilder
     private var visibility: some View {
-        if pagesAvailable {
-            SymairaFormSection(
-                "Visibility",
-                footer: "Agents appear automatically when a supported harness is found on this Mac."
-            ) {
-                SymairaFormRow("Show Agents Area", description: "Choose when the Agents area appears in the sidebar.") {
-                    SymairaSegmentedControl(
-                        "Show Agents Area", selection: $mode,
-                        options: AgentsAreaMode.allCases.map { (value: $0, label: $0.title) }
-                    )
-                    .frame(width: 300)
-                }
-                SymairaFormDivider()
-                SymairaFormRow("Harness Check", description: probeSummary) {
-                    Button("Check Again") { connection.refreshDetection() }
-                        .symairaButtonStyle(.secondary)
-                        .disabled(probe.isChecking)
-                }
+        SymairaFormSection(
+            "Visibility",
+            footer: "Agents appear automatically when a supported harness is found on this Mac."
+        ) {
+            SymairaFormRow("Show Agents Area", description: "Choose when the Agents area appears in the sidebar.") {
+                SymairaSegmentedControl(
+                    "Show Agents Area", selection: $mode,
+                    options: AgentsAreaMode.allCases.map { (value: $0, label: $0.title) }
+                )
+                .frame(width: 300)
             }
-        } else {
-            SymairaNotice(
-                message: "The Agents area arrives in a later version of Symaira Desktop. "
-                    + "You can already tell the app where symbrain is installed.",
-                tone: .informative)
+            SymairaFormDivider()
+            SymairaFormRow("Harness Check", description: probeSummary) {
+                // While a check runs the row's caption says "Checking…" (STATE-6).
+                Button("Check Again") { connection.refreshDetection() }
+                    .symairaButtonStyle(.secondary)
+                    .disabled(probe.isChecking)
+            }
         }
     }
 
@@ -77,14 +74,31 @@ struct AgentsSettingsPage: View {
     private var connectionSection: some View {
         SymairaFormSection(
             "Connection",
-            footer: "Leave the path empty to find symbrain in the app, on PATH and in the Homebrew prefixes."
+            footer: "Leave the path empty to find symbrain in the app, on PATH and in the install folders. "
+                + "A path you enter is used as is: an absolute path to the symbrain file, or starting with ~."
         ) {
             if status.state == .missing {
                 SymairaNotice(message: BrainConnection.installHint, tone: .informative)
                     .padding(.bottom, SymairaSpacing.small)
             }
+            if let guidance = status.guidance {
+                SymairaNotice(message: guidance, tone: .critical)
+                    .padding(.bottom, SymairaSpacing.small)
+            }
             SymairaFormRow("CLI Status") {
                 SymairaStatusLabel(status.label, tone: status.tone)
+            }
+            if let path = connection.resolvedBinaryPath {
+                SymairaFormDivider()
+                SymairaFormRow("Using", description: "The symbrain file that runs.") {
+                    Text(path)
+                        .symairaText(.caption)
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 280, alignment: .trailing)
+                        .accessibilityLabel("symbrain in use: \(path)")
+                }
             }
             SymairaFormDivider()
             SymairaFormRow("CLI Path") {
@@ -92,9 +106,13 @@ struct AgentsSettingsPage: View {
                     .textFieldStyle(.symaira(isFocused: pathFocused))
                     .focused($pathFocused)
                     .frame(width: 280)
+                    .accessibilityLabel("CLI Path")
                     .onSubmit(applyPath)
             }
             HStack(spacing: SymairaSpacing.medium) {
+                if let reason = disabledReason {
+                    Text(reason).symairaText(.caption)
+                }
                 Spacer()
                 Button("Use Auto-Detect") {
                     pathDraft = ""
@@ -104,10 +122,19 @@ struct AgentsSettingsPage: View {
                 .disabled(applied.isEmpty && pathDraft.isEmpty)
                 Button("Apply Path", action: applyPath)
                     .symairaButtonStyle(.secondary)
-                    .disabled(pathDraft.trimmingCharacters(in: .whitespaces) == applied)
+                    .disabled(draftIsApplied)
             }
             .padding(.bottom, SymairaSpacing.small)
         }
+    }
+
+    /// Why the two path buttons are disabled, when they are (STATE-6).
+    private var disabledReason: String? {
+        if draftIsApplied && applied.isEmpty && pathDraft.isEmpty {
+            return "Nothing to change: the path is empty and symbrain is found automatically."
+        }
+        if draftIsApplied { return "This path is already applied. Edit it to apply another." }
+        return nil
     }
 
     /// Writing per keystroke would rebuild the client on every character.

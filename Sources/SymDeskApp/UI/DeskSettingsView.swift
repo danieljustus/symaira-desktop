@@ -16,9 +16,14 @@ enum DeskPreferenceKey {
 struct DeskSettingsView: View {
     @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var selectedTab: DeskSettingsTab = .general
 
+    private var tabs: [DeskSettingsTab] {
+        DeskSettingsTab.available(agentsAvailable: AgentsAreaGate.pagesAvailable())
+    }
+
     var body: some View {
-        TabView(selection: $selectedTab) {
-            ForEach(DeskSettingsTab.allCases) { tab in
+        let tabs = tabs
+        TabView(selection: Binding(get: { selectedTab.resolved(in: tabs) }, set: { selectedTab = $0 })) {
+            ForEach(tabs) { tab in
                 page(for: tab)
                     .tabItem {
                         Label { Text(tab.title) } icon: { settingsTabIcon(tab.icon) }

@@ -102,6 +102,17 @@ enum DeskSettingsTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The tabs shown. Agents appears only where the Agents area can (it has
+    /// pages), so a build without them has the tabs it always had.
+    static func available(agentsAvailable: Bool) -> [DeskSettingsTab] {
+        allCases.filter { $0 != .agents || agentsAvailable }
+    }
+
+    /// A stored selection that is not among the shown tabs opens General.
+    func resolved(in available: [DeskSettingsTab]) -> DeskSettingsTab {
+        available.contains(self) ? self : .general
+    }
+
     var title: String {
         switch self {
         case .general: "General"

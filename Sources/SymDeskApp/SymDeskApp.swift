@@ -26,7 +26,10 @@ struct SymDeskApp: App {
     @State private var showDemoBanner = VaultConfig.isDemoMode
     @AppStorage(DeskPreferenceKey.appearance) private var appearance: SymairaAppearance = .system
     @FocusedValue(\.deskDestination) private var destination
-    @StateObject private var agentsArea = AgentsAreaState.shared
+    @FocusedValue(\.areaNavigation) private var areaNavigation
+    /// Bumped when the vault is reset, so a window kept up for Agents starts
+    /// the next vault with a fresh `ContentView` and model.
+    @State private var vaultEpoch = 0
 
     private var menuBarInserted: Binding<Bool> {
         Binding(
@@ -47,6 +50,12 @@ struct SymDeskApp: App {
         )
     }
 
+    /// ⌘K and the editor items of the View menu act on the Workspace, so they
+    /// are off while the Agents area is the selected one in the focused window.
+    private var workspaceCommandsEnabled: Bool {
+        AreaCommands.workspaceCommandsEnabled(selected: areaNavigation?.selected)
+    }
+
     init() {
         // Dictation is created and, if the user switched it on earlier and macOS already
         // grants what it needs, re-armed here, at app level and not from a view, so it keeps
@@ -60,14 +69,15 @@ struct SymDeskApp: App {
     var body: some Scene {
         WindowGroup(id: DeskWindowID.main) {
             Group {
-                if ShellGate.mountsShell(vaultConfigured: vaultConfigured, agentsVisible: agentsArea.isVisible()) {
+                MainWindowMount(vaultConfigured: vaultConfigured) {
                     ContentView(vaultConfigured: vaultConfigured, missingVaultPath: missingVaultPath)
+                        .id(vaultEpoch)
                         .overlay(alignment: .top) {
                             if showDemoBanner {
                                 DemoBanner()
                             }
                         }
-                } else {
+                } fallback: {
                     OnboardingView(missingVaultPath: missingVaultPath)
                 }
             }
@@ -121,6 +131,7 @@ struct SymDeskApp: App {
                 missingVaultPath = nil
                 vaultConfigured = false
                 showDemoBanner = false
+                vaultEpoch += 1
             }
         }
         .symairaWorkspaceWindow()
@@ -171,6 +182,7 @@ struct SymDeskApp: App {
                     NotificationCenter.default.post(name: .openCommandPalette, object: nil)
                 }
                 .keyboardShortcut("k", modifiers: .command)
+                .disabled(!workspaceCommandsEnabled)
             }
             // View-menu commands for the editor surfaces so preview,
             // inspector and AI dock stay reachable when the toolbar is
@@ -182,14 +194,17 @@ struct SymDeskApp: App {
                     NotificationCenter.default.post(name: .toggleEditorPreview, object: nil)
                 }
                 .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(!workspaceCommandsEnabled)
                 Button("Toggle Properties Inspector") {
                     NotificationCenter.default.post(name: .toggleEditorInspector, object: nil)
                 }
                 .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(!workspaceCommandsEnabled)
                 Button("Open AI Dock") {
                     NotificationCenter.default.post(name: .openEditorAIDock, object: nil)
                 }
                 .keyboardShortcut("a", modifiers: [.command, .option])
+                .disabled(!workspaceCommandsEnabled)
             }
         }
 

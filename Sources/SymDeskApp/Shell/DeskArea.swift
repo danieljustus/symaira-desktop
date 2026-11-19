@@ -146,3 +146,32 @@ enum NewNoteRouting {
         return area == .workspace ? .open : .switchToWorkspaceThenOpen
     }
 }
+
+/// Everything the main window decides from the area state, in one value: which
+/// areas exist, which one is shown, what the startup gate lets through, and
+/// which Workspace-only behaviours (⌘1 to ⌘7, file drops, ⌘K, the editor menu
+/// items) are live. `ContentView` renders from this and nothing else, so the
+/// wiring can be tested without a window.
+struct AreaShell: Equatable {
+    let visibleAreas: [DeskArea]
+    let area: DeskArea
+    let gate: ShellContent
+    /// A vault is configured and the `symdesk` core answers.
+    let workspaceReady: Bool
+
+    init(agentsVisible: Bool, storedArea: String?, vaultConfigured: Bool, coreReady: Bool) {
+        visibleAreas = AreaVisibility.visibleAreas(agentsVisible: agentsVisible)
+        area = AreaVisibility.effectiveArea(stored: storedArea, visible: visibleAreas)
+        gate = ShellGate.content(area: area, vaultConfigured: vaultConfigured, coreReady: coreReady)
+        workspaceReady = vaultConfigured && coreReady
+    }
+
+    var showsSwitcher: Bool { AreaVisibility.showsSwitcher(visibleAreas) }
+    var usesSharedShell: Bool { ShellGate.usesSharedShell(gate, switcherVisible: showsSwitcher) }
+    /// ⌘1 to ⌘7 and the Navigate menu: published by the Workspace only.
+    var publishesDestinationCommands: Bool { AreaCommands.destinationCommandsAvailable(in: area) }
+    var acceptsFileDrop: Bool { AreaVisibility.acceptsFileDrop(in: area) }
+    /// ⌘K and the editor menu items act on the Workspace's model.
+    var workspaceCommandsEnabled: Bool { AreaCommands.workspaceCommandsEnabled(selected: area) }
+    var newNote: NewNoteRouting.Action { NewNoteRouting.action(area: area, workspaceReady: workspaceReady) }
+}

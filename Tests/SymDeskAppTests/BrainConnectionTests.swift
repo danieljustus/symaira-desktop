@@ -62,10 +62,12 @@ final class BrainConnectionTests: XCTestCase {
 
     // MARK: - Lookup
 
-    func testTheDefaultClientSearchesTheBundleAndUsesTheOverride() {
-        let withOverride = BrainConnection.makeClient(overridePath: "/tmp/somewhere/symbrain")
-        XCTAssertEqual(withOverride.locator.userOverride?.path, "/tmp/somewhere/symbrain")
-        for empty in ["", "   "] {
+    func testTheDefaultClientSearchesTheBundleAndUsesTheOverride() throws {
+        let stub = try makeStub(harnessFound: false)
+        let withOverride = BrainConnection.makeClient(overridePath: stub.path)
+        XCTAssertEqual(withOverride.locator.userOverride?.path, stub.path)
+        XCTAssertEqual(withOverride.resolveBinary()?.path, stub.path)
+        for empty in ["", "   ", "\n"] {
             XCTAssertNil(BrainConnection.makeClient(overridePath: empty).locator.userOverride, "'\(empty)'")
         }
     }
@@ -90,6 +92,73 @@ final class BrainConnectionTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "brain.binaryPathOverride"))
         XCTAssertNil(connection.client.locator.userOverride)
         XCTAssertEqual(connection.generation, before + 2)
+    }
+
+    // MARK: - Override handling
+
+    /// A relative override must never be executed from the current working
+    /// directory (an app started from a terminal would run whatever sits there).
+    func testARelativeOverrideIsNeverResolvedAgainstTheWorkingDirectory() throws {
+        let stub = try makeStub(harnessFound: false)
+        let folder = stub.deletingLastPathComponent()
+        let manager = FileManager.default
+        let previous = manager.currentDirectoryPath
+        XCTAssertTrue(manager.changeCurrentDirectoryPath(folder.path))
+        defer { manager.changeCurrentDirectoryPath(previous) }
+        for relative in ["symbrain", "./symbrain", "bin/../symbrain"] {
+            let client = BrainConnection.makeClient(overridePath: relative)
+            XCTAssertNil(client.locator.userOverride, "'\(relative)' must not become \(folder.path)/\(relative)")
+        }
+    }
+
+    /// A pasted path often carries a trailing newline.
+    func testNewlinesAroundTheOverrideAreTrimmed() throws {
+        let defaults = makeDefaults()
+        let stub = try makeStub(harnessFound: false)
+        let connection = makeConnection(defaults: defaults)
+        connection.apply(binaryPath: "\n  \(stub.path)\n")
+        XCTAssertEqual(defaults.string(forKey: "brain.binaryPathOverride"), stub.path)
+        XCTAssertEqual(connection.client.locator.userOverride?.path, stub.path)
+    }
+
+    // MARK: - Hung binary
+
+    /// A binary that ignores SIGTERM and hangs: the probe ends within its
+    /// bound and the process is gone afterwards (not left running).
+    func testAHungSymbrainEndsFailedAndTheProcessIsKilled() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "brain-hang-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        folders.append(folder)
+        let pidFile = folder.appending(path: "pid")
+        let script = folder.appending(path: "symbrain")
+        try "#!/bin/sh\ntrap '' TERM\necho $$ > '\(pidFile.path)'\nwhile :; do sleep 1; done\n"
+            .write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let defaults = makeDefaults()
+        let connection = BrainConnection(
+            defaults: defaults, probe: AgentsProbe(defaults: defaults, timeout: .milliseconds(600)),
+            clientFactory: { BrainConnectionTests.isolatedClient($0) })
+        connection.apply(binaryPath: script.path)
+        await connection.refreshDetection().value
+        guard case .failed? = connection.probe.outcome else {
+            return XCTFail("expected failed, got \(String(describing: connection.probe.outcome))")
+        }
+        let pid = try XCTUnwrap(Int32(String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer { kill(pid, SIGKILL) }
+        let gone = await Self.waitUntilGone(pid: pid, within: 8)
+        XCTAssertTrue(gone, "the hung symbrain (pid \(pid)) is still running")
+    }
+
+    /// True once no process with `pid` exists (a zombie counts as existing).
+    static func waitUntilGone(pid: Int32, within seconds: Double) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if kill(pid, 0) != 0 && errno == ESRCH { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return kill(pid, 0) != 0 && errno == ESRCH
     }
 
     // MARK: - Status

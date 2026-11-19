@@ -37,6 +37,11 @@ final class AgentsProbe: ObservableObject {
     static let defaultTimeout: Duration = .seconds(10)
     /// A result older than this is refreshed when the app becomes active.
     static let staleAfter: TimeInterval = 3600
+    /// After a failed probe the next automatic one waits `retryBase`, then
+    /// twice that, and so on, never longer than `retryCap`. A manual check,
+    /// a changed setting or an answer resets it.
+    nonisolated static let retryBase: TimeInterval = 60
+    nonisolated static let retryCap: TimeInterval = 600
 
     /// Cached from the last answer; false until a probe says otherwise.
     @Published private(set) var detected: Bool
@@ -44,6 +49,9 @@ final class AgentsProbe: ObservableObject {
     /// The last completed probe in this run, or nil before the first one.
     @Published private(set) var outcome: Outcome?
     @Published private(set) var isChecking = false
+    /// Probes in a row that ended in an error or a timeout.
+    @Published private(set) var consecutiveFailures = 0
+    private(set) var lastFailureAt: Date?
 
     private let defaults: UserDefaults
     private let timeout: Duration
@@ -65,6 +73,38 @@ final class AgentsProbe: ObservableObject {
     var isStale: Bool {
         guard let detectedAt else { return true }
         return now().timeIntervalSince(detectedAt) > Self.staleAfter
+    }
+
+    /// The wait before the next automatic probe after `failures` failures in a row.
+    nonisolated static func retryDelay(afterFailures failures: Int) -> TimeInterval {
+        guard failures > 0 else { return 0 }
+        return min(retryCap, retryBase * pow(2, Double(min(failures, 16) - 1)))
+    }
+
+    /// Whether an automatic caller (app activation) may start a probe now:
+    /// none is running, the cached answer is old, and a recent failure has
+    /// waited out its backoff. A manual check does not ask.
+    func isDueForAutomaticRefresh() -> Bool {
+        guard !isChecking, isStale else { return false }
+        guard consecutiveFailures > 0, let lastFailureAt else { return true }
+        return now() >= lastFailureAt.addingTimeInterval(Self.retryDelay(afterFailures: consecutiveFailures))
+    }
+
+    /// Forget past failures, e.g. after the user changed where `symbrain` is.
+    func resetBackoff() {
+        consecutiveFailures = 0
+        lastFailureAt = nil
+    }
+
+    /// The running probe's task, if one is running.
+    var runningTask: Task<Void, Never>? { isChecking ? current : nil }
+
+    /// Stops the running probe (its process is terminated) without a result.
+    func cancel() {
+        generation += 1
+        current?.cancel()
+        current = nil
+        isChecking = false
     }
 
     // MARK: - Classification
@@ -108,6 +148,7 @@ final class AgentsProbe: ObservableObject {
         isChecking = false
         switch result {
         case .success(let harnesses):
+            resetBackoff()
             let outcome = Self.classify(harnesses)
             if case .detected = outcome {
                 record(outcome: outcome, detected: true)
@@ -118,11 +159,20 @@ final class AgentsProbe: ObservableObject {
             // A cancelled probe says nothing about the CLI.
             if error is CancellationError || Task.isCancelled { return }
             if case CLIRunnerError.binaryNotFound = error {
+                resetBackoff()
                 record(outcome: .binaryMissing, detected: false)
-            } else if error is TimedOut {
+                return
+            }
+            // A failure keeps the last answer (`detected`, `detectedAt`) and
+            // only records that it happened, for the backoff.
+            consecutiveFailures += 1
+            lastFailureAt = now()
+            if error is TimedOut {
                 outcome = .failed("symbrain did not respond in time. Check that it runs, then try again.")
             } else if case CLIRunnerError.timeout = error {
                 outcome = .failed("symbrain did not respond in time. Check that it runs, then try again.")
+            } else if let failure = error as? BrainConnectionError {
+                outcome = .failed(failure.message)
             } else {
                 outcome = .failed(formatError(error).message)
             }
@@ -143,39 +193,70 @@ final class AgentsProbe: ObservableObject {
 
     /// Runs `operation` with a hard bound that does not depend on the
     /// operation honouring cancellation: whichever finishes first resumes the
-    /// caller; the timeout also cancels the operation.
+    /// caller. The timeout, and a cancellation of the caller, also cancel the
+    /// operation, so a process it owns can be terminated at once.
     nonisolated static func bounded<T: Sendable>(
         timeout: Duration, _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            let once = ResumeOnce(continuation)
-            let work = Task {
-                do { once.resume(.success(try await operation())) } catch { once.resume(.failure(error)) }
-            }
-            Task {
-                try? await Task.sleep(for: timeout)
-                if once.resume(.failure(TimedOut())) { work.cancel() }
-            }
+        let gate = ResumeOnce<T>()
+        let work = Task {
+            do { gate.resume(.success(try await operation())) } catch { gate.resume(.failure(error)) }
+        }
+        let timer = Task {
+            try? await Task.sleep(for: timeout)
+            if gate.resume(.failure(TimedOut())) { work.cancel() }
+        }
+        return try await withTaskCancellationHandler {
+            defer { timer.cancel() }
+            return try await withCheckedThrowingContinuation { gate.install($0) }
+        } onCancel: {
+            _ = gate.resume(.failure(CancellationError()))
+            work.cancel()
+            timer.cancel()
         }
     }
 }
 
-/// Resumes a continuation exactly once, from whichever task gets there first.
+/// Delivers one result to one continuation, from whichever task gets there
+/// first; a result that arrives before the continuation is installed waits for it.
 private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private enum State {
+        case waiting
+        case installed(CheckedContinuation<T, Error>)
+        case done(Result<T, Error>?)
+    }
+
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<T, Error>?
+    private var state = State.waiting
 
-    init(_ continuation: CheckedContinuation<T, Error>) { self.continuation = continuation }
+    func install(_ continuation: CheckedContinuation<T, Error>) {
+        lock.lock()
+        if case .done(let result) = state {
+            lock.unlock()
+            if let result { continuation.resume(with: result) }
+            return
+        }
+        state = .installed(continuation)
+        lock.unlock()
+    }
 
-    /// Returns true if this call resumed the continuation.
+    /// Returns true if this call delivered the result.
     @discardableResult
     func resume(_ result: Result<T, Error>) -> Bool {
         lock.lock()
-        let pending = continuation
-        continuation = nil
-        lock.unlock()
-        guard let pending else { return false }
-        pending.resume(with: result)
-        return true
+        switch state {
+        case .waiting:
+            state = .done(result)
+            lock.unlock()
+            return true
+        case .installed(let continuation):
+            state = .done(nil)
+            lock.unlock()
+            continuation.resume(with: result)
+            return true
+        case .done:
+            lock.unlock()
+            return false
+        }
     }
 }

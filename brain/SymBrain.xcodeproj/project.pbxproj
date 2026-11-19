@@ -67,6 +67,7 @@
 		BD582551E72C04A65130D6EA /* SymairaTheme in Frameworks */ = {isa = PBXBuildFile; productRef = 2A87C9F4E9912E7CF988285E /* SymairaTheme */; };
 		BE1D7E2E6AA817FD48DB1BD5 /* SymairaDaemonKit in Frameworks */ = {isa = PBXBuildFile; productRef = 634705A978FF032B20A7563A /* SymairaDaemonKit */; };
 		C072B1DADCAD878D68F144A5 /* SymairaToolKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7B7310EC1AE1F7F66729B693 /* SymairaToolKit */; };
+		C0EB2ED4B65CF4EB45E107F9 /* OverviewTopography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60303C9CED359F3847832558 /* OverviewTopography.swift */; };
 		C1DCF68E5A8903202EAEE2BE /* SymBrainClientSearchPathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 783071E136AD70FA1A5175DA /* SymBrainClientSearchPathTests.swift */; };
 		D147D323A0B2486C0E7F495A /* ModuleSourceBuild.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08097C23D3DBA1E9D8DAFAA6 /* ModuleSourceBuild.swift */; };
 		D3653A65319E29E5A6A1E362 /* MemoryPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82EC880D47C997D944E3DB9C /* MemoryPage.swift */; };
@@ -124,6 +125,7 @@
 		596B2A7E3F76EA853698BAE6 /* SkillsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsClient.swift; sourceTree = "<group>"; };
 		5AF3A8EC9DD9103D13D5D3B2 /* AppVersionInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionInfo.swift; sourceTree = "<group>"; };
 		5B95AD46A086ED97FDDB17CF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		60303C9CED359F3847832558 /* OverviewTopography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewTopography.swift; sourceTree = "<group>"; };
 		65680D92463E28565A7EFE28 /* CredentialsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialsPage.swift; sourceTree = "<group>"; };
 		66EE5BDD8DABF798B3913A09 /* ProfilesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesPage.swift; sourceTree = "<group>"; };
 		6A1947C22555324C3278F5CE /* PageActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageActions.swift; sourceTree = "<group>"; };
@@ -444,6 +446,7 @@
 			children = (
 				8A01D85EB05083180A8648B9 /* OverviewPage.swift */,
 				36DDD4ED7FF76000A7B51499 /* OverviewSections.swift */,
+				60303C9CED359F3847832558 /* OverviewTopography.swift */,
 			);
 			path = Overview;
 			sourceTree = "<group>";
@@ -677,6 +680,7 @@
 				6B017647067544D80ED288AC /* OperateViewModel.swift in Sources */,
 				6A4E1BB41D3A9373D366498A /* OverviewPage.swift in Sources */,
 				4D9343BEDEA7C5E9084611E0 /* OverviewSections.swift in Sources */,
+				C0EB2ED4B65CF4EB45E107F9 /* OverviewTopography.swift in Sources */,
 				E3FE7C3980C572D225ADF320 /* PageActions.swift in Sources */,
 				91EC85BA85A174B447B5737D /* PageSupport.swift in Sources */,
 				7CC6B65310B53E95751F24A1 /* ProbeProcess.swift in Sources */,

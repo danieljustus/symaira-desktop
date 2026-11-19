@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use crate::entity::stable_id;
-use crate::{EntityRecord, GraphDelta, Store, StoreError};
+use crate::{EntityRecord, GraphDelta, RelateEndpoint, RelateError, Store, StoreError};
 
 fn count(store: &Store, sql: &str) -> i64 {
     let conn = store.lock().expect("lock");
@@ -348,27 +348,25 @@ fn relate_named_resolves_aliases() {
 }
 
 #[test]
-fn relate_named_creates_missing_endpoints_and_is_idempotent() {
+fn relate_named_after_ensure_is_idempotent_and_writes_no_audit_rows() {
+    // Desktop's flow: ensure (show -> add) both endpoints, then relate.
     let store = Store::open_in_memory().expect("store");
+    store
+        .ensure_entity("Ann", "person", "cli:symdesk")
+        .expect("ensure ann");
+    store
+        .ensure_entity("Standup", "other", "cli:symdesk")
+        .expect("ensure standup");
+    let audit_before = count(&store, "SELECT COUNT(*) FROM audit_log");
+    assert_eq!(audit_before, 2);
     store
         .relate_named("Ann", "attended", "Standup", "cli:symdesk")
         .expect("relate");
     store
         .relate_named("Ann", "attended", "Standup", "cli:symdesk")
         .expect("repeat");
-    assert_eq!(
-        count(&store, "SELECT COUNT(*) FROM entities WHERE type='other'"),
-        2
-    );
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entities"), 2);
     assert_eq!(count(&store, "SELECT COUNT(*) FROM entity_relations"), 1);
-    assert_eq!(
-        count(
-            &store,
-            "SELECT COUNT(*) FROM audit_log WHERE action='entity_create'"
-        ),
-        2,
-        "one audit row per created endpoint, none for the repeat"
-    );
     assert_eq!(
         count(
             &store,
@@ -376,7 +374,158 @@ fn relate_named_creates_missing_endpoints_and_is_idempotent() {
         ),
         1
     );
+    // Review I-2 (resolved by the strict contract): relate_named never creates
+    // an entity, so there is no audit row and no audit flag to honour.
+    assert_eq!(
+        count(&store, "SELECT COUNT(*) FROM audit_log"),
+        audit_before
+    );
     assert_no_dangling_relations(&store);
+}
+
+#[test]
+fn relate_named_missing_from_endpoint_is_a_typed_error_and_writes_nothing() {
+    let store = Store::open_in_memory().expect("store");
+    store
+        .ensure_entity("Standup", "other", "cli:symdesk")
+        .expect("ensure");
+    let error = store
+        .relate_named("  Ghost ", "attended", "Standup", "cli:symdesk")
+        .expect_err("strict");
+    assert!(
+        matches!(&error, RelateError::EndpointNotFound { endpoint: RelateEndpoint::From, name } if name == "Ghost"),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("\"Ghost\""), "{error}");
+    assert!(error.to_string().contains("'from'"), "{error}");
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entities"), 1);
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entity_relations"), 0);
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM audit_log"), 1);
+}
+
+#[test]
+fn relate_named_missing_to_endpoint_is_a_typed_error_and_writes_nothing() {
+    let store = Store::open_in_memory().expect("store");
+    store
+        .ensure_entity("Ann", "person", "cli:symdesk")
+        .expect("ensure");
+    let error = store
+        .relate_named("Ann", "attended", "Typo Standup", "cli:symdesk")
+        .expect_err("strict");
+    assert!(
+        matches!(&error, RelateError::EndpointNotFound { endpoint: RelateEndpoint::To, name } if name == "Typo Standup"),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("'to'"), "{error}");
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entities"), 1);
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entity_relations"), 0);
+
+    // With both missing, `from` is reported.
+    let error = store
+        .relate_named("Nobody", "r", "Nothing", "cli:symdesk")
+        .expect_err("strict");
+    assert!(matches!(
+        error,
+        RelateError::EndpointNotFound {
+            endpoint: RelateEndpoint::From,
+            ..
+        }
+    ));
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entities"), 1);
+}
+
+#[test]
+fn relate_named_returns_the_stored_names() {
+    let store = Store::open_in_memory().expect("store");
+    let ada = link_cli(&store, "Ada Lovelace");
+    link_cli(&store, "Standup");
+    with_conn(&store, |conn| {
+        conn.execute(
+            "INSERT INTO entities_aliases(entity_id,alias) VALUES(?,?)",
+            rusqlite::params![ada, "Countess"],
+        )
+        .expect("alias");
+    });
+    let related = store
+        .relate_named(" ada LOVELACE ", " attended ", "STANDUP", "cli:symdesk")
+        .expect("relate");
+    assert_eq!(related["from"], "Ada Lovelace");
+    assert_eq!(related["to"], "Standup");
+    assert_eq!(related["relation"], "attended");
+    let via_alias = store
+        .relate_named("countess", "chaired", "standup", "cli:symdesk")
+        .expect("relate via alias");
+    assert_eq!(via_alias["from"], "Ada Lovelace", "alias maps to the name");
+    assert_eq!(via_alias["to"], "Standup");
+}
+
+#[test]
+fn relate_named_waits_for_a_concurrent_writer() {
+    // Review I-1 for relate: resolve-then-upsert inside a deferred transaction
+    // fails with SQLITE_BUSY_SNAPSHOT when another connection commits between.
+    let db = TempDb::new();
+    let store = Store::open(db.path()).expect("store");
+    let ann = store
+        .ensure_entity("Ann", "person", "cli:a")
+        .expect("ann")
+        .entity["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let standup = store
+        .ensure_entity("Standup", "other", "cli:a")
+        .expect("standup")
+        .entity["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let rival = rival(&db);
+    rival.execute_batch("BEGIN IMMEDIATE").expect("writer lock");
+    std::thread::scope(|scope| {
+        let relate = scope.spawn(|| store.relate_named("Ann", "attended", "Standup", "cli:b"));
+        std::thread::sleep(Duration::from_millis(300));
+        rival
+            .execute(
+                "INSERT INTO entity_relations(from_entity_id,to_entity_id,relation_type,created_by,created_at,id,updated_at) VALUES(?,?,'attended','rival','2026-01-01T00:00:00Z','r1','2026-01-01T00:00:00Z')",
+                rusqlite::params![ann, standup],
+            )
+            .expect("rival relation");
+        rival.execute_batch("COMMIT").expect("commit");
+        relate
+            .join()
+            .expect("thread")
+            .expect("must not fail with 'database is locked'");
+    });
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entity_relations"), 1);
+}
+
+#[test]
+fn relate_named_race_on_two_handles_keeps_one_relation() {
+    let db = TempDb::new();
+    let first = Store::open(db.path()).expect("first");
+    let second = Store::open(db.path()).expect("second");
+    for name in ["Ann", "Standup"] {
+        first.ensure_entity(name, "other", "cli:a").expect("ensure");
+    }
+    for round in 0..30 {
+        let relation = format!("rel-{round}");
+        let barrier = Barrier::new(2);
+        let (a, b) = std::thread::scope(|scope| {
+            let a = scope.spawn(|| {
+                barrier.wait();
+                first.relate_named("Ann", &relation, "Standup", "cli:a")
+            });
+            let b = scope.spawn(|| {
+                barrier.wait();
+                second.relate_named("ann", &relation, "standup", "cli:b")
+            });
+            (a.join().expect("a"), b.join().expect("b"))
+        });
+        a.expect("first handle must not fail");
+        b.expect("second handle must not fail");
+    }
+    assert_eq!(count(&first, "SELECT COUNT(*) FROM entity_relations"), 30);
+    assert_no_dangling_relations(&first);
 }
 
 #[test]
@@ -391,7 +540,7 @@ fn relate_named_rejects_blank_arguments() {
             .relate_named(from, relation, to, "cli:symdesk")
             .expect_err("blank");
         assert!(
-            matches!(&error, StoreError::Invalid(message) if message.contains(&format!("'{field}' is required"))),
+            matches!(&error, RelateError::Store(StoreError::Invalid(message)) if message.contains(&format!("'{field}' is required"))),
             "{error}"
         );
     }
@@ -403,23 +552,31 @@ fn relate_named_rejects_blank_arguments() {
 }
 
 #[test]
-fn relate_named_is_atomic_when_the_relation_insert_fails() {
+fn relate_named_reports_a_failing_relation_insert_as_a_store_error() {
     let store = Store::open_in_memory().expect("store");
+    store
+        .ensure_entity("Ann", "person", "cli:symdesk")
+        .expect("ensure");
+    store
+        .ensure_entity("Standup", "other", "cli:symdesk")
+        .expect("ensure");
     with_conn(&store, |conn| {
         conn.execute_batch("DROP TABLE entity_relations")
             .expect("drop");
     });
+    let error = store
+        .relate_named("Ann", "attended", "Standup", "cli:symdesk")
+        .expect_err("no relations table");
     assert!(
-        store
-            .relate_named("Ann", "attended", "Standup", "cli:symdesk")
-            .is_err()
+        matches!(error, RelateError::Store(StoreError::Sql(_))),
+        "{error:?}"
     );
     assert_eq!(
         count(&store, "SELECT COUNT(*) FROM entities"),
-        0,
-        "endpoints roll back too"
+        2,
+        "the endpoints were not touched"
     );
-    assert_eq!(count(&store, "SELECT COUNT(*) FROM audit_log"), 0);
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM audit_log"), 2);
 }
 
 /// A file database in a private directory, removed on drop.

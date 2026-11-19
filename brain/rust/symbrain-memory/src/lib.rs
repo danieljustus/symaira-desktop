@@ -101,7 +101,7 @@ pub use aging::{AgingConfig, AgingReport, decay_factor};
 pub use conflict::ConflictConfig;
 pub use conflict_llm::LlmSettings;
 pub use embedding::{EmbeddingGenerator, GeneratedEmbedding};
-pub use entity_api::EnsuredEntity;
+pub use entity_api::{EnsuredEntity, RelateEndpoint, RelateError};
 pub use goscan::raw_bytes;
 pub use list_rows::{MemoryListRow, RuleRow};
 pub use model::{Memory, SetOptions, Store, StoreError};

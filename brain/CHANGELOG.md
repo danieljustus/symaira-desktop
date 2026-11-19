@@ -13,6 +13,10 @@ the [Unreleased] section is moved into a dated version section.
 - `symbrain-memory`: `Store::entity_by_name`, `Store::ensure_entity` (idempotent, writes the
   `entity_create` audit row) and `Store::relate_named`, which resolves the ids already stored
   (CLI UUIDs, sync ids, aliases) instead of deriving hash ids. `Store::relate` is unchanged.
+  Both writers take the SQLite writer lock up front (IMMEDIATE), so a concurrent process is
+  waited for instead of failing with `database is locked`. `relate_named` is strict: a missing
+  endpoint is `RelateError::EndpointNotFound` (naming `from` or `to`) and nothing is created;
+  call `ensure_entity` first. It returns the stored (canonical) names.
 - `symbrain-core`: `paths::resolve_memory_db_path` and `memory_config` expose the memory
   database resolution (`--db`, configured `database.path`, `SYMBRAIN_MEMORY_DB_PATH`, data
   directory) to embedders; `symbrain memory` delegates to it without a behaviour change.

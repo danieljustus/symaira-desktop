@@ -8,7 +8,8 @@
 //! name already exists under another id, so its relation row then points at an
 //! id that is not in `entities` (foreign key failure). That behaviour is sealed
 //! by the MCP oracles and is deliberately left alone; [`Store::relate_named`]
-//! resolves the stored ids instead.
+//! resolves the stored ids instead. It is strict: it never creates an entity
+//! (use [`Store::ensure_entity`] first).
 //!
 //! # Mapping of the legacy `symmemory` calls
 //!
@@ -20,7 +21,7 @@
 //! | `ShowEntity(name)` | `entity show <name> --output json`, exit 1 + `entity not found` when absent | [`Store::entity_by_name`]; `Ok(None)` is the "not found" case |
 //! | `EnsureEntity(name, type)` | `entity show`, then `entity add <name> --type <t>` when absent, then `entity show` again | [`Store::ensure_entity`]: one call, same result |
 //! | `EnsureEntity` mode `race` (`add` fails with `unique constraint`, the following `show` succeeds) | | a lost insert race is not an error: the winner's row is returned with `created == false` |
-//! | `RelateEntities(from, rel, to)` | `entity relate <from> <rel> <to>` | [`Store::relate_named`] (argument order `from, relation, to`, unlike [`Store::relate`]'s `from, to, relation`) |
+//! | `RelateEntities(from, rel, to)` | `entity relate <from> <rel> <to>` | [`Store::relate_named`] (argument order `from, relation, to`, unlike [`Store::relate`]'s `from, to, relation`); a missing endpoint is [`RelateError::EndpointNotFound`] |
 //!
 //! Semantics fixed here because the archived binary is gone (unverified
 //! against it; defined by the recorded calls and the store's own rules):
@@ -37,6 +38,13 @@
 //! * **Whitespace.** Names are trimmed; a blank name is
 //!   `StoreError::Invalid`, except in `entity_by_name`, where it cannot match
 //!   and yields `Ok(None)` (recorded `ResolveCandidates` with `"   "`).
+//! * **Missing relate endpoints** are an error, not an implicit creation (the
+//!   recorded calls do not show whether the legacy binary created them; a
+//!   typo must not silently create an `other` entity). Desktop ensures both
+//!   endpoints first.
+//! * **Concurrency.** Writes take the writer lock up front (IMMEDIATE), like
+//!   `migration.rs`; a deferred read-then-write transaction would fail with
+//!   `SQLITE_BUSY_SNAPSHOT` when another process commits in between.
 //! * **New ids** are UUIDs (the CLI write path), never derived from the name.
 //!
 //! `set --value … --entities a,b` needs no new method: the entity names go in
@@ -56,6 +64,69 @@ pub struct EnsuredEntity {
     pub entity: Value,
     /// `true` when this call inserted the row.
     pub created: bool,
+}
+
+/// Which endpoint of [`Store::relate_named`] failed to resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelateEndpoint {
+    /// The `from` argument.
+    From,
+    /// The `to` argument.
+    To,
+}
+
+/// Failure of [`Store::relate_named`].
+#[derive(Debug)]
+pub enum RelateError {
+    /// The endpoint names no stored entity (neither by name nor by alias).
+    /// Nothing was written; call [`Store::ensure_entity`] first to create it.
+    EndpointNotFound {
+        /// Which argument did not resolve (`from` is checked first).
+        endpoint: RelateEndpoint,
+        /// The trimmed name the caller passed.
+        name: String,
+    },
+    /// Validation or SQLite failure.
+    Store(StoreError),
+}
+
+impl std::fmt::Display for RelateError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EndpointNotFound { endpoint, name } => {
+                let role = match endpoint {
+                    RelateEndpoint::From => "from",
+                    RelateEndpoint::To => "to",
+                };
+                write!(
+                    formatter,
+                    "entity {name:?} ('{role}' of the relation) does not exist; create it with ensure_entity first"
+                )
+            }
+            Self::Store(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for RelateError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::EndpointNotFound { .. } => None,
+            Self::Store(error) => Some(error),
+        }
+    }
+}
+
+impl From<StoreError> for RelateError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl From<rusqlite::Error> for RelateError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Store(error.into())
+    }
 }
 
 impl Store {
@@ -138,32 +209,46 @@ impl Store {
 
     /// Creates the relation `from --relation--> to` between **stored**
     /// entities, resolving each endpoint by name or alias to the id it already
-    /// has (UUID, sync or stable-hash id) and creating a missing endpoint as
-    /// an `other` entity with an `entity_create` audit row.
+    /// has (UUID, sync or stable-hash id).
+    ///
+    /// **Strict:** a missing endpoint is [`RelateError::EndpointNotFound`]
+    /// (`from` is checked first) and nothing is written; a typo never creates
+    /// an entity. Call [`Store::ensure_entity`] first for endpoints that may
+    /// not exist (Desktop's recorded flow: show, add, relate). Because no
+    /// entity is created here, no `entity_create` audit row is written and
+    /// `retention.audit_log_enabled` has nothing to gate (review I-2).
     ///
     /// Idempotent per `(from, to, relation)`: a repeat only bumps
     /// `updated_at`. Unlike [`Store::relate`] the arguments are
-    /// `from, relation, to` and ids are never derived from names.
+    /// `from, relation, to` and ids are never derived from names. The write
+    /// runs in an IMMEDIATE transaction, so a concurrent writer is waited for
+    /// (up to the connection's busy timeout) instead of failing with
+    /// `database is locked`.
     ///
-    /// Returns `{"from","relation","to","from_id","to_id"}`.
+    /// Returns `{"from","relation","to","from_id","to_id"}`; `from`/`to` are
+    /// the **stored** entity names (an alias or other casing resolves to the
+    /// canonical name), `relation` is the trimmed argument.
     ///
     /// # Errors
-    /// `StoreError::Invalid` when an argument is blank; SQLite failures
-    /// otherwise (nothing is kept on failure).
+    /// [`RelateError::EndpointNotFound`] for an unknown endpoint;
+    /// [`RelateError::Store`] with `StoreError::Invalid` when an argument is
+    /// blank, or a SQLite failure (nothing is kept on failure).
     pub fn relate_named(
         &self,
         from: &str,
         relation: &str,
         to: &str,
         actor: &str,
-    ) -> Result<Value, StoreError> {
+    ) -> Result<Value, RelateError> {
         let from = required(from, "entity_relate", "from")?;
         let relation = required(relation, "entity_relate", "relation")?;
         let to = required(to, "entity_relate", "to")?;
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
-        let (from_id, _) = ensure_in(&transaction, from, DEFAULT_TYPE, actor, true)?;
-        let (to_id, _) = ensure_in(&transaction, to, DEFAULT_TYPE, actor, true)?;
+        // See `ensure_entity_with_audit`: resolve and write under one writer
+        // lock so a concurrent commit cannot invalidate the read snapshot.
+        let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (from_id, from_name) = stored_endpoint(&transaction, from, RelateEndpoint::From)?;
+        let (to_id, to_name) = stored_endpoint(&transaction, to, RelateEndpoint::To)?;
         let now = crate::gotime::format(chrono::Utc::now());
         let id = crate::entity::stable_id(&["relation", &from_id, &to_id, relation]);
         transaction.execute(
@@ -172,10 +257,29 @@ impl Store {
         )?;
         transaction.commit()?;
         Ok(json!({
-            "from": from, "relation": relation, "to": to,
+            "from": from_name, "relation": relation, "to": to_name,
             "from_id": from_id, "to_id": to_id,
         }))
     }
+}
+
+/// Resolves a relation endpoint to its stored `(id, name)`.
+fn stored_endpoint(
+    conn: &Connection,
+    name: &str,
+    endpoint: RelateEndpoint,
+) -> Result<(String, String), RelateError> {
+    let not_found = || RelateError::EndpointNotFound {
+        endpoint,
+        name: name.to_owned(),
+    };
+    let id = crate::cli_entity::resolve(conn, name.as_bytes())?.ok_or_else(not_found)?;
+    let stored: Option<String> = conn
+        .query_row("SELECT name FROM entities WHERE id=?", [&id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok((id, stored.ok_or_else(not_found)?))
 }
 
 fn required<'a>(value: &'a str, tool: &str, field: &str) -> Result<&'a str, StoreError> {

@@ -28,6 +28,8 @@ use std::{
 const ID: &str = "3c3c3c3c-0000-4000-8000-00000000d3c1";
 const KITCHEN: &str = "11111111-1111-1111-1111-111111111111";
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+/// Swift-generated goldens (`tests/data/meeting_speaker/README.md`).
+const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/meeting_speaker");
 const START: &str = "<!-- symmeet-transcript:start -->";
 const END: &str = "<!-- symmeet-transcript:end -->";
 
@@ -331,6 +333,26 @@ fn mask(line: &str) -> String {
     out
 }
 
+/// The bytes of a Swift-generated golden file.
+fn golden(name: &str) -> Vec<u8> {
+    fs::read(Path::new(GOLDEN).join(name)).unwrap_or_else(|error| panic!("golden {name}: {error}"))
+}
+
+/// A golden event line with the two generated values masked like `mask`.
+fn golden_event(name: &str) -> String {
+    let text = String::from_utf8(golden(name)).unwrap();
+    let line = text.strip_suffix('\n').expect("a golden line ends in LF");
+    format!("{}\n", mask(line))
+}
+
+/// The raw log bytes of the only event, with the generated values masked.
+fn masked_log(sandbox: &Sandbox) -> String {
+    let log = fs::read_to_string(sandbox.recording(ID).join("speaker_edits.jsonl")).unwrap();
+    let line = log.strip_suffix('\n').expect("the log ends in LF");
+    assert!(!line.contains('\n'), "exactly one event: {log:?}");
+    format!("{}\n", mask(line))
+}
+
 fn assert_flat_strings(value: &Value) {
     let object = value.as_object().expect("a JSON object");
     assert!(!object.is_empty());
@@ -361,14 +383,9 @@ fn label_writes_one_swift_edit_event_and_speakers_shows_the_label() {
 
     let lines = sandbox.edit_lines();
     assert_eq!(lines.len(), 1);
-    // `ContractCodec.encoder()`: sorted keys, compact; UUIDs upper case.
-    assert_eq!(
-        mask(&lines[0]),
-        format!(
-            "{{\"event_id\":\"*\",\"kind\":\"label\",\"label\":\"Alice\",\"meeting_id\":\"{}\",\"occurred_at\":\"*\",\"schema_version\":1,\"sequence_number\":1,\"speaker_id\":\"speaker_0\"}}",
-            ID.to_ascii_uppercase()
-        )
-    );
+    // `ContractCodec.encoder()`: sorted keys, compact; UUIDs upper case. The
+    // Swift-generated golden, byte for byte.
+    assert_eq!(masked_log(&sandbox), golden_event("event.label.jsonl"));
     let event: Value = serde_json::from_str(&lines[0]).unwrap();
     let event_id = event["event_id"].as_str().unwrap();
     assert_eq!(event_id, event_id.to_ascii_uppercase());
@@ -762,6 +779,32 @@ fn after_a_merge_the_split_names_the_merged_into_speaker() {
 // ------------------------------------------------------------------- reset
 
 #[test]
+fn every_event_kind_equals_the_swift_golden_byte_for_byte() {
+    let cases: [(&str, Vec<&str>); 5] = [
+        ("event.label.jsonl", vec!["label", "speaker_0", "Alice"]),
+        (
+            "event.label_special.jsonl",
+            vec!["label", "speaker_2", "A/V \"team\" \\ \u{e9}"],
+        ),
+        ("event.merge.jsonl", vec!["merge", "speaker_2", "speaker_1"]),
+        (
+            "event.split.jsonl",
+            vec!["split", "speaker_0", "--segment", S3],
+        ),
+        ("event.reset.jsonl", vec!["reset"]),
+    ];
+    for (name, args) in cases {
+        let sandbox = Sandbox::new();
+        let note = sandbox.imported();
+        let mut full = vec!["meeting", "speaker", args[0], note.as_str()];
+        full.extend(&args[1..]);
+        let run = sandbox.run(&full);
+        assert_eq!(run.code, 0, "{name}: {}", run.stderr);
+        assert_eq!(masked_log(&sandbox), golden_event(name), "{name}");
+    }
+}
+
+#[test]
 fn reset_restores_the_original_diarization_and_keeps_the_history() {
     let sandbox = Sandbox::new();
     let note = sandbox.imported();
@@ -791,26 +834,22 @@ fn reset_restores_the_original_diarization_and_keeps_the_history() {
         4,
         "reset is an event; the log is never truncated"
     );
+    // `reset` is the fourth event of this log; the golden has sequence 1.
     assert_eq!(
         mask(&lines[3]),
-        format!(
-            "{{\"event_id\":\"*\",\"kind\":\"reset\",\"meeting_id\":\"{}\",\"occurred_at\":\"*\",\"schema_version\":1,\"sequence_number\":4}}",
-            ID.to_ascii_uppercase()
+        mask(
+            &golden_event("event.reset.jsonl")
+                .replace("\"sequence_number\":1", "\"sequence_number\":4")
         )
+        .trim_end()
     );
 
-    // `SpeakerCommand.SpeakerReset` also writes the empty derived `SpeakerMap`.
-    let map: Value =
-        serde_json::from_slice(&fs::read(sandbox.recording(ID).join("speaker_map.json")).unwrap())
-            .unwrap();
+    // `SpeakerCommand.SpeakerReset` also writes the empty derived `SpeakerMap`:
+    // byte for byte what Swift's `ContractCodec.encoder(prettyPrinted: true)`
+    // writes (`split_segments` is an array, no trailing newline).
     assert_eq!(
-        map,
-        serde_json::json!({
-            "schema_version": 1,
-            "meeting_id": ID.to_ascii_uppercase(),
-            "labels": {}, "merged_speakers": {}, "split_segments": {},
-            "last_edit_sequence": 0,
-        })
+        fs::read(sandbox.recording(ID).join("speaker_map.json")).unwrap(),
+        golden("speaker_map.empty.json")
     );
     // The transcript is back to the recording's.
     let refresh = sandbox.run(&["meeting", "refresh", &note, "--json"]);

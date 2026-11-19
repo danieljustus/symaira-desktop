@@ -354,10 +354,15 @@ fn random_bytes(buffer: &mut [u8]) -> Result<(), String> {
         .map_err(|error| format!("cannot create an edit event id: {error}"))
 }
 
-/// `SpeakerMap(meetingID:)` through `ContractCodec.encoder(prettyPrinted: true)`.
+/// `SpeakerMap(meetingID:)` through `ContractCodec.encoder(prettyPrinted: true)`
+/// (`MeetingStore.writeSpeakerMap`), without a trailing newline. Foundation
+/// prints an empty container as `{` LF LF `  }`, and `split_segments` is a
+/// `[UUID: String]`, which Codable encodes as an array (`[` LF LF `  ]`): a
+/// `{}` there is not decodable by Swift. Pinned byte for byte against the
+/// Swift-generated golden `tests/data/meeting_speaker/speaker_map.empty.json`.
 fn empty_map(meeting: &str) -> String {
     format!(
-        "{{\n  \"labels\" : {{\n\n  }},\n  \"last_edit_sequence\" : 0,\n  \"meeting_id\" : \"{meeting}\",\n  \"merged_speakers\" : {{\n\n  }},\n  \"schema_version\" : 1,\n  \"split_segments\" : {{\n\n  }}\n}}"
+        "{{\n  \"labels\" : {{\n\n  }},\n  \"last_edit_sequence\" : 0,\n  \"meeting_id\" : \"{meeting}\",\n  \"merged_speakers\" : {{\n\n  }},\n  \"schema_version\" : 1,\n  \"split_segments\" : [\n\n  ]\n}}"
     )
 }
 

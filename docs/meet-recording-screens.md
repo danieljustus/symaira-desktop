@@ -1,7 +1,8 @@
-# Meet recording screens
+# Meet recording and dictation screens
 
-Screen cards (GUIDELINES.md section 2) for the in-app recording flow of package
-D3b-1. CoreKit pin 0.23.0; only components that exist there are used.
+Screen cards (GUIDELINES.md section 2) for the in-app recording flow (package
+D3b-1) and in-app dictation (package D3b-2). CoreKit pin 0.23.0; only
+components that exist there are used.
 
 ## Meetings (changed)
 
@@ -67,27 +68,127 @@ half-written meeting folder is ever visible.
 
 1. **Destination:** `MenuBarExtra` (window style) with the label: microphone
    mark when idle, record mark plus elapsed time while recording, pause mark
-   while paused. Present while a recording is active or paused, or while
-   Settings > General > "Show recording controls in the menu bar" is on
-   (`meet.menuBarEnabled`, default off).
-2. **Job:** control a recording without the main window: the same panel as the
-   Meetings screen, plus **Open Symaira Desktop**.
-3. **Data:** the in-process `MeetingRecorder` only.
+   while paused. Present while a recording is active or paused, while dictation
+   is enabled (`dictation.enabled`), or while Settings > General > "Show
+   recording controls in the menu bar" is on (`meet.menuBarEnabled`, default
+   off).
+2. **Job:** control a recording and see or switch dictation without the main
+   window: the same panel as the Meetings screen, the dictation section below
+   it, plus **Open Symaira Desktop**.
+3. **Data:** the in-process `MeetingRecorder` and `DictationService` only.
 4. **States:** the panel states above; permission gate and failures appear in
    the item itself. No loading/empty states (nothing is fetched). The idle item
-   shows the purpose entry.
+   shows the purpose entry. Dictation section states: see "Dictation in the
+   menu bar item" below.
 5. **Density:** fixed 320 pt wide panel.
-6. **Platform:** macOS only. Preference key `meet.menuBarEnabled`.
+6. **Platform:** macOS only. Preference keys `meet.menuBarEnabled`,
+   `dictation.enabled`.
+
+## Dictation in the menu bar item (new, D3b-2)
+
+1. **Destination:** the lower section of the menu bar item, under a divider.
+2. **Job:** show whether dictation works and let the user turn it off. Turning
+   it **on** opens Settings (General), where the confirmation and the permission
+   flow live; the menu bar item never requests a permission and never enables
+   dictation itself.
+3. **Data:** `DictationService.status` and `DictationSettings` (hotkey).
+4. **States:**
+
+   | Status | Status label (tone) | Buttons |
+   |---|---|---|
+   | off | Off (neutral) | Enable Dictation… (opens Settings) |
+   | microphone permission needed | Microphone permission needed (warning) | Open Settings, Turn Off Dictation |
+   | accessibility permission needed | Accessibility permission needed (warning) | Open Settings, Turn Off Dictation |
+   | preparing the model | Preparing speech model (informative) | Turn Off Dictation |
+   | ready | Ready (positive) plus "Hold Fn / Globe key to speak. Tap it twice for hands-free. Esc cancels." | Turn Off Dictation |
+   | failed | the error (critical) | Open Settings, Turn Off Dictation |
+
+5. **Density:** inside the 320 pt panel, title row with status label, optional
+   caption, one button row.
+6. **Platform:** macOS only.
+
+## Settings > General > Dictation (new, D3b-2)
+
+1. **Destination:** `DeskSettingsView`, General page, a `SymairaFormSection`
+   "Dictation" next to "Recording" (before "Vault"). At the top of the page,
+   above everything, the old-agent notice when it applies (below).
+2. **Job:** switch dictation on or off and set it up. The one primary action is
+   **Allow Microphone** / **Allow Accessibility** while a permission is
+   missing; the enable switch itself opens a confirmation sheet first
+   (`SymairaSheetScaffold`, primary **Enable**).
+3. **Data:** `DictationSettings` (UserDefaults keys `dictation.enabled`,
+   `dictation.hotkey`, `dictation.alwaysType`, `dictation.vaultPath`,
+   `dictation.engine`, domain `com.symaira.desktop`), `DictationService.status`,
+   the active vault (`VaultConfig`) for the vocabulary files.
+4. **States:** off (only the switch row); enabled with Status row and the
+   matching row below it: needs Microphone (Allow Microphone, Open System
+   Settings), needs Accessibility (Allow Accessibility, Open System Settings),
+   preparing (determinate progress for the speech model), ready (how to use),
+   failed (critical status label with the error text). Options below the status:
+   Key, Speech recognition, Always type instead of paste, Vocabulary vault
+   (optional override; the description names the vault actually used or says
+   there is none).
+5. **Density:** form rows, 720 pt settings window.
+6. **Platform:** macOS only. Both appearances: only `SymairaTheme` components
+   and tokens.
+
+Enable flow: switch on > confirmation sheet > **Enable** > macOS asks for the
+microphone (first time only) > the speech model downloads with progress >
+Accessibility is granted in System Settings (the pane opens from the row; the
+status updates when the app becomes active again) > Ready. Nothing is requested
+at launch or install: at launch `resumeIfEnabled()` only re-arms dictation when
+the system already grants everything, and downloads no model before that.
+
+## Dictation indicator and result card (floating panels, D3b-2)
+
+Two non-activating `NSPanel`s stay AppKit (they must never take focus from the
+app being dictated into) with SwiftUI content from `SymairaTheme`: a capsule
+indicator ("Listening", "Hands-free, tap the key to finish", "Transcribing", or
+a short warning notice) and a card that holds the text when it could not be
+inserted (secure input, no text field, window changed, Accessibility missing)
+with **Copy** (primary) and **Close**. Colors come from `SymairaTokens`
+(`raised`, `line`, `critical`, `warning`, `ink`). Not verified in a running app
+on the build machine (see the acceptance list in the package report).
+
+## Old agent notice (new, D3b-2)
+
+An inline `SymairaNotice` at the top of Settings > General and above the
+recording panel on the Meetings screen, while an app with the bundle id of the
+old Meet agent is installed (Launch Services lookup) or running:
+
+- installed (dismissible, once dismissed it stays away): "Symaira Meet Is Still
+  Installed" - recording and dictation are now part of Symaira Desktop; quit and
+  remove it so two apps do not compete for the dictation key; permissions must
+  be granted again to Symaira Desktop; nothing was changed or deleted.
+- running (warning, not dismissible, returns after a dismissal): "Symaira Meet
+  Is Running", same text with the running fact first.
+- Buttons: **Open Privacy Settings** (menu: Microphone, Screen Recording,
+  Accessibility) and **Show in Finder** (reveals the old app). Desktop never
+  quits, launches or deletes the old app.
+
+## Dictation settings migration
+
+At the first launch with dictation present, the five `dictation.*` keys are
+copied (never moved, never over a key already set in Desktop) from the old
+agent's defaults domain into `com.symaira.desktop`, guarded by
+`dictation.migration.v1`. `dictation.enabled` is copied as stored; because the
+permissions belong to the old identity, dictation then waits for the new grants
+instead of starting. Vocabulary: `dictation.vaultPath` now means "override";
+empty uses the vault open in Desktop (then `SYMDESK_VAULT`). Speech models keep
+their caches (`~/Library/Application Support/FluidAudio/Models` for Parakeet,
+`~/.cache/symmeet/models` for WhisperKit), so nothing is downloaded again.
 
 ## Behaviour that is not visible in the cards
 
 - Closing the last window: the app keeps running exactly while the menu bar item
-  is present. Otherwise the previous behaviour applies. Today the app has no
+  is present (recording active or paused, dictation enabled, or the setting on). Otherwise the previous behaviour applies. Today the app has no
   delegate and no terminate code, and CoreKit 0.23.0 `symairaWorkspaceWindow()`
   only sets the window and toolbar style, so the SwiftUI default for a
   `WindowGroup` app (keep running) applies. That default was established by
   reading, not by running the app.
-- Quit while recording or paused: "Stop and Quit" / "Cancel".
+- Quit while recording or paused: "Stop and Quit" / "Cancel". Quit while dictation
+  is enabled needs no confirmation and no wait: dictation is momentary (audio only
+  while the key is held, nothing is saved).
 - Quit while a recording is starting or being saved: the app waits (it does not
   terminate mid-save), then applies the rule above. Waiting and Stop and Quit
   are bounded by 30 s; after that the app quits and the unsaved audio stays in

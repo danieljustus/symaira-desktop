@@ -2,10 +2,10 @@
 
 > **Current product state — source/consumer cutover completed 2026-09-13:** Brain is the primary agent-context/control product and owns the optional Browse, Operate and Scope modules. Their sources are in this repository, direct managed binaries are verified, `symaira-browse` is archived, and Cockpit is tune-only. The separate `symvault` service remains independently usable and its management-UI replacement is still a separate gate. No signed Brain-built module release or package-manager replacement has shipped. See [PB-2026-09-09](docs/adr/0002-product-boundaries.md). From the next release on, every Brain release ships `symbrowse` (and, on macOS, `symoperate` and `symscope`) in the same archive as `symbrain` and finds them next to its own executable before searching `PATH`, so these workers no longer need a separate install.
 
-[![CI](https://github.com/danieljustus/symaira-brain/actions/workflows/ci.yml/badge.svg)](https://github.com/danieljustus/symaira-brain/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/danieljustus/symaira-brain?label=Release)](https://github.com/danieljustus/symaira-brain/releases/latest)
-[![Coverage](https://raw.githubusercontent.com/danieljustus/symaira-brain/coverage-data/badge.svg)](https://github.com/danieljustus/symaira-brain/tree/coverage-data)
-[![License](https://img.shields.io/github/license/danieljustus/symaira-brain)](LICENSE)
+[![CI](https://github.com/danieljustus/symaira-desktop/actions/workflows/brain-ci.yml/badge.svg)](https://github.com/danieljustus/symaira-desktop/actions/workflows/brain-ci.yml)
+[![Release](https://img.shields.io/github/v/release/danieljustus/symaira-desktop?label=Release)](https://github.com/danieljustus/symaira-desktop/releases/latest)
+[![Coverage](https://raw.githubusercontent.com/danieljustus/symaira-desktop/coverage-data-brain/badge.svg)](https://github.com/danieljustus/symaira-desktop/tree/coverage-data-brain)
+[![License](https://img.shields.io/github/license/danieljustus/symaira-desktop)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-pinned%20toolchain-DEA584)](rust-toolchain.toml)
 
 ![Symaira Brain](docs/assets/social-preview.png)

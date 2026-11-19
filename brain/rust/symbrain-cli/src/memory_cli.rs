@@ -13,9 +13,6 @@ use symbrain_core::output::OutputFormat;
 use symbrain_memory::Store;
 
 mod config;
-mod config_float;
-mod config_schema;
-mod config_value;
 mod flag_integer;
 mod flag_usage;
 mod flags;

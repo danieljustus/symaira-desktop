@@ -233,21 +233,6 @@ fn os(value: &[u8]) -> OsString {
     use std::os::unix::ffi::OsStringExt;
     OsString::from_vec(value.to_vec())
 }
-pub(super) fn go_string(mut value: &[u8]) -> String {
-    let mut text = String::new();
-    while !value.is_empty() {
-        match std::str::from_utf8(value) {
-            Ok(valid) => {
-                text.push_str(valid);
-                break;
-            }
-            Err(error) => {
-                let valid = error.valid_up_to();
-                text.push_str(std::str::from_utf8(&value[..valid]).expect("valid prefix"));
-                text.push('\u{fffd}');
-                value = &value[valid + 1..];
-            }
-        }
-    }
-    text
+pub(super) fn go_string(value: &[u8]) -> String {
+    symbrain_core::memory_config::go_string(value)
 }

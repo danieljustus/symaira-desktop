@@ -1,8 +1,10 @@
 //! Go configkit conversions: validation is observable even for unused fields.
 
-use super::config_schema::Kind;
+use super::schema::Kind;
 
-pub(super) fn parse_bool(value: &str) -> Option<bool> {
+/// Go `strconv.ParseBool` spellings.
+#[must_use]
+pub fn parse_bool(value: &str) -> Option<bool> {
     match value {
         "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),
         "0" | "f" | "F" | "FALSE" | "false" | "False" => Some(false),
@@ -14,7 +16,7 @@ pub(super) fn validate_env(kind: Kind, value: &str) -> Option<()> {
     match kind {
         Kind::String | Kind::Strings | Kind::Map => Some(()),
         Kind::Integer => parse_integer(value),
-        Kind::Float => super::config_float::validate(value),
+        Kind::Float => super::float::validate(value),
         Kind::Bool | Kind::PointerBool => parse_bool(value).map(|_| ()),
     }
 }

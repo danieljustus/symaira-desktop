@@ -2,6 +2,7 @@
 //! under the shared symbrain XDG namespace with legacy fallback support.
 
 use std::env;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use crate::xdg;
@@ -123,6 +124,79 @@ pub fn memory_data_dir() -> Option<Location> {
         LEGACY_MEMORY_APP,
         live_dir_exists,
     )
+}
+
+/// Environment variable that overrides the memory database path.
+///
+/// A Rust-side test hook: the shipped Go CLI has no counterpart.
+pub const MEMORY_DB_PATH_ENV: &str = "SYMBRAIN_MEMORY_DB_PATH";
+
+/// Resolves the memory database file the native commands (and embedders such
+/// as Desktop) open.
+///
+/// Mirrors the shipped implementation, in this order:
+/// 1. `override_path` (the `--db` flag), unless empty;
+/// 2. the configured `database.path` (global/project TOML, `SYMMEMORY_DATABASE_PATH`),
+///    from the process-wide [`crate::memory_config::snapshot`];
+/// 3. [`MEMORY_DB_PATH_ENV`];
+/// 4. `<data>/symbrain/memory/default.db`, or the legacy
+///    `<data>/symmemory/default.db` when that installation holds the data
+///    (#1017). A relative `XDG_DATA_HOME` is ignored; with neither a usable
+///    XDG root nor `HOME` the result is `.memory/default.db`.
+///
+/// Unlike [`memory_data_dir`] this follows the frozen `internal/paths`
+/// contract: both namespaces share one absolute-XDG-or-HOME base.
+#[must_use]
+pub fn resolve_memory_db_path(override_path: Option<&OsStr>) -> PathBuf {
+    resolve_memory_db_path_with(
+        override_path,
+        &crate::memory_config::snapshot_database(),
+        env::var_os(MEMORY_DB_PATH_ENV),
+        env::var_os("XDG_DATA_HOME").map(PathBuf::from).as_deref(),
+        env::var_os("HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .as_deref(),
+    )
+}
+
+pub(crate) fn resolve_memory_db_path_with(
+    override_path: Option<&OsStr>,
+    configured: &OsStr,
+    env_override: Option<OsString>,
+    xdg: Option<&Path>,
+    home: Option<&Path>,
+) -> PathBuf {
+    if let Some(path) = override_path.filter(|path| !path.is_empty()) {
+        return PathBuf::from(path);
+    }
+    if !configured.is_empty() {
+        return PathBuf::from(configured);
+    }
+    if let Some(path) = env_override {
+        return PathBuf::from(path);
+    }
+    let directory = memory_db_data_directory(xdg, home).unwrap_or_else(|| PathBuf::from(".memory"));
+    directory.join("default.db")
+}
+
+fn memory_db_data_directory(xdg: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    // Frozen internal/paths is stricter than the general core data resolver:
+    // both namespace candidates share one absolute-XDG-or-HOME base.
+    let base = xdg.filter(|path| path.is_absolute()).map_or_else(
+        || home.map(|home| home.join(".local/share")),
+        |path| Some(path.to_path_buf()),
+    )?;
+    let current = base.join("symbrain/memory");
+    let legacy = base.join("symmemory");
+    // A current directory without a database (created by an older gateway
+    // start, #1017) must not shadow a legacy store that holds the data.
+    let shadowed = legacy.join("default.db").is_file() && !current.join("default.db").is_file();
+    Some(if shadowed || (!current.is_dir() && legacy.is_dir()) {
+        legacy
+    } else {
+        current
+    })
 }
 
 /// Resolves Symaira Skills configuration directory (`$XDG_CONFIG_HOME/symbrain/skills`).

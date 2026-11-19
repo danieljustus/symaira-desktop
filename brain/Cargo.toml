@@ -43,7 +43,9 @@ signal-hook = "=0.4.6"
 # Keep both consumers' YAML API while using the maintained YAML organization fork.
 serde_yaml_ng = { package = "yaml_serde", version = "=0.10.7" }
 sha2 = "0.11.1"
-rusqlite = { version = "0.42.0", features = ["bundled", "functions"] }
+# Exact pin: must equal the CoreKit `symaira-core-sqlite` pin (=0.41.1 at v0.23.x);
+# two rusqlite versions cannot link libsqlite3-sys in one graph. Bump both together.
+rusqlite = { version = "=0.41.1", features = ["bundled", "functions"] }
 regex = "1"
 ureq = { version = "=3.4.1", default-features = false, features = ["rustls"] }
 symaira-core-llm = { version = "=0.0.0", git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.23.0", package = "symaira-core-llm" }

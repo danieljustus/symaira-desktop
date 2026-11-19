@@ -21,6 +21,10 @@ the [Unreleased] section is moved into a dated version section.
   `superseded managed copies` (JSON `superseded_cores`) with the winning copy and
   the exact `rm -f` command; `symbrain setup` and `symbrain doctor --fix` print
   one note per leftover copy. Nothing is deleted automatically (#1079, #1080).
+- `rusqlite` is pinned to `=0.41.1` (was 0.42.0; `libsqlite3-sys` 0.40.0 -> 0.39.1) to match
+  the CoreKit `symaira-core-sqlite` pin so Brain and Desktop can share one dependency graph.
+  The bundled SQLite stays 3.54.1; no source changes were needed. Supersedes Dependabot #1087
+  (rusqlite 0.43).
 
 ## [v0.16.1] - 2026-11-17
 

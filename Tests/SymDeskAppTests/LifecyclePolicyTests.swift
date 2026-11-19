@@ -66,4 +66,58 @@ final class LifecyclePolicyTests: XCTestCase {
         XCTAssertEqual(LifecyclePolicy.quitDecision(recordingActive: false), .terminateNow)
         XCTAssertEqual(LifecyclePolicy.quitDecision(recordingActive: true), .confirmStopAndQuit)
     }
+
+    /// Quit decision table (review I2): a transition in progress is never
+    /// answered with an immediate terminate.
+    func testQuitDecisionTableCoversTransitionalStates() {
+        struct Row {
+            let active: Bool
+            let transitioning: Bool
+            let decision: LifecyclePolicy.QuitDecision
+        }
+        let table = [
+            Row(active: false, transitioning: false, decision: .terminateNow),
+            Row(active: true, transitioning: false, decision: .confirmStopAndQuit),
+            // Starting or stopping: wait for it to settle, then decide again.
+            Row(active: false, transitioning: true, decision: .waitForTransition),
+            // Not reachable from the recorder (the states are exclusive); the
+            // wait still wins so a half-finished save is never cut off.
+            Row(active: true, transitioning: true, decision: .waitForTransition),
+        ]
+        for row in table {
+            XCTAssertEqual(
+                LifecyclePolicy.quitDecision(
+                    recordingActive: row.active, transitioning: row.transitioning),
+                row.decision, "active=\(row.active) transitioning=\(row.transitioning)")
+        }
+    }
+
+    func testTerminationTimeoutsAreBounded() {
+        XCTAssertGreaterThan(LifecyclePolicy.terminationTimeout, 0)
+        XCTAssertLessThanOrEqual(LifecyclePolicy.terminationTimeout, 60)
+    }
+
+    func testMenuBarSettingIsClearedOnlyWhenNoCaptureIsActive() {
+        XCTAssertFalse(LifecyclePolicy.menuBarEnabledAfterRemoval(recordingActive: false, current: true))
+        XCTAssertTrue(LifecyclePolicy.menuBarEnabledAfterRemoval(recordingActive: true, current: true))
+        XCTAssertFalse(LifecyclePolicy.menuBarEnabledAfterRemoval(recordingActive: true, current: false))
+    }
+
+    @MainActor
+    func testBoundedWaitReportsAFinishedOperation() async {
+        let finished = await BoundedWait.run(timeout: 5) {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(finished)
+    }
+
+    @MainActor
+    func testBoundedWaitGivesUpOnAnOperationThatNeverReturns() async {
+        let started = Date()
+        let finished = await BoundedWait.run(timeout: 0.15) {
+            try? await Task.sleep(for: .seconds(30))
+        }
+        XCTAssertFalse(finished)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+    }
 }

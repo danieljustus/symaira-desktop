@@ -30,7 +30,10 @@ struct SymDeskApp: App {
             set: { inserted in
                 // The user removed the item from the menu bar (⌘-drag). Honour it
                 // unless a capture is running, when it must stay.
-                if !inserted && !recorder.isActive { menuBarEnabled = false }
+                if !inserted {
+                    menuBarEnabled = LifecyclePolicy.menuBarEnabledAfterRemoval(
+                        recordingActive: recorder.isActive, current: menuBarEnabled)
+                }
             }
         )
     }

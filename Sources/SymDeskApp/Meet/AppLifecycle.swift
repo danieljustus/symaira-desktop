@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import SwiftUI
 
 // App lifecycle for in-process recording: the menu bar item, keeping the app
@@ -50,12 +51,59 @@ enum LifecyclePolicy {
 
     enum QuitDecision: Equatable {
         case terminateNow
+        /// Starting or stopping: do not terminate yet. Wait until the
+        /// transition settles (bounded), then decide again.
+        case waitForTransition
         case confirmStopAndQuit
     }
 
-    /// Quitting while a recording runs or is paused asks first.
-    static func quitDecision(recordingActive: Bool) -> QuitDecision {
-        recordingActive ? .confirmStopAndQuit : .terminateNow
+    /// Upper bound for waiting on a transition and for "Stop and Quit". After
+    /// it the app quits anyway and the audio stays in the staging folder.
+    static let terminationTimeout: TimeInterval = 30
+
+    /// Quitting while a recording starts or is being saved waits; while it
+    /// runs or is paused asks first.
+    static func quitDecision(recordingActive: Bool, transitioning: Bool = false) -> QuitDecision {
+        if transitioning { return .waitForTransition }
+        return recordingActive ? .confirmStopAndQuit : .terminateNow
+    }
+
+    /// The user took the menu bar item away (⌘-drag): the setting follows
+    /// unless a capture is running, when the item must stay.
+    static func menuBarEnabledAfterRemoval(recordingActive: Bool, current: Bool) -> Bool {
+        recordingActive ? current : false
+    }
+}
+
+/// Runs an operation and gives up waiting after a timeout. The operation is
+/// not cancelled: a save that overruns keeps going while the app quits.
+@MainActor
+enum BoundedWait {
+    private final class Once {
+        var done = false
+    }
+
+    /// `true` when the operation finished within `timeout` seconds.
+    static func run(timeout: TimeInterval, _ operation: @escaping @MainActor () async -> Void) async
+        -> Bool
+    {
+        await withCheckedContinuation { continuation in
+            let once = Once()
+            Task { @MainActor in
+                await operation()
+                if !once.done {
+                    once.done = true
+                    continuation.resume(returning: true)
+                }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(timeout))
+                if !once.done {
+                    once.done = true
+                    continuation.resume(returning: false)
+                }
+            }
+        }
     }
 }
 
@@ -110,17 +158,64 @@ final class RecordingHost {
 @MainActor
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     private var host: RecordingHost { RecordingHost.shared }
+    private let log = Logger(subsystem: "com.symaira.desktop", category: "recording")
+    /// A second Quit while the first is still resolving must not start another.
+    private var terminationInFlight = false
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        switch LifecyclePolicy.quitDecision(recordingActive: host.recorder.isActive) {
-        case .terminateNow:
-            return .terminateNow
-        case .confirmStopAndQuit:
-            return confirmStopAndQuit()
+        if terminationInFlight { return .terminateLater }
+        let recorder = host.recorder
+        let decision = LifecyclePolicy.quitDecision(
+            recordingActive: recorder.isActive, transitioning: recorder.isTransitioning)
+        if decision == .terminateNow { return .terminateNow }
+
+        terminationInFlight = true
+        Task { @MainActor in
+            let proceed = await resolveTermination()
+            terminationInFlight = false
+            NSApplication.shared.reply(toApplicationShouldTerminate: proceed)
+        }
+        return .terminateLater
+    }
+
+    /// Decides again after every transition, so a start that finishes while
+    /// the user waits still gets the confirmation, and a save is never cut off
+    /// except by the timeout.
+    private func resolveTermination() async -> Bool {
+        let recorder = host.recorder
+        let timeout = LifecyclePolicy.terminationTimeout
+        while true {
+            switch LifecyclePolicy.quitDecision(
+                recordingActive: recorder.isActive, transitioning: recorder.isTransitioning)
+            {
+            case .terminateNow:
+                return true
+            case .waitForTransition:
+                let settled = await recorder.waitUntilSettled(timeout: timeout)
+                if !settled {
+                    logTimeout(recorder, what: "the recording to finish starting or saving")
+                    return true
+                }
+            case .confirmStopAndQuit:
+                guard confirmStopAndQuit() else { return false }
+                let finished = await BoundedWait.run(timeout: timeout) {
+                    await recorder.stop()
+                    _ = await recorder.waitUntilSettled(timeout: timeout)
+                }
+                if !finished { logTimeout(recorder, what: "Stop and Quit to finish") }
+                return true
+            }
         }
     }
 
-    private func confirmStopAndQuit() -> NSApplication.TerminateReply {
+    private func logTimeout(_ recorder: MeetingRecorder, what: String) {
+        let path = recorder.activeStagingDirectory?.path ?? "unknown"
+        log.error(
+            "Quit timed out after \(LifecyclePolicy.terminationTimeout, privacy: .public) s waiting for \(what, privacy: .public). Any unsaved audio stays in \(path, privacy: .public)."
+        )
+    }
+
+    private func confirmStopAndQuit() -> Bool {
         let alert = NSAlert()
         alert.messageText = "Quit Symaira Desktop?"
         alert.informativeText = """
@@ -129,15 +224,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             """
         alert.addButton(withTitle: "Stop and Quit")
         alert.addButton(withTitle: "Cancel")
-
-        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-
-        let recorder = host.recorder
-        Task { @MainActor in
-            await recorder.stop()
-            NSApplication.shared.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

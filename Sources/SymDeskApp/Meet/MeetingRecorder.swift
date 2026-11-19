@@ -94,6 +94,28 @@ final class MeetingRecorder: ObservableObject {
         }
     }
 
+    /// True while a capture is starting or being saved. Quit waits for these.
+    var isTransitioning: Bool {
+        switch state {
+        case .starting, .stopping: true
+        default: false
+        }
+    }
+
+    /// Where the audio of the current capture sits until it is stored.
+    var activeStagingDirectory: URL? { stagingDirectory }
+
+    /// Waits until the recorder is no longer starting or stopping. `false`
+    /// when `timeout` seconds pass first.
+    func waitUntilSettled(timeout: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while isTransitioning {
+            if Date() >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+
     /// True once the user has moved past idle and the permission gate: purpose
     /// confirmed, capturing, finishing, or showing a result. Lets a screen
     /// reveal the flow panel without the user pressing the button again.

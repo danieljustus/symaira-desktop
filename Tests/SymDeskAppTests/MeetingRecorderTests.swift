@@ -460,6 +460,45 @@ final class MeetingRecorderTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0 == "stop" }.count, 1)
     }
 
+    // MARK: Transitional states (review I2)
+
+    func testStartingAndStoppingCountAsTransitioning() async throws {
+        let h = Harness()
+        XCTAssertFalse(h.recorder.isTransitioning)
+        await h.session.setStopDelay(.milliseconds(200))
+        await startRecording(h)
+        XCTAssertFalse(h.recorder.isTransitioning)
+        let stopping = Task { await h.recorder.stop() }
+        try await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(h.recorder.state, .stopping)
+        XCTAssertTrue(h.recorder.isTransitioning)
+        XCTAssertEqual(
+            LifecyclePolicy.quitDecision(
+                recordingActive: h.recorder.isActive, transitioning: h.recorder.isTransitioning),
+            .waitForTransition, "Quit must wait while the recording is saved")
+        XCTAssertNotNil(h.recorder.activeStagingDirectory)
+        await stopping.value
+        XCTAssertFalse(h.recorder.isTransitioning)
+    }
+
+    func testWaitUntilSettledReturnsAfterTheSaveAndTimesOutOtherwise() async throws {
+        let h = Harness()
+        await h.session.setStopDelay(.milliseconds(300))
+        await startRecording(h)
+        let stopping = Task { await h.recorder.stop() }
+        try await Task.sleep(for: .milliseconds(30))
+        let tooShort = await h.recorder.waitUntilSettled(timeout: 0.05)
+        XCTAssertFalse(tooShort, "a bounded wait gives up and reports it")
+        let settled = await h.recorder.waitUntilSettled(timeout: 10)
+        XCTAssertTrue(settled)
+        guard case .completed = h.recorder.state else {
+            return XCTFail("expected .completed, got \(h.recorder.state)")
+        }
+        await stopping.value
+        let idle = await Harness().recorder.waitUntilSettled(timeout: 0)
+        XCTAssertTrue(idle, "nothing to wait for when idle")
+    }
+
     // MARK: Storage
 
     /// The store refuses to create a directory that exists, and the capture

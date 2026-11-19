@@ -124,3 +124,6 @@ fn apply(config: &mut Config, path: &str, value: &str) {
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod tests;

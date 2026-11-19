@@ -232,28 +232,72 @@ fn compose_keeps_every_recorded_byte_and_appends_the_declared_tools() {
     }
 }
 
-/// Independent byte pins: key order, annotations and the journal's definitions as
-/// reviewed today. A change of the journal's own tool text fails here on purpose.
+/// Independent byte pins for every added tool: key order, annotations and the
+/// journal's definitions as reviewed today (written out literally, and equal to
+/// `testdata/port/mcp/symroom-tools.json` when they were pinned). A change of the
+/// journal's own tool text fails here on purpose.
 const ROOM_STATUS: &str = r#"{"annotations":{"readOnlyHint":true},"description":"Return room metadata and journal statistics","inputSchema":{"properties":{},"type":"object"},"name":"room_status"}"#;
+const ROOM_JOURNAL_TAIL: &str = r#"{"annotations":{"readOnlyHint":true},"description":"Return the merged signed journal tail","inputSchema":{"properties":{"limit":{"type":"integer"}},"type":"object"},"name":"room_journal_tail"}"#;
 const ROOM_NOTE_POST: &str = r#"{"annotations":{},"description":"Post a signed note to the room journal","inputSchema":{"properties":{"text":{"type":"string"}},"required":["text"],"type":"object"},"name":"room_note_post"}"#;
+const ROOM_ARTIFACT_LIST: &str = r#"{"annotations":{"readOnlyHint":true},"description":"List linked room artifacts","inputSchema":{"properties":{},"type":"object"},"name":"room_artifact_list"}"#;
+const ROOM_ARTIFACT_LINK: &str = r#"{"annotations":{},"description":"Link and hash an artifact, recording a signed event","inputSchema":{"properties":{"path":{"type":"string"},"title":{"type":"string"}},"required":["path"],"type":"object"},"name":"room_artifact_link"}"#;
+const ROOM_RUN_REQUEST: &str = r#"{"annotations":{},"description":"Request a run with a signed journal event","inputSchema":{"properties":{"adapter":{"type":"string"},"plan_file":{"type":"string"},"title":{"type":"string"}},"required":["title"],"type":"object"},"name":"room_run_request"}"#;
+const ROOM_RUN_WAIT: &str = r#"{"annotations":{"readOnlyHint":true},"description":"Wait for a run approval decision","inputSchema":{"properties":{"run_id":{"type":"string"},"timeout_seconds":{"type":"number"}},"required":["run_id"],"type":"object"},"name":"room_run_wait"}"#;
+const ROOM_CHECKPOINT_REQUEST: &str = r#"{"annotations":{},"description":"Request a signed human checkpoint","inputSchema":{"properties":{"question":{"type":"string"},"run_id":{"type":"string"}},"required":["run_id","question"],"type":"object"},"name":"room_checkpoint_request"}"#;
+
+const PINNED: [(&str, &str, Mode); 8] = [
+    ("room_status", ROOM_STATUS, Mode::ReadOnly),
+    ("room_journal_tail", ROOM_JOURNAL_TAIL, Mode::ReadOnly),
+    ("room_note_post", ROOM_NOTE_POST, Mode::Write),
+    ("room_artifact_list", ROOM_ARTIFACT_LIST, Mode::ReadOnly),
+    ("room_artifact_link", ROOM_ARTIFACT_LINK, Mode::Write),
+    ("room_run_request", ROOM_RUN_REQUEST, Mode::Write),
+    ("room_run_wait", ROOM_RUN_WAIT, Mode::ReadOnly),
+    ("room_checkpoint_request", ROOM_CHECKPOINT_REQUEST, Mode::Write),
+];
+
+/// The recorded catalog's bytes before its closing `]}`, then the pinned tools
+/// that are listed in this mode.
+fn pinned_catalog(recorded: &str, allow_write: bool) -> String {
+    let head = recorded
+        .trim_end()
+        .strip_suffix("]}")
+        .expect("recorded catalog ends with ]}");
+    let added: Vec<&str> = PINNED
+        .iter()
+        .filter(|(_, _, mode)| allow_write || *mode == Mode::ReadOnly)
+        .map(|(_, pin, _)| *pin)
+        .collect();
+    format!("{head},{}]}}", added.join(","))
+}
 
 #[test]
 fn added_tools_use_the_recorded_key_order_and_annotation_convention() {
-    let read_write = additions::tools_list(true).expect("compose");
-    assert!(
-        read_write.contains(&format!(",{ROOM_STATUS},")),
-        "{read_write}"
+    // The whole composed catalog, byte for byte, from literals only.
+    assert_eq!(
+        additions::tools_list(true).expect("compose"),
+        pinned_catalog(RECORDED_READ_WRITE, true)
     );
-    assert!(
-        read_write.contains(&format!(",{ROOM_NOTE_POST},")),
-        "{read_write}"
+    assert_eq!(
+        additions::tools_list(false).expect("compose"),
+        pinned_catalog(RECORDED_READ_ONLY, false)
     );
+    for (name, pin, mode) in PINNED {
+        let tool: Value = serde_json::from_str(pin).expect("pin is JSON");
+        assert_eq!(tool["name"], name);
+        assert_eq!(
+            tool["annotations"],
+            match mode {
+                Mode::ReadOnly => json!({"readOnlyHint": true}),
+                Mode::Write => json!({}),
+            },
+            "{name}"
+        );
+        // No added tool is marked destructive: the journal only appends.
+        assert!(!pin.contains("destructiveHint"), "{name}");
+    }
     let read_only = additions::tools_list(false).expect("compose");
-    assert!(read_only.contains(&format!(",{ROOM_STATUS},")));
     assert!(!read_only.contains("room_note_post"));
-    // No added tool is marked destructive: the journal only appends.
-    let added = &read_write[RECORDED_READ_WRITE.trim_end().len() - 2..];
-    assert!(!added.contains("destructiveHint"));
 }
 
 #[test]

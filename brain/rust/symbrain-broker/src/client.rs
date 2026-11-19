@@ -71,10 +71,19 @@ impl From<io::Error> for BrokerError {
     }
 }
 
+/// The copy of `binary_name` that wins over a managed duplicate: next to the
+/// running executable first, then on PATH, never `~/.symaira/bin`.
+#[must_use]
+pub fn discover_outside_managed(binary_name: &str) -> Option<std::path::PathBuf> {
+    Search::from_environment().find_unmanaged(binary_name)
+}
+
 /// Resolves the child binary path: explicit override wins. The bundled
 /// workers (`symbrowse`, `symoperate`, `symscope`) are then looked up next to
-/// the running executable (symlinks resolved); every child falls back to the
-/// managed directory (`~/.symaira/bin`), then PATH.
+/// the running executable (symlinks resolved), then on PATH, and only last in
+/// the managed directory (`~/.symaira/bin`), so a stale managed copy never
+/// shadows the shipped one. Every other child looks in the managed directory
+/// first, then PATH.
 ///
 /// # Errors
 /// Returns an error when the binary is not found or not executable.

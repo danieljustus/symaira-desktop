@@ -8,6 +8,6 @@ mod server;
 
 pub use client::{
     BrokerError, CallToolResult, Client, ContentBlock, InitializeResult, Options,
-    SUPPORTED_PROTOCOL_VERSIONS, ServerInfo, Tool, discover,
+    SUPPORTED_PROTOCOL_VERSIONS, ServerInfo, Tool, discover, discover_outside_managed,
 };
 pub use server::{Config, ManagedServer, State};

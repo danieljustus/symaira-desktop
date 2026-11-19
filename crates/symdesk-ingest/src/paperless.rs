@@ -137,7 +137,12 @@ pub struct Client {
     base_url: String,
     token: String,
     agent: ureq::Agent,
+    download_timeout: Duration,
 }
+
+/// Overall bound of one document download, body included. A large original can
+/// take minutes on a slow link; a body that stops making progress is cut off here.
+pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 impl Client {
     /// Explicit constructor. Environment fallback is separate so replay never
     /// consults credentials or deployment URLs from the operator environment.
@@ -155,7 +160,14 @@ impl Client {
             base_url: base_url.into(),
             token: token.into(),
             agent: config.into(),
+            download_timeout: DOWNLOAD_TIMEOUT,
         }
+    }
+    /// The overall bound of a download (`DOWNLOAD_TIMEOUT` unless set).
+    #[must_use]
+    pub fn with_download_timeout(mut self, timeout: Duration) -> Self {
+        self.download_timeout = timeout;
+        self
     }
     pub fn from_environment(base_url: &str, token: &str) -> Self {
         Self::new(
@@ -208,6 +220,8 @@ impl Client {
             .header("Authorization", format!("Token {}", self.token))
             .header("User-Agent", "Go-http-client/1.1")
             .header("Accept-Encoding", "gzip");
+        // JSON answers are small: 30 s overall. A download (`json == false`) is
+        // bounded by the download timeout, body included.
         let request = if json {
             request
                 .header("Accept", "application/json")
@@ -216,6 +230,9 @@ impl Client {
                 .build()
         } else {
             request
+                .config()
+                .timeout_global(Some(self.download_timeout))
+                .build()
         };
         let mut response = request
             .call()

@@ -161,3 +161,49 @@ fn the_cli_refuses_a_next_link_on_another_host() {
         "only the first page was requested"
     );
 }
+
+/// I3: a download has an overall bound. A body that trickles in for longer than
+/// the bound is cut off with an error, not left to run to its end.
+#[test]
+fn a_trickling_download_is_cut_off_by_the_download_bound() {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+        time::Instant,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = listener.local_addr().expect("address");
+    thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut request = [0_u8; 4096];
+            let _ = stream.read(&mut request);
+            let head = b"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n";
+            if stream.write_all(head).is_err() {
+                return;
+            }
+            // One byte every 200 ms for about 15 s: far longer than the bound below.
+            for _ in 0..75 {
+                if stream
+                    .write_all(b"x")
+                    .and_then(|()| stream.flush())
+                    .is_err()
+                {
+                    return;
+                }
+                thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+    });
+    let client = Client::new(format!("http://{address}"), TOKEN)
+        .with_download_timeout(std::time::Duration::from_secs(2));
+    let started = Instant::now();
+    let mut body = Vec::new();
+    let result = client.download_document(1, &mut body);
+    assert!(result.is_err(), "a trickling body must be cut off");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "the download ran for {:?}",
+        started.elapsed()
+    );
+}

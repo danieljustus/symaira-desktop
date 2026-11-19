@@ -16,7 +16,7 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 trap 'rm -rf "$owned"' EXIT
 mkdir -p "$owned/go-source/oracle770"
-git archive "$oracle_ref" | tar -xf - -C "$owned/go-source"
+git -C "$(git rev-parse --show-toplevel)" archive "$oracle_ref" | tar -xf - -C "$owned/go-source"
 cp scripts/guard-standalone-oracle/main.go.txt "$owned/go-source/oracle770/main.go"
 go_binary="$owned/symguard-go"
 rust_binary="${CARGO_TARGET_DIR:-target}/debug/symguard"

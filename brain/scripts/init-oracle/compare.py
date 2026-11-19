@@ -205,6 +205,20 @@ def validate_archive_path_containment(dest_dir: Path, relative_path_str: str) ->
     return target_resolved
 
 
+def git_top(repo_root: Path) -> Path:
+    """Top level of the git work tree holding `repo_root`.
+
+    Pinned Go sources are addressed by their historical root-relative paths
+    (`cmd/symbrain/...`). `git archive` and `git ls-tree` resolve those paths
+    relative to the current directory, so they must run at the top level, which
+    is a parent of `repo_root` when Brain lives in a subdirectory.
+    """
+    out = subprocess.check_output(
+        ["git", "-C", str(repo_root), "rev-parse", "--show-toplevel"], text=True
+    )
+    return Path(out.strip())
+
+
 def git_archive_tar(
     repo_root: Path,
     commit: str,
@@ -228,7 +242,7 @@ def git_archive_tar(
     env = dict(os.environ)
     if extra_env:
         env.update(extra_env)
-    return subprocess.check_output(cmd, cwd=repo_root, env=env)
+    return subprocess.check_output(cmd, cwd=git_top(repo_root), env=env)
 
 
 def get_git_tree_inventory(repo_root: Path, commit: str) -> dict[str, dict[str, str]]:
@@ -236,7 +250,7 @@ def get_git_tree_inventory(repo_root: Path, commit: str) -> dict[str, dict[str, 
     verify_commit_sha(commit)
     raw = subprocess.check_output(
         ["git", "ls-tree", "-r", "-z", commit],
-        cwd=repo_root,
+        cwd=git_top(repo_root),
     )
     inventory: dict[str, dict[str, str]] = {}
     if not raw:
@@ -267,7 +281,7 @@ def get_git_blobs_batch(repo_root: Path, obj_shas: list[str]) -> dict[str, bytes
         return {}
     proc = subprocess.Popen(
         ["git", "cat-file", "--batch"],
-        cwd=repo_root,
+        cwd=git_top(repo_root),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

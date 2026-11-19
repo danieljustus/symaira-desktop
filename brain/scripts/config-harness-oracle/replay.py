@@ -414,7 +414,7 @@ def main():
         "fallback": "every Rust process has an absent SYMBRAIN_GO_BINARY; a shape routed to Go cannot match",
     }
     names = subprocess.check_output(
-        ["git", "ls-tree", "-r", "--name-only", ORACLE_REF, "--", "cmd/symbrain", "internal/harness",
+        ["git", "ls-tree", "-r", "--name-only", "--full-tree", ORACLE_REF, "--", "cmd/symbrain", "internal/harness",
          "internal/config", "internal/safefs", "go.mod", "go.sum"], cwd=ROOT, text=True).splitlines()
     data["go_source_sha256"] = {name: hashlib.sha256(subprocess.check_output(
         ["git", "show", f"{ORACLE_REF}:{name}"], cwd=ROOT)).hexdigest()

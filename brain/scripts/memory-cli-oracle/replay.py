@@ -241,7 +241,10 @@ def configured_search(go, rust, records):
 def replay_revision(args, repo, rust, revision, families):
     corekit_version = "v0.18.2" if revision == SYNC_ORACLE else "v0.17.0"
     configkit_sha = SYNC_CONFIGKIT_SHA if revision == SYNC_ORACLE else CONFIGKIT_SHA
-    archive = run(["git", "archive", revision], repo).stdout
+    # The pinned Go tree has the Brain layout at its root; archive it from the
+    # git top level (Brain may be a subdirectory of a larger repository).
+    git_top = run(["git", "rev-parse", "--show-toplevel"], repo).stdout.decode().strip()
+    archive = run(["git", "archive", revision], git_top).stdout
     go_cache = run(["go", "env", "GOMODCACHE", "GOCACHE"], repo).stdout.decode().splitlines()
     with tempfile.TemporaryDirectory(prefix="memory-cli-oracle-") as temporary:
         root = Path(temporary)

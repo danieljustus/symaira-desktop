@@ -37,6 +37,7 @@ from compare import (
     get_case_specs,
     get_git_tree_inventory,
     git_archive_tar,
+    git_top,
     main,
     run_bounded,
     sha256_bytes,
@@ -179,7 +180,7 @@ class TestInitOracle(unittest.TestCase):
             "cmd/symbrain/cmd_init.go",
         ]
         hostile_tar_bytes = subprocess.check_output(
-            raw_hostile_cmd, cwd=REPO_ROOT, env={**os.environ, **hostile_env}
+            raw_hostile_cmd, cwd=git_top(REPO_ROOT), env={**os.environ, **hostile_env}
         )
         with tempfile.NamedTemporaryFile(suffix=".tar", delete=False) as tf:
             tf.write(hostile_tar_bytes)

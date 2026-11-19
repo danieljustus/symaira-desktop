@@ -223,6 +223,85 @@ final class RecordingTranscriptionTests: XCTestCase {
     XCTAssertEqual(finished.count, 4)
   }
 
+  /// Re-review N-1: a stop that lands between the `preparing` and `transcribing` transitions
+  /// moved the job to `cancelling`, and the pipeline's own next transition then threw
+  /// `invalidTransition`, leaving the record `cancelling`. The stop is delivered from a hook that
+  /// runs exactly there, so the window is hit on every run.
+  func testACancelBetweenPreparingAndTranscribingEndsTheJobCancelled() async throws {
+    try await assertACancelAt(.transcribing) { outcome, store, id in
+      XCTAssertEqual(outcome.segmentCount, 0, "nothing reaches the engine after a stop")
+      let segments = try await store.rawSegments(meetingID: id)
+      XCTAssertTrue(segments.isEmpty)
+    }
+  }
+
+  /// Same window one transition later: the stop arrives after the last track and before the
+  /// `exporting` transition. The job ends cancelled and the meeting never looks transcribed.
+  func testACancelBetweenTranscribingAndExportingEndsTheJobCancelled() async throws {
+    try await assertACancelAt(.exporting) { _, _, _ in }
+  }
+
+  /// A stop that arrives once the result is being published is too late to win: the job must
+  /// succeed (`cancelling` cannot become `succeeded`), the manifest and the job agree, and the
+  /// request does not leak into the next run of the same instance.
+  func testACancelWhilePublishingTheResultDoesNotCorruptTheJob() async throws {
+    let recording = try await storeRecording()
+    let pipeline = TranscriptionPipeline(dataRoot: root)
+    await pipeline.setTransitionHook { point in
+      if point == .succeeding { await pipeline.requestCancellation() }
+    }
+
+    let outcome = try await pipeline.transcribeRecording(
+      meetingID: recording.id, engine: FakeTranscriptionEngine(), modelID: "tiny",
+      modelVersion: "v")
+
+    XCTAssertEqual(outcome.status, .succeeded)
+    let job = try await JobCoordinator(dataRoot: root).load(meetingID: recording.id)
+    XCTAssertEqual(job.status, .succeeded)
+    let manifest = try await MeetingStore(dataRoot: root).load(
+      meetingID: recording.id.uuidString.lowercased())
+    XCTAssertEqual(manifest.job?.state, .completed)
+    let lock = try await DataRootLock(dataRoot: root).currentOwner()
+    XCTAssertNil(lock)
+  }
+
+  /// Runs `transcribeRecording` and delivers a stop right before `point`; the job must end
+  /// `cancelled` (never `cancelling`), the lock must be free, the meeting must not look
+  /// transcribed, and a later run on the same instance must succeed.
+  private func assertACancelAt(
+    _ point: TranscriptionPipeline.TransitionPoint,
+    extra: (TranscriptionOutcome, MeetingStore, String) async throws -> Void
+  ) async throws {
+    let recording = try await storeRecording()
+    let pipeline = TranscriptionPipeline(dataRoot: root)
+    await pipeline.setTransitionHook { reached in
+      if reached == point { await pipeline.requestCancellation() }
+    }
+
+    let outcome = try await pipeline.transcribeRecording(
+      meetingID: recording.id, engine: FakeTranscriptionEngine(), modelID: "tiny",
+      modelVersion: "v")
+
+    XCTAssertEqual(outcome.status, .cancelled)
+    let job = try await JobCoordinator(dataRoot: root).load(meetingID: recording.id)
+    XCTAssertEqual(job.status, .cancelled, "the record ends cancelled, not stuck in cancelling")
+    let store = MeetingStore(dataRoot: root)
+    let id = recording.id.uuidString.lowercased()
+    let manifest = try await store.load(meetingID: id)
+    XCTAssertNotEqual(manifest.job?.state, .completed)
+    let lock = try await DataRootLock(dataRoot: root).currentOwner()
+    XCTAssertNil(lock, "the data-root lock is released")
+    try await extra(outcome, store, id)
+
+    await pipeline.setTransitionHook(nil)
+    let again = try await pipeline.transcribeRecording(
+      meetingID: recording.id, engine: FakeTranscriptionEngine(), modelID: "tiny",
+      modelVersion: "v")
+    XCTAssertEqual(again.status, .succeeded)
+    let segments = try await store.rawSegments(meetingID: id)
+    XCTAssertEqual(segments.count, 4)
+  }
+
   func testMeetingWithoutAudioTracksIsRefusedBeforeAnythingIsWritten() async throws {
     let recording = try await storeRecording(noTracks: true)
     do {

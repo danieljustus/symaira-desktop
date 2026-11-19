@@ -89,6 +89,23 @@ public actor TranscriptionPipeline {
   private var runningTask: Task<Void, Error>?
   private var activeMeetingID: UUID?
   private var activeHandle: LockHandle?
+  /// True from the last cancel check before the final publication until the run ends: a stop
+  /// that arrives now is too late to win and must not move the job to `cancelling`, a state
+  /// the publication cannot leave (`cancelling` -> `succeeded` is not a transition).
+  private var pastCancelPoint = false
+
+  /// A point in the run where the next job transition is about to be requested. Tests use it
+  /// to place a stop request exactly between two transitions; production code never sets it.
+  enum TransitionPoint: Equatable, Sendable {
+    case transcribing
+    case exporting
+    case succeeding
+  }
+  private var transitionHook: (@Sendable (TransitionPoint) async -> Void)?
+
+  func setTransitionHook(_ hook: (@Sendable (TransitionPoint) async -> Void)?) {
+    transitionHook = hook
+  }
 
   public init(
     dataRoot: URL,
@@ -190,6 +207,7 @@ public actor TranscriptionPipeline {
     } catch {
       activeMeetingID = nil
       activeHandle = nil
+      await settleCancelling(meetingID: meetingID, handle: handle)
       try? await coordinator.lock.release(handle)
       throw error
     }
@@ -265,6 +283,7 @@ public actor TranscriptionPipeline {
     } catch {
       activeMeetingID = nil
       activeHandle = nil
+      await settleCancelling(meetingID: meetingID, handle: handle)
       try? await coordinator.lock.release(handle)
       throw error
     }
@@ -382,6 +401,7 @@ public actor TranscriptionPipeline {
     } catch {
       activeMeetingID = nil
       activeHandle = nil
+      await settleCancelling(meetingID: meetingID, handle: handle)
       try? await coordinator.lock.release(handle)
       throw error
     }
@@ -393,6 +413,8 @@ public actor TranscriptionPipeline {
   /// in-flight engine task has been cancelled; the caller must still await
   /// the original `run`/`retry` call to observe the durable terminal state.
   public func requestCancellation() async {
+    // Too late to win: the result is being published and the job ends `succeeded`.
+    guard !pastCancelPoint else { return }
     cancelRequested = true
     if let meetingID = activeMeetingID, let handle = activeHandle {
       _ = try? await coordinator.requestCancellation(meetingID: meetingID, using: handle)
@@ -457,7 +479,17 @@ public actor TranscriptionPipeline {
     existingSegments: [Segment] = [],
     onProgress: @escaping @Sendable (PipelineProgress) -> Void
   ) async throws -> TranscriptionOutcome {
-    _ = try await coordinator.advance(meetingID: meetingID, to: .transcribing, using: handle)
+    defer { pastCancelPoint = false }
+
+    // Every transition below is cancel-aware: a stop that is pending, or that lands while the
+    // transition is being written, ends the run `cancelled` (see `advanceUnlessCancelled`).
+    // `cancelling` has no way forward except `cancelled`, so a plain advance would throw
+    // `invalidTransition` and leave the record `cancelling`.
+    guard try await advanceUnlessCancelled(meetingID, to: .transcribing, handle: handle) else {
+      return try await finalizeCancellation(
+        meetingID: meetingID, jobID: jobID, manifest: manifest, sourceHash: sourceHash,
+        requestedEngineID: requestedEngineID, requestedModelID: requestedModelID, handle: handle)
+    }
     onProgress(.phase(.transcribing))
 
     accumulator = SegmentAccumulator(existing: existingSegments)
@@ -518,16 +550,21 @@ public actor TranscriptionPipeline {
         requestedEngineID: requestedEngineID, requestedModelID: requestedModelID, handle: handle)
     }
 
-    _ = try await coordinator.advance(meetingID: meetingID, to: .exporting, using: handle)
-    onProgress(.phase(.exporting))
-
     // A cancellation request that lands exactly as processing finished must
     // still win over marking the job succeeded.
-    if cancelRequested {
+    guard try await advanceUnlessCancelled(meetingID, to: .exporting, handle: handle),
+      !cancelRequested
+    else {
       return try await finalizeCancellation(
         meetingID: meetingID, jobID: jobID, manifest: manifest, sourceHash: sourceHash,
         requestedEngineID: requestedEngineID, requestedModelID: requestedModelID, handle: handle)
     }
+    onProgress(.phase(.exporting))
+
+    // Last cancel check: from here the result is published and the job moves to `succeeded`.
+    // A stop that arrives later is too late (`requestCancellation()` ignores it) -- there is
+    // no await between the check above and this flag.
+    pastCancelPoint = true
 
     let finalLanguage = detectedLanguage ?? requestedLanguage
     let engineProvenance = EngineProvenance(
@@ -546,6 +583,7 @@ public actor TranscriptionPipeline {
       retention: manifest.retention,
       additionalFields: manifest.additionalFields)
 
+    await transitionHook?(.succeeding)
     let succeeded = try await coordinator.succeed(meetingID: meetingID, using: handle) {
       try await self.meetingStore.update(finalManifest)
     }
@@ -561,6 +599,34 @@ public actor TranscriptionPipeline {
       engineID: requestedEngineID,
       modelID: requestedModelID,
       sourceHash: sourceHash)
+  }
+
+  /// Moves the job to `status` unless a stop is pending. Returns `false` when the run must end
+  /// cancelled instead: the request was made before this call, or it landed while the
+  /// transition was being written (the coordinator then already holds `cancelling`, which
+  /// refuses the transition).
+  private func advanceUnlessCancelled(
+    _ meetingID: UUID, to status: JobStatus, handle: LockHandle
+  ) async throws -> Bool {
+    guard !cancelRequested else { return false }
+    // Between the check and the write: where a test delivers the stop.
+    if status == .transcribing { await transitionHook?(.transcribing) }
+    if status == .exporting { await transitionHook?(.exporting) }
+    do {
+      _ = try await coordinator.advance(meetingID: meetingID, to: status, using: handle)
+      return true
+    } catch JobError.invalidTransition(from: .cancelling, to: status) where cancelRequested {
+      return false
+    }
+  }
+
+  /// A run that ends by throwing must not leave the job `cancelling`: the stop was requested
+  /// and the run is over, so it is confirmed here. Best effort; the lock is still held.
+  private func settleCancelling(meetingID: UUID, handle: LockHandle) async {
+    guard (try? await coordinator.load(meetingID: meetingID))?.status == .cancelling else {
+      return
+    }
+    _ = try? await coordinator.confirmCancelled(meetingID: meetingID, using: handle)
   }
 
   private func finalizeCancellation(

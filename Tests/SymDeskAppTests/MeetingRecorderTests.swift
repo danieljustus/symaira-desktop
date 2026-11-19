@@ -722,8 +722,12 @@ final class MeetingRecorderTests: XCTestCase {
 
     /// Review M1: the elapsed time republishes the recorder every tick; the
     /// object the `App` scene observes must change only with `isActive`.
+    ///
+    /// No wall clock: the real timer is set so far out that it never fires, and the
+    /// tick is called directly, three times. The earlier version needed three real
+    /// 20 ms timer ticks inside a 400 ms sleep and failed under machine load.
     func testAppSceneActivityDoesNotChangeOnElapsedTicks() async throws {
-        let h = Harness(tickInterval: 0.02)
+        let h = Harness(tickInterval: 3600)
         let activity = RecordingActivity(recorder: h.recorder)
         XCTAssertFalse(activity.isActive)
         await startRecording(h)
@@ -733,9 +737,15 @@ final class MeetingRecorderTests: XCTestCase {
         var activityChanges = 0
         let a = h.recorder.objectWillChange.sink { recorderChanges += 1 }
         let b = activity.objectWillChange.sink { activityChanges += 1 }
-        h.clock.advance(1)
-        try await Task.sleep(for: .milliseconds(400))
-        XCTAssertGreaterThanOrEqual(recorderChanges, 3, "the ticker republishes the recorder")
+        for second in 1...3 {
+            h.clock.advance(1)
+            h.recorder.updateElapsed()
+            guard case .recording(let elapsed) = h.recorder.state else {
+                return XCTFail("expected recording, got \(h.recorder.state)")
+            }
+            XCTAssertEqual(elapsed, TimeInterval(second), accuracy: 0.001)
+        }
+        XCTAssertEqual(recorderChanges, 3, "every tick republishes the recorder")
         XCTAssertEqual(activityChanges, 0, "but not the activity the scene observes")
 
         await h.recorder.pause()

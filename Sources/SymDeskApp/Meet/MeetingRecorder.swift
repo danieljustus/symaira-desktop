@@ -479,7 +479,8 @@ final class MeetingRecorder: ObservableObject {
         timer = nil
     }
 
-    private func updateElapsed() {
+    /// One tick of the elapsed-time ticker. Internal so tests can tick without the real timer.
+    func updateElapsed() {
         guard let start = recordingStartTime, case .recording = state else { return }
         state = .recording(elapsed: accumulatedDuration + now().timeIntervalSince(start))
     }

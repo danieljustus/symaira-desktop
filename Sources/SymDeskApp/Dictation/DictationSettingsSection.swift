@@ -13,7 +13,8 @@ enum DictationStatusText {
         case .preparingModel: "Preparing speech model"
         case .needsAccessibility: "Accessibility permission needed"
         case .ready: "Ready"
-        case .failed(let message): message
+        // Short on purpose: cause and next step are in the notice (`failureDetail`).
+        case .failed: "Speech model failed"
         }
     }
 
@@ -25,6 +26,18 @@ enum DictationStatusText {
         case .ready: .positive
         case .failed: .critical
         }
+    }
+
+    /// Shown once after the Meet agent's settings were carried over and dictation was on there.
+    static let migrationHint =
+        "Dictation was on in the old Meet agent. Turn it on here to use it in Symaira Desktop."
+
+    /// Cause and next step for a failed model load (STATE-3).
+    static func failureDetail(_ message: String) -> String {
+        var cause = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cause.isEmpty { cause = "The speech model could not be prepared" }
+        if !cause.hasSuffix(".") { cause += "." }
+        return cause + " Check your internet connection and the free space on this Mac, then choose Try Again."
     }
 
     /// How to start talking, shown while dictation is ready.
@@ -51,8 +64,15 @@ struct DictationSettingsSection: View {
             footer: "Hold the key to speak, tap it twice for hands-free, Esc cancels. "
                 + "Audio is recorded only while the key is held or hands-free is on. "
                 + "There is no history and no audio file on disk. "
-                + "Dictation is only ever started here, never by an agent or another app."
+                + "Dictation is switched on only here. Key presses that other apps post are ignored, "
+                + "but an app with Accessibility access could still fake a real key press, "
+                + "so allow Accessibility only for apps you trust."
         ) {
+            if settings.migrationHintPending, !settings.isEnabled {
+                migrationHint
+                SymairaFormDivider()
+            }
+
             SymairaFormRow(
                 "Enable dictation",
                 description: "Insert spoken text into the active window with a key press. "
@@ -82,16 +102,31 @@ struct DictationSettingsSection: View {
                 optionRows
             }
         }
-        .sheet(isPresented: $confirmingEnable) {
-            DictationEnableSheet(
-                onCancel: { confirmingEnable = false },
-                onConfirm: {
-                    confirmingEnable = false
-                    service.setEnabled(true)
-                })
+        // ACTION-6: one switch is not a sheet. ACTION-3: a consequential action is confirmed
+        // with a dialog whose primary button repeats the verb. This is the only place that
+        // starts the permission requests.
+        .confirmationDialog(
+            "Enable Dictation?", isPresented: $confirmingEnable, titleVisibility: .visible
+        ) {
+            Button("Enable Dictation") { service.setEnabled(true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "Symaira Desktop asks macOS for microphone access and downloads a speech model once. "
+                    + "Audio is recorded only while you hold the key, and speech recognition runs on this Mac."
+            )
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
-            _ in service.recheck()
+    }
+
+    // MARK: - Carried over from the Meet agent
+
+    private var migrationHint: some View {
+        VStack(alignment: .leading, spacing: SymairaSpacing.small) {
+            SymairaNotice(
+                message: DictationStatusText.migrationHint, tone: .informative,
+                onDismiss: { settings.dismissMigrationHint() })
+            Button("Turn On Dictation…") { confirmingEnable = true }
+                .symairaButtonStyle(.secondary)
         }
     }
 
@@ -144,8 +179,19 @@ struct DictationSettingsSection: View {
                 description: "Downloaded the first time dictation is enabled. This can take a moment."
             ) {
                 ProgressView(value: progress)
+                    .progressViewStyle(SymairaProgressStyle())
                     .frame(width: 140)
                     .accessibilityLabel("Speech model download progress")
+                    .accessibilityValue("\(Int((progress * 100).rounded())) percent")
+            }
+        case .failed(let message):
+            SymairaFormDivider()
+            VStack(alignment: .leading, spacing: SymairaSpacing.small) {
+                SymairaNotice(
+                    title: "Speech Model Failed",
+                    message: DictationStatusText.failureDetail(message), tone: .critical)
+                Button("Try Again") { service.retry() }
+                    .symairaButtonStyle(.secondary)
             }
         case .ready:
             SymairaFormDivider()
@@ -155,7 +201,7 @@ struct DictationSettingsSection: View {
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 260, alignment: .trailing)
             }
-        case .off, .failed:
+        case .off:
             EmptyView()
         }
     }
@@ -166,21 +212,20 @@ struct DictationSettingsSection: View {
             "Key",
             description: "Set the Globe key to \"Do Nothing\" in the keyboard settings."
         ) {
-            Picker("Key", selection: $settings.hotkey) {
-                ForEach(DictationHotkey.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .labelsHidden()
-            .frame(width: 180)
+            SymairaSegmentedControl(
+                "Key", selection: $settings.hotkey,
+                options: DictationHotkey.allCases.map { (value: $0, label: $0.shortTitle) })
         }
 
         SymairaFormDivider()
 
-        SymairaFormRow("Speech recognition", description: "Parakeet runs locally on the Neural Engine.") {
-            Picker("Speech recognition", selection: $settings.engine) {
-                ForEach(DictationEngineChoice.allCases) { Text($0.title).tag($0) }
-            }
-            .labelsHidden()
-            .frame(width: 220)
+        SymairaFormRow(
+            "Speech recognition",
+            description: "Parakeet (recommended) runs locally on the Neural Engine. WhisperKit is the fallback."
+        ) {
+            SymairaSegmentedControl(
+                "Speech recognition", selection: $settings.engine,
+                options: DictationEngineChoice.allCases.map { (value: $0, label: $0.shortTitle) })
         }
 
         SymairaFormDivider()
@@ -213,34 +258,5 @@ struct DictationSettingsSection: View {
             ?? "No vault is active, so there is no vocabulary."
         return "Optional override. Reads .symdesk/dictation/dictionary.md and corrections.md. "
             + "Empty uses the vault open in Desktop. " + source
-    }
-}
-
-/// What the user agrees to before dictation is switched on.
-struct DictationEnableSheet: View {
-    let onCancel: () -> Void
-    let onConfirm: () -> Void
-
-    var body: some View {
-        SymairaSheetScaffold(
-            title: "Enable Dictation",
-            dismiss: onCancel,
-            primaryTitle: "Enable",
-            primary: onConfirm
-        ) {
-            Text(
-                "Symaira Desktop asks macOS for microphone access now. "
-                    + "Accessibility access, which is needed to detect the key and insert text, "
-                    + "is granted in System Settings afterwards."
-            )
-            .symairaText(.body)
-            Text(
-                "Audio is recorded only while you hold the key or have hands-free on. "
-                    + "Speech recognition runs on this Mac. "
-                    + "The first time, the speech model is downloaded."
-            )
-            .symairaText(.secondary)
-        }
-        .frame(width: 420, height: 300)
     }
 }

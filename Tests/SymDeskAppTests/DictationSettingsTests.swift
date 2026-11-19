@@ -89,7 +89,11 @@ final class DictationSettingsTests: XCTestCase {
         ]
         let texts =
             reasons.map(DictationHints.cardTitle(for:)) + notices.map(DictationHints.message(for:))
-            + [DictationStatusText.hint(hotkey: .fn), LegacyAgent.message(for: .installed)]
+            + [
+                DictationStatusText.hint(hotkey: .fn), LegacyAgent.message(for: .installed),
+                DictationStatusText.failureDetail("The model download failed."),
+                DictationStatusText.migrationHint,
+            ]
         for text in texts {
             XCTAssertFalse(text.contains("\u{2014}"), "em dash in: \(text)")
             XCTAssertFalse(text.contains("\u{2013}"), "en dash in: \(text)")
@@ -106,6 +110,35 @@ final class DictationSettingsTests: XCTestCase {
             XCTAssertFalse(DictationStatusText.label(for: status).isEmpty)
             _ = DictationStatusText.tone(for: status)
         }
-        XCTAssertEqual(DictationStatusText.label(for: .failed("boom")), "boom")
+        // The label stays short; cause and next step live in the notice.
+        XCTAssertEqual(DictationStatusText.label(for: .failed("boom")), "Speech model failed")
+        XCTAssertEqual(DictationStatusText.tone(for: .failed("boom")), .critical)
+    }
+
+    func testAFailureNamesTheCauseAndTheNextStep() {
+        let detail = DictationStatusText.failureDetail("The model download failed.")
+        XCTAssertTrue(detail.contains("The model download failed."))
+        XCTAssertTrue(detail.contains("Try Again"), detail)
+        // A cause without a final stop still reads as sentences.
+        XCTAssertTrue(DictationStatusText.failureDetail("offline").contains("offline."))
+    }
+
+    func testTheMigrationHintSaysWhereToTurnItOn() {
+        XCTAssertEqual(
+            DictationStatusText.migrationHint,
+            "Dictation was on in the old Meet agent. Turn it on here to use it in Symaira Desktop.")
+    }
+
+    func testTheTwoOptionPickersHaveShortSegmentTitles() {
+        for hotkey in DictationHotkey.allCases {
+            XCTAssertLessThanOrEqual(hotkey.shortTitle.count, 14, hotkey.shortTitle)
+        }
+        for engine in DictationEngineChoice.allCases {
+            XCTAssertLessThanOrEqual(engine.shortTitle.count, 14, engine.shortTitle)
+        }
+        XCTAssertEqual(DictationHotkey.allCases.count, 2)
+        XCTAssertEqual(DictationEngineChoice.allCases.count, 2)
+        XCTAssertEqual(DictationEngineChoice.parakeet.shortTitle, "Parakeet")
+        XCTAssertEqual(DictationEngineChoice.whisperKit.shortTitle, "WhisperKit")
     }
 }

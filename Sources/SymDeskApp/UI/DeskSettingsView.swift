@@ -6,13 +6,15 @@ import SymDeskCore
 enum DeskPreferenceKey {
     /// Added with the CoreKit workspace; the app was dark-only before.
     static let appearance = "symdesk.appearance"
+    /// `DeskSettingsTab` the Settings window opens on; in-app links write it before opening Settings.
+    static let selectedSettingsTab = "settings.selectedTab"
 }
 
 /// Content of the native Settings window (GUIDELINES SHELL-7). The tab is
 /// persisted so in-app links ("Rules", "Search Index", "Companion Tools")
 /// can open the window on the right page.
 struct DeskSettingsView: View {
-    @AppStorage("settings.selectedTab") private var selectedTab: DeskSettingsTab = .general
+    @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var selectedTab: DeskSettingsTab = .general
 
     var body: some View {
         TabView(selection: $selectedTab) {

@@ -108,6 +108,7 @@ struct LegacyAgentNoticeView: View {
                         tone: notice == .running ? .warning : .informative,
                         onDismiss: notice == .installed ? { dismissed = true } : nil)
                     HStack(spacing: SymairaSpacing.small) {
+                        // Known CoreKit gap: no shared menu-button component; a bare Menu in button style.
                         Menu("Open Privacy Settings") {
                             ForEach(LegacyAgent.PrivacyPane.allCases, id: \.self) { pane in
                                 Button(pane.title) {

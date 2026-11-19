@@ -17,7 +17,7 @@ struct ContentView: View {
 
     @StateObject private var model = ContentViewModel()
     @AppStorage("isBlockMode") private var isBlockMode = false
-    @AppStorage("settings.selectedTab") private var settingsTab: DeskSettingsTab = .general
+    @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var settingsTab: DeskSettingsTab = .general
     @State private var sidebar = SymairaSidebarState()
     @State private var topography = SymairaTopoModel()
 

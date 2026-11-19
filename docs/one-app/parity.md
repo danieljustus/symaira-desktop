@@ -1,0 +1,90 @@
+# One app: parity list (Abgleichliste)
+
+Every feature of the Brain macOS and iOS apps, its new place in the Desktop apps, and its status. Source detail is in
+`inventory.md`; the target structure is in `navigation.md`. Status values:
+
+- **keep** — moves as is (the page or code is reused; copy adapted only for the new product name).
+- **merge** — folds into an existing Desktop feature; one implementation remains.
+- **change** — keeps the function but the behavior changes (reason given).
+- **drop** — removed, with a reason.
+
+**LOSS** in the last column marks a row whose removal or weakening would lose a function; those rows need Daniel's decision and
+the proposal is to keep the function (the proposal is stated in the row). Section 3 lists them together.
+
+## 1. macOS
+
+| # | Brain feature (source) | New place in the Desktop app | Status | Loss? |
+| --- | --- | --- | --- | --- |
+| M1 | Overview: gateway health tiles and attention notice (`OverviewSections.swift:7-77`) | Agents ▸ Overview | keep | |
+| M2 | Overview: Initialize Symaira Brain, `symbrain init` (`OverviewPage.swift:53,106`) | Agents ▸ Overview; also offered in Settings ▸ Agents while not initialized | keep | |
+| M3 | Overview: External Services list with versions and install hints (`:81-93`) | Agents ▸ Overview | keep (the vault row links to the Credentials area) | |
+| M4 | Overview: Harnesses summary (`:95-104`) | Agents ▸ Overview | keep | |
+| M5 | Overview: Optional Modules rows and module sheets: switch state, managed binary and provenance, profile exposure, Operate doctor and version check, Scope scan (`:106-130`, `ModuleSheet.swift:24-119`) | Agents ▸ Overview "Capabilities" (Browse row added, display only) | keep | |
+| M6 | Module sheet: "Build From Source" with checkout picker and `symbrain setup --from-source … --modules …` (`ModuleSheet.swift:181-206`, `ModuleSourceBuild.swift:64-65`) | Agents ▸ Overview ▸ Capabilities, until a release that bundles the modules is published and verified (contract section 10: managed download and per-module install choice retire then) | keep for now, drop after bundling is verified | **LOSS if dropped early**: it is the only GUI route to install Operate/Scope today. Keep until the built-in release exists |
+| M7 | Overview: enabling a module is a copyable command `symbrain config set modules.<m> true` (`OperateViewModel.swift:312`, `ModuleSheet.swift:141`) | same sheet; a real switch is a later package once built-in delivery is published | keep | |
+| M8 | Overview: Configuration card with three folders and Create Folder (`:132-161`) | Agents ▸ Overview | keep | |
+| M9 | Overview: Recent Activity, six rows, link to Activity (`:163-190`) | Agents ▸ Overview | keep | |
+| M10 | Missing-CLI diagnostic "Searched Locations" (`OverviewPage.swift:142`, `SymBrainClient.swift:65-93`) | Agents ▸ Overview and Settings ▸ Agents | keep (rewrite the text for the bundle-first order, `module-plan.md` section 3) | |
+| M11 | Harnesses: list with status, Install / Change Profile menu, preview sheet, Uninstall with alert (`HarnessesPage.swift`, `HarnessRows.swift`, `HarnessPreviewSheet.swift`) | Agents ▸ Harnesses | keep | |
+| M12 | Harnesses: Sync Harnesses, Dry Run toggle (default on, persisted `syncDryRun`), live sync confirmation (`HarnessesPage.swift:16-100`) | Agents ▸ Harnesses | keep; key renamed `brain.syncDryRun` with one-time migration | |
+| M13 | Harnesses: instruction-only harness section (`:157-163`) | Agents ▸ Harnesses | keep | |
+| M14 | Profiles: cards, per-server exposure, Show Tools, New Profile sheet with template, Delete (`ProfilesPage.swift`, `NewProfileSheet.swift`) | Agents ▸ Profiles | keep | |
+| M15 | Memory: Memories table, search, scope filter, New Memory (kind, staged), delete (`MemoryPage.swift`, `MemorySections.swift`) | Agents ▸ Memory | keep | |
+| M16 | Memory: Rules, Queries (query log), Health (doctor) (`MemoryPage.swift:14-23`) | Agents ▸ Memory sections | keep | |
+| M17 | Skills: Library, Installs with sync preview and confirmed sync, Log, Health (`SkillsPage.swift:14-208`) | Agents ▸ Skills | keep | |
+| M18 | Activity: audit log table with server and profile filters (`ActivityPage.swift`) | Agents ▸ Activity | keep | |
+| M19 | Credentials: availability states, install hint for `symvault` (`CredentialsPage.swift:93-111`) | Credentials area | keep | |
+| M20 | Credentials: unlock with passphrase over stdin and session length, Lock Vault (`:139-183`, `VaultClient.swift:119-143`) | Credentials area | keep | |
+| M21 | Credentials: Entries table, search, detail column, context menu Copy Path / Delete (`CredentialEntries.swift`) | Credentials area ▸ Entries | keep | |
+| M22 | Credentials: create (with password generator, type, auto-rotate), edit, delete with verification (`CredentialSheets.swift`, `VaultClient.swift:165-279`) | Credentials area ▸ Entries | change: edit must not prefill secrets from a revealed read (see M24) | |
+| M23 | Credentials: masked fields, per-field Show and Hide, 30 s auto-hide (`CredentialEntries.swift:140-173`, `ModuleViewModels.swift:823-847`) | Credentials area ▸ Entries | **change**: every reveal needs a per-operation approval by `symvault` (contract section 10 condition: the Desktop app renders untrusted content) | **LOSS** until symvault ships the approval contract; proposal: keep the function behind the approval, and until then keep reveal available in the existing Vault app (it stays supported until the section 3 gate passes) |
+| M24 | Credentials: copy of a revealed field and of a TOTP code with concealed 30 s clipboard (`ModuleViewModels.swift:898-921,1100-1166`) | Credentials area ▸ Entries | **change**: same approval gate as M23 | **LOSS** until approvals exist; same proposal |
+| M25 | Credentials: TOTP code display with countdown (`CredentialEntries.swift:84-95`) | Credentials area ▸ Entries | **change**: approval gate | **LOSS** until approvals exist; same proposal |
+| M26 | Credentials: Requests (pending agent approvals) with explicit review step and Allow Read / Allow Write / Deny (`CredentialRequests.swift:11-90`, `VaultClient.swift:301-312`) | Credentials area ▸ Requests | keep (human privilege lives only in this GUI path, never in an agent profile) | |
+| M27 | Credentials: Import (choose files, preview, stage for review, mark reviewed, import reviewed batch) (`CredentialRequests.swift:100-200`, `VaultClient.swift:421-454`) | Credentials area ▸ Import | keep | |
+| M28 | Credentials: vault initialization, backup/export, recovery, grants | **not in the Brain page**; `VaultClient.swift` has no such command | n/a (inventory item for the section 3 retirement gate, A4) | not a loss of the Brain app; a gap for retiring the Vault app |
+| M29 | Settings: appearance picker, key `symbrain_appearance` (`SettingsView.swift:31-36`) | Desktop's existing picker, key `symdesk.appearance` | merge (value migrated once only if Desktop's key is unset) | |
+| M30 | Settings: CLI status, CLI path override, Use Auto-Detect, Apply Path (`:54-84`) | Settings ▸ Agents ▸ Connection | keep; key `brain.binaryPathOverride` (migrated) | |
+| M31 | Settings: Check on Launch, Check for Updates, Skip, Install, Relaunch (`:94-140`, `ViewModels.swift:235-330`) | Settings ▸ General ▸ Updates, retargeted to `symaira-desktop` releases | merge (Desktop has no in-app update path; the Brain implementation becomes the single one) | **LOSS if dropped**: Brain users would lose in-app updates; proposal: keep (retarget) |
+| M32 | Settings: About with app, CLI, platform and JSON schema versions (`:144-162`) | Settings ▸ General ▸ About (one block for app, `symdesk`, `symbrain`, platform) | merge | |
+| M33 | Sidebar CLI reachability status line (`BrainWorkspace.swift:65-73`, `AppStatus.swift`) | Agents area status line | keep | |
+| M34 | Window: second window with ⇧⌘N New Window (`FocusedActions.swift:78`) | one app window; Desktop deliberately replaced New Window with New Note (`SymDeskApp.swift:101-103`) | change (keep only if the d3b1 lifecycle allows a second window) | **LOSS** (minor); proposal: keep if safe, otherwise accept the drop |
+| M35 | Menu: ⌘N page primary action, ⌘R Refresh (`FocusedActions.swift:66-87`) | merged command group (`navigation.md` section 5) | merge | |
+| M36 | Menu: ⌘1 to ⌘7 destinations (`SymBrainApp.swift:71`) | `SymairaCommands` over the selected area's destinations | merge | |
+| M37 | Persisted destination `brain.destination` (`BrainWorkspace.swift:11`) | `desk.area`, `desk.destination.<area>` | drop (window state, not user data) | |
+| M38 | Window minimum 960 x 600 (`SymBrainApp.swift:57`) | Desktop's 840 x 560 | drop (shell rule SHELL-4) | |
+| M39 | Product icon and name "Symaira Brain" in the sidebar header (`BrainWorkspace.swift:37-48`) | Agents area title "Agents"; the product is Symaira Desktop | drop | |
+| M40 | Separate app identity: `com.symaira.brain`, "Symaira Brain.app", cask `symbrain`, Dock icon | `com.symaira.desktop` / "Symaira Desktop" | drop (contract section 10; stub cask per A5; store record is a maintainer decision) | **LOSS** only for users who run Brain **without** Desktop's vault onboarding; handled by D3 (Agents and Credentials usable without a vault) |
+| M41 | macOS 14 support of the Brain GUI (`brain/project.yml:38,69,95`) | Desktop requires macOS 15 (`project.yml:5`) | change | **LOSS** for Sonoma users of the GUI (the CLI keeps working); proposal: accept, state it in the release notes. Note the Desktop cask still says `depends_on macos: :sonoma` while the app needs 15 (`Casks/symdesk-app.rb`, `project.yml:5`): fix independently |
+| M42 | Brain app works with **no** vault, no document store | Desktop shows onboarding and a "core unavailable" screen before anything (`SymDeskApp.swift:22-31`, `ContentView.swift:26-29`) | change | **LOSS** unless the gate is relaxed: proposal "Continue Without a Vault" and area-independent readiness (D3) |
+| M43 | SymBrainCore tests (13 files) and the contract scheme with real `symbrain` (`brain/project.yml:155-166`) | `SymBrainCoreTests` target in the Desktop project | keep | |
+| M44 | Unused `SymairaDaemonKit` dependency (`brain/project.yml:33,58,89`) | not carried over | drop (no import found) | |
+
+## 2. iOS (`SymBrainMobile`, `com.symaira.brain.mobile`)
+
+| # | Brain feature (source) | New place in the Desktop iOS app | Status | Loss? |
+| --- | --- | --- | --- | --- |
+| I1 | Overview: read-only notice, State Cores, How It Works (`MobileRootView.swift:62-89`) | Settings ▸ Agents ▸ About, shown only when `agents.areaMode == on` | keep (copy adapted) | |
+| I2 | Tools: `SymairaToolRegistry.active` with MCP badge (`:94-110`) | same screen, section "Symaira Tools" | keep (adds `SymairaToolKit` to the iOS target) | |
+| I3 | Setup: six steps with copy buttons (`:114-173`) | same screen, section "Set Up on Your Mac" | keep | |
+| I4 | Three-tab shell with topography on Overview (`:34-48`) | Desktop iOS tab bar (five tabs, unchanged) | drop (no new tab; a sixth collapses into "More") | |
+| I5 | Standalone iOS app `com.symaira.brain.mobile` (App Store / TestFlight listing) | none; closes brain#409 as obsolete (coordinator's statement; I could not verify the issue text offline) | drop | **LOSS** only of a separate listing; the three screens survive. Retiring the listing is a maintainer decision |
+| I6 | iOS 17 deployment (`brain/project.yml:119`) | iOS 18 (`project.yml:198`) | change | **LOSS** for iOS 17 devices; proposal: accept (informational app only), note in release notes |
+
+## 3. Potential function losses (decisions for Daniel)
+
+1. **M23, M24, M25** — reveal, copy and TOTP of credentials lose their app-local flow and require a per-operation approval by `symvault`.
+   Recommended: keep the function; gate it on a symvault-side approval contract (D2). Until it exists the Desktop Credentials area is
+   metadata-only for those operations and the existing Vault app remains the reveal path (contract section 3: it stays supported).
+2. **M6** — Build From Source for Operate and Scope. Recommended: keep until a release that bundles the modules is published and verified.
+3. **M31** — in-app update for Brain users. Recommended: keep, retarget to the Desktop release stream.
+4. **M34** — second window (⇧⌘N). Recommended: keep if the d3b1 lifecycle allows; minor.
+5. **M40, M42** — Brain without a vault or `symdesk` core. Recommended: relax the Desktop startup gate so Agents and Credentials work without them (D3).
+6. **M41, I6** — macOS 14 and iOS 17 support end for the GUI. Recommended: accept and announce.
+7. **I5** — the separate Brain iOS listing ends. Recommended: accept; the content moves into Desktop Settings.
+
+## 4. Counts (computed from the tables above by the first word of the status column)
+
+macOS: 44 rows: keep 26, merge 5, change 7, drop 5, n/a 1 (M28, the vault gap list for A4).
+iOS: 6 rows: keep 3, change 1, drop 2.
+Rows marked LOSS: M6, M23, M24, M25, M31, M34, M40, M41, M42, I5, I6 (11 rows, seven decisions in section 3).

@@ -24,7 +24,7 @@ impl Home {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../../symbrain-managed/assets/manifest.json"))
                 .unwrap();
-        for name in ["symcockpit", "symdesk", "symvault"] {
+        for name in ["symcockpit", "symvault"] {
             let version = manifest["cores"][name]["version"]
                 .as_str()
                 .unwrap()
@@ -97,7 +97,7 @@ fn modules_flag_without_from_source_is_a_noted_no_op() {
         "{stderr}"
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["results"].as_array().unwrap().len(), 3);
+    assert_eq!(report["results"].as_array().unwrap().len(), 2);
 }
 
 #[test]

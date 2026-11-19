@@ -45,7 +45,7 @@ class SealedPinMappingTests(unittest.TestCase):
                 self.assertEqual(self.map(old_sha), new_sha)
 
     def test_leaves_unrelated_numbers_and_unchanged_pins_alone(self):
-        for text in ("10.6.2", "0.6.2.1", "x0.22.1", "version 1.0.0", self.shipped["symdesk"]["version"]):
+        for text in ("10.6.2", "0.6.2.1", "x0.22.1", "version 1.0.0"):
             with self.subTest(text=text):
                 self.assertEqual(self.map(text), text)
 
@@ -92,6 +92,58 @@ class CliAdditionsTests(unittest.TestCase):
         self.assertEqual(DIFFERENTIAL.with_cli_additions(b"anything else\n"), b"anything else\n")
         with self.assertRaises(RuntimeError):
             DIFFERENTIAL.with_cli_additions(DIFFERENTIAL._USAGE_HEADER + b"\n")
+
+
+class RetiredCoresTests(unittest.TestCase):
+    """R4: sealed doctor/setup transcripts lose exactly the retired cores' entries."""
+
+    ROOT = DIFFERENTIAL._REPO_ROOT / "rust/symbrain-cli/tests/fixtures"
+
+    def sealed_cases(self, os_name):
+        path = self.ROOT / f"rust_differential_go.{os_name}.json"
+        return json.loads(path.read_text(encoding="utf-8"))["cases"]
+
+    def test_retired_cores_are_the_declared_table_and_not_in_the_shipped_manifest(self):
+        self.assertEqual(DIFFERENTIAL.retired_binaries(), ["symdesk", "symbrowse"])
+        shipped = DIFFERENTIAL._load_cores(DIFFERENTIAL._SHIPPED_MANIFEST)
+        self.assertEqual(sorted(shipped), ["symcockpit", "symvault"])
+
+    def test_exactly_the_declared_cases_are_rewritten_in_every_sealed_transcript(self):
+        for os_name in ("darwin", "linux"):
+            rewritten = set()
+            for name, entry in self.sealed_cases(os_name).items():
+                changed = any(
+                    DIFFERENTIAL.with_retired_cores(DIFFERENTIAL._unb64(entry[stream])) != DIFFERENTIAL._unb64(entry[stream])
+                    for stream in ("stdout", "stderr")
+                )
+                files = DIFFERENTIAL._manifest_from_json(entry["manifest"]) if entry.get("manifest") else {}
+                changed = changed or DIFFERENTIAL.without_retired_files(files) != files
+                if changed:
+                    rewritten.add(name)
+            self.assertEqual(rewritten, DIFFERENTIAL.RETIRED_CORE_CASES, os_name)
+
+    def test_no_retired_core_survives_in_the_rewritten_text(self):
+        for os_name in ("darwin", "linux"):
+            for name, entry in self.sealed_cases(os_name).items():
+                for stream in ("stdout", "stderr"):
+                    text = DIFFERENTIAL.with_retired_cores(DIFFERENTIAL._unb64(entry[stream]))
+                    for binary in (b"symdesk", b"symbrowse"):
+                        self.assertNotIn(binary, text, f"{os_name}/{name}/{stream}")
+
+    def test_json_elements_keep_valid_commas_and_human_summary_follows(self):
+        text = b'{"managed_cores":[{"name":"symbrowse","pinned":"v1"},{"name":"symcockpit","pinned":"2"},{"name":"symdesk","pinned":"v3"},{"name":"symvault","pinned":"v4"}]}'
+        self.assertEqual(
+            json.loads(DIFFERENTIAL.with_retired_cores(text))["managed_cores"],
+            [{"name": "symcockpit", "pinned": "2"}, {"name": "symvault", "pinned": "v4"}],
+        )
+        human = "  ✓  symcockpit 1 (already installed)\n  ✓  symdesk 2 (already installed)\n\n0 fixed, 2 already correct\n".encode()
+        self.assertEqual(
+            DIFFERENTIAL.with_retired_cores(human),
+            "  ✓  symcockpit 1 (already installed)\n\n0 fixed, 1 already correct\n".encode(),
+        )
+
+    def test_other_text_is_untouched(self):
+        self.assertEqual(DIFFERENTIAL.with_retired_cores(b"symvault symcockpit\n"), b"symvault symcockpit\n")
 
 
 class ChildDeadlineTests(unittest.TestCase):

@@ -10,6 +10,7 @@ mod manifest;
 mod mkdir;
 mod process_status;
 mod provenance;
+mod superseded;
 mod version_probe;
 
 pub use archive::{
@@ -25,6 +26,7 @@ pub use provenance::go_io_error as format_io_error;
 pub use provenance::{
     SourceRecord, is_brain_source_install, read_provenance, read_provenance_bytes, sidecar_is_stale,
 };
+pub use superseded::{SupersededCore, superseded_cores};
 pub use symbrain_core::{GoText, go_json_string_bytes};
 
 pub use version_probe::installed_version;

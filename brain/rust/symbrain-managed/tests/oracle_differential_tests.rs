@@ -63,18 +63,21 @@ fn bare(version: &str) -> &str {
     version.strip_prefix('v').unwrap_or(version)
 }
 
-/// Reviewed repository moves: `(core, sealed repo, shipped repo)`. The Rust
-/// `symbrowse` ships with the symaira-brain release since v0.15.0, after the
-/// standalone repository was retired (#780). Everything else about the core's
-/// policy (binary, asset prefix, cosign, optional flag) must still match.
-const MOVED_REPOS: &[(&str, &str, &str)] = &[(
-    "symbrowse",
-    "danieljustus/symaira-browse",
-    "danieljustus/symaira-brain",
-)];
+/// Cores the sealed Go-era manifest lists that the shipped manifest retired
+/// (R4): `symdesk` and `symbrowse` now ship in the same release as `symbrain`,
+/// so nothing downloads them. The reviewed list is `superseded_cores()`
+/// (`assets/superseded-cores.json`); the sealed fixture itself is untouched.
+fn retired_binaries() -> Vec<String> {
+    symbrain_managed::superseded_cores()
+        .expect("superseded cores")
+        .into_iter()
+        .map(|core| core.binary)
+        .collect()
+}
 
 /// Compares the shipped manifest with the sealed Go-era oracle manifest by
-/// structure and policy, deliberately NOT by pin values (#997).
+/// structure and policy, deliberately NOT by pin values (#997). The only
+/// declared difference in the core set is the retired cores above.
 ///
 /// The sealed fixture cannot change without a re-seal, while the shipped
 /// `assets/manifest.json` is refreshed whenever a core releases. Everything that
@@ -83,10 +86,22 @@ const MOVED_REPOS: &[(&str, &str, &str)] = &[(
 /// the archive naming scheme); only the version and the sha256 digests may move.
 fn assert_embedded_manifest_matches_sealed_structure(shipped: &Manifest, sealed: &Manifest) {
     assert_eq!(shipped.schema_version, sealed.schema_version);
+    let retired = retired_binaries();
+    let expected: Vec<&String> = sealed
+        .cores
+        .iter()
+        .filter(|(_, core)| !retired.contains(&core.binary_name))
+        .map(|(name, _)| name)
+        .collect();
     assert_eq!(
         shipped.cores.keys().collect::<Vec<_>>(),
-        sealed.cores.keys().collect::<Vec<_>>(),
-        "core set"
+        expected,
+        "core set = sealed set minus the retired cores"
+    );
+    assert_eq!(
+        sealed.cores.len() - expected.len(),
+        retired.len(),
+        "every retired core is in the sealed manifest"
     );
     for (name, new) in &shipped.cores {
         let old = &sealed.cores[name];
@@ -95,12 +110,7 @@ fn assert_embedded_manifest_matches_sealed_structure(shipped: &Manifest, sealed:
             sha256: std::collections::BTreeMap::default(),
             ..core.clone()
         };
-        let mut old_policy = policy(old);
-        if let Some((_, from, to)) = MOVED_REPOS.iter().find(|(core, _, _)| core == name) {
-            assert_eq!(old.repo, *from, "{name} sealed repo");
-            old_policy.repo = (*to).to_string();
-        }
-        assert_eq!(policy(new), old_policy, "{name} policy");
+        assert_eq!(policy(new), policy(old), "{name} policy");
         assert_eq!(
             bare(&new.version).split('.').count(),
             bare(&old.version).split('.').count(),

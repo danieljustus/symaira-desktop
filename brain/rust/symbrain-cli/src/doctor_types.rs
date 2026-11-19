@@ -77,6 +77,24 @@ pub(crate) struct ManagedModuleProvenance {
     pub(crate) binary_sha256: String,
 }
 
+/// A managed copy of a core that now ships with the product.
+#[derive(Debug, Serialize)]
+pub(crate) struct SupersededCoreCheck {
+    pub(crate) name: String,
+    /// The managed copy under `~/.symaira/bin`.
+    pub(crate) path: String,
+    /// False when no bundled or Homebrew copy exists, so this one is all there is.
+    pub(crate) superseded: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) winner: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) winner_origin: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) remove_command: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) install_hint: String,
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct ManagedModuleCheck {
     pub(crate) module: String,
@@ -190,6 +208,8 @@ pub(crate) struct DoctorReport {
     pub(crate) managed_cores: Vec<ManagedCoreCheck>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) managed_modules: Vec<ManagedModuleCheck>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) superseded_cores: Vec<SupersededCoreCheck>,
     pub(crate) memory_db: MemoryDbCheck,
     pub(crate) skills_library: SkillsLibraryCheck,
     pub(crate) profiles: Vec<String>,

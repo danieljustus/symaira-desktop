@@ -597,13 +597,10 @@ def setup_correct_managed_binaries(root: Path, env: dict[str, str]) -> None:
             _write_text(path, script)
             path.chmod(0o755)
 def setup_mismatched_managed_binaries(root: Path, env: dict[str, str]) -> None:
+    # The sealed Go run mismatched `symdesk`, which the shipped manifest no longer
+    # manages (see with_retired_cores): the case keeps its name and arguments but
+    # now starts from the correct managed binaries, so it replays as an all-skipped fix.
     setup_correct_managed_binaries(root, env)
-    path = Path(env["HOME"]) / ".symaira" / "bin" / "symdesk"
-    if os.name == "nt":
-        env["SYMBRAIN_TEST_MANAGED_SYMDESK_VERSION"] = "0.0.0"
-    else:
-        _write_text(path, "#!/bin/sh\nprintf '{\"version\":\"0.0.0\"}\\n'\n")
-        path.chmod(0o755)
 def setup_failing_cosign(root: Path, env: dict[str, str]) -> None:
     setup_release_fixture(root, env)
     cosign = Path(env["PATH"]) / "cosign"
@@ -717,6 +714,73 @@ def with_cli_additions(data: bytes) -> bytes:
         note = " (macOS only)" if entry["platform"] == "macos" else ""
         lines += f"  {entry['name']:<11} {entry['short']}{note}\n".encode()
     return data.replace(_USAGE_ANCHOR, _USAGE_ANCHOR + lines, 1)
+
+
+# Declared managed-core retirements (migration/managed-core-retirement.md). `symdesk`
+# and `symbrowse` ship in the same release as `symbrain`, so the shipped managed
+# manifest no longer lists them. The sealed Go transcripts (never edited, never
+# re-recorded: that would need the retired Go toolchain) still list them in the
+# `doctor` managed-core table and in the `setup` report. Every core is processed
+# independently and printed sorted, so what the Rust binary prints is the sealed
+# output with exactly those cores' entries removed: replay applies that removal to
+# the sealed bytes (and to the sealed file listing) before comparing, and a full
+# run fails unless exactly the cases below were rewritten.
+_SUPERSEDED_CORES = _REPO_ROOT / "rust/symbrain-managed/assets/superseded-cores.json"
+RETIRED_CORE_CASES = frozenset({
+    "doctor_disabled_fix", "doctor_disabled_fix_zero", "doctor_disabled_force_release",
+    "doctor_disabled_vault_profile", "doctor_empty_human", "doctor_empty_json",
+    "doctor_empty_vault_agent", "doctor_failed_version_json", "doctor_failing_vault_handshake",
+    "doctor_global_json", "doctor_ignores_positionals", "doctor_missing_vault_profile",
+    "doctor_slow_vault_handshake", "doctor_successful_vault_handshake",
+    "doctor_unused_force_release", "doctor_unused_force_release_true",
+    "setup_cosign_command_fail_json", "setup_fix_correct_human", "setup_fix_correct_json",
+    "setup_fix_mismatched_json", "setup_install_cosign_fail_json", "setup_install_human", "setup_install_json",
+    "setup_lone_hyphen",
+})
+
+
+def retired_binaries() -> list[str]:
+    document = json.loads(_SUPERSEDED_CORES.read_text(encoding="utf-8"))
+    if document["schema_version"] != 1:
+        raise RuntimeError("unsupported superseded-cores schema_version")
+    return [entry["binary"] for entry in document["cores"]]
+
+
+def _drop_json_element(data: bytes, element: bytes) -> bytes:
+    """Removes every array element matching `element`, together with its comma."""
+    for pattern in (b"," + element, element + b","):
+        data = re.sub(pattern, b"", data)
+    return data
+
+
+def with_retired_cores(data: bytes, binaries: list[str] | None = None) -> bytes:
+    """`data` without the doctor/setup entries of the retired managed cores."""
+    for binary in binaries if binaries is not None else retired_binaries():
+        name = re.escape(binary).encode()
+        # JSON: `{"name":"symdesk",...}` array elements and `"symdesk: ..."` error strings.
+        data = _drop_json_element(data, rb'\{"name":"' + name + rb'"[^{}]*\}')
+        data = _drop_json_element(data, rb'"' + name + rb': (?:[^"\\]|\\.)*"')
+        # Human `doctor` table lines.
+        data = re.sub(rb"^    \S+  " + name + rb" .*\n", b"", data, flags=re.M)
+        # Human `setup` lines move the `N fixed, M already correct` summary of `--fix`.
+        already = len(re.findall(rb"^  \S+  " + name + rb" \S+ \(already installed\)$", data, flags=re.M))
+        repaired = len(re.findall(rb"^  \S+  " + name + rb" \S+ \(repaired\)$", data, flags=re.M))
+        data = re.sub(rb"^  \S+  " + name + rb"[ :].*\n", b"", data, flags=re.M)
+        data = re.sub(rb"^WARNING: skipping cosign verification for " + name + rb"_.*\n", b"", data, flags=re.M)
+        if already or repaired:
+            data = re.sub(
+                rb"(\d+) fixed, (\d+) already correct",
+                lambda m: b"%d fixed, %d already correct" % (int(m[1]) - repaired, int(m[2]) - already),
+                data,
+            )
+    return data
+
+
+def without_retired_files(files: dict, binaries: list[str] | None = None) -> dict:
+    """The sealed file listing without the retired cores' binaries and sidecars."""
+    names = binaries if binaries is not None else retired_binaries()
+    retired = {f"home/.symaira/bin/{name}{suffix}" for name in names for suffix in ("", ".provenance.json")}
+    return {path: entry for path, entry in files.items() if path not in retired}
 
 
 def _version_without_tag(version: str) -> str:
@@ -6210,6 +6274,8 @@ def main() -> int:
     failures: list[str] = []
     known_gaps: list[str] = []
     usage_rewritten: set[str] = set()
+    retired_rewritten: set[str] = set()
+    retired = retired_binaries() if mode == "replay" else []
     def windows_skip_reason(case: Case) -> str | None:
         if os.name != "nt":
             return None
@@ -6286,6 +6352,10 @@ def main() -> int:
                     entry = recorded[case.name]
                     sealed_out = map_sealed_pins(_unb64(entry["stdout"]), pin_substitutions)
                     sealed_err = map_sealed_pins(_unb64(entry["stderr"]), pin_substitutions)
+                    unretired = (sealed_out, sealed_err)
+                    sealed_out, sealed_err = with_retired_cores(sealed_out, retired), with_retired_cores(sealed_err, retired)
+                    if (sealed_out, sealed_err) != unretired:
+                        retired_rewritten.add(case.name)
                     go_out, go_err = with_cli_additions(sealed_out), with_cli_additions(sealed_err)
                     if (go_out, go_err) != (sealed_out, sealed_err):
                         usage_rewritten.add(case.name)
@@ -6503,6 +6573,10 @@ def main() -> int:
                             path: (kind, perm, map_sealed_pins(content, pin_substitutions))
                             for path, (kind, perm, content) in go_manifest.items()
                         }
+                        unretired_files = go_manifest
+                        go_manifest = without_retired_files(go_manifest, retired)
+                        if go_manifest != unretired_files:
+                            retired_rewritten.add(case.name)
                     rust_manifest = get_fs_manifest(rust_root)
                     if go_manifest != rust_manifest:
                         failures.append(
@@ -6547,6 +6621,13 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+    if mode == "replay" and not case_prefix and not excluded_prefixes:
+        if retired_rewritten != RETIRED_CORE_CASES:
+            print(
+                f"FAIL: managed-core retirement rewrote {sorted(retired_rewritten)}, expected exactly {sorted(RETIRED_CORE_CASES)}",
+                file=sys.stderr,
+            )
+            return 1
     if mode == "record":
         assert fixture_path is not None
         document = {

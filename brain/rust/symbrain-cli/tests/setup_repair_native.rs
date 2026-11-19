@@ -77,7 +77,7 @@ fn source_installs_are_preserved_without_a_go_binary_or_release_host() {
         assert!(output.stderr.is_empty());
         if flags.iter().any(|flag| flag.starts_with("--json")) {
             let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(report["results"].as_array().unwrap().len(), 3);
+            assert_eq!(report["results"].as_array().unwrap().len(), 2);
             assert!(
                 report["results"]
                     .as_array()
@@ -89,7 +89,7 @@ fn source_installs_are_preserved_without_a_go_binary_or_release_host() {
         } else {
             let text = String::from_utf8(output.stdout).unwrap();
             assert!(text.contains("brain-source build; use --force-release to replace"));
-            assert!(text.ends_with("\n0 fixed, 3 already correct\n"));
+            assert!(text.ends_with("\n0 fixed, 2 already correct\n"));
         }
         assert_eq!(
             snapshot(&bin),

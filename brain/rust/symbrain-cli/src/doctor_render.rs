@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use super::doctor_types::{
     ConfigCheck, DirCheck, DoctorReport, HarnessCheck, LinkCheck, MemoryDbCheck, PendingBackup,
-    ProfileHandshake, ServerCheck, SkillsLibraryCheck,
+    ProfileHandshake, ServerCheck, SkillsLibraryCheck, SupersededCoreCheck,
 };
 
 pub(super) fn human(w: &mut dyn Write, report: &DoctorReport) -> io::Result<()> {
@@ -53,6 +53,7 @@ pub(super) fn human(w: &mut dyn Write, report: &DoctorReport) -> io::Result<()> 
             }
         }
     }
+    superseded_cores(w, &report.superseded_cores)?;
     writeln!(w)?;
     if report.profiles.is_empty() {
         writeln!(
@@ -97,6 +98,32 @@ pub(super) fn human(w: &mut dyn Write, report: &DoctorReport) -> io::Result<()> 
                 w,
                 "    !  {:<8} {}: {}",
                 degradation.server, degradation.level, degradation.reason
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn superseded_cores(w: &mut dyn Write, cores: &[SupersededCoreCheck]) -> io::Result<()> {
+    if cores.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        w,
+        "  superseded managed copies (no longer downloaded or updated; never removed automatically):"
+    )?;
+    for core in cores {
+        if core.superseded {
+            writeln!(
+                w,
+                "    !  {:<10} {} is superseded by {} ({}) — remove it with: {}",
+                core.name, core.path, core.winner, core.winner_origin, core.remove_command
+            )?;
+        } else {
+            writeln!(
+                w,
+                "    →  {:<10} {} is the only copy and is no longer updated — install the shipped one with `{}`, then remove this copy",
+                core.name, core.path, core.install_hint
             )?;
         }
     }

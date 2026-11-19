@@ -13,7 +13,9 @@ mod config;
 pub(crate) use config::enabled_cores;
 
 /// Optional cores setup would download: the config selection minus the
-/// workers that ship beside `symbrain`, which are noted instead.
+/// workers that ship beside `symbrain`, which are noted instead. The managed
+/// manifest no longer lists any optional core, so what remains is not
+/// downloaded either; that is noted too.
 fn installable_cores(
     stderr: &mut dyn Write,
 ) -> Result<BTreeMap<String, bool>, config::ConfigError> {
@@ -23,6 +25,12 @@ fn installable_cores(
         let _ = writeln!(
             stderr,
             "symbrain setup: {binary} ships with symbrain and is not downloaded; modules.{module} is deprecated and no longer needed"
+        );
+    }
+    for binary in remaining.keys() {
+        let _ = writeln!(
+            stderr,
+            "symbrain setup: {binary} is not downloaded any more and was not found beside symbrain; it ships in the symbrain release (brew install danieljustus/tap/symbrain)"
         );
     }
     Ok(remaining)
@@ -123,6 +131,9 @@ fn run_setup(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) 
             stdout,
             stderr,
         );
+    }
+    for note in crate::doctor_cli::doctor_superseded::leftover_notes(&bin_dir) {
+        let _ = writeln!(stderr, "{note}");
     }
     if !parsed.modules.is_empty() {
         // Browse, Operate and Scope ship with symbrain; without --from-source

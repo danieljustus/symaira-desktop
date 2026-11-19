@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "cores": [
+    {
+      "binary": "symdesk",
+      "ships_with": "symdesk",
+      "homebrew_formula": "symdesk"
+    },
+    {
+      "binary": "symbrowse",
+      "ships_with": "symbrain",
+      "homebrew_formula": "symbrain"
+    }
+  ]
+}

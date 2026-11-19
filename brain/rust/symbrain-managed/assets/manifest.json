@@ -24,31 +24,6 @@
       },
       "platforms": ["darwin"],
       "asset_arch": "universal"
-    },
-    "symdesk": {
-      "version": "v0.13.2",
-      "repo": "danieljustus/symaira-desktop",
-      "binary_name": "symdesk",
-      "asset_prefix": "symaira-desktop",
-      "has_cosign": true,
-      "sha256": {
-        "symaira-desktop_0.13.2_darwin_arm64.tar.gz": "134c6e64f47e363d4fbc980a4abfad0908bb0c26c996ee4a641a4142184a2edf",
-        "symaira-desktop_0.13.2_linux_amd64.tar.gz": "22533c85b04421f41c726015a2ccb7dad94e898b5929a47b83465efbfd251f74",
-        "symaira-desktop_0.13.2_linux_arm64.tar.gz": "b591018701329563ef26818298b7405931721a9e11b3b5a59877871ce0b4c037"
-      }
-    },
-    "symbrowse": {
-      "version": "v0.16.0",
-      "repo": "danieljustus/symaira-brain",
-      "binary_name": "symbrowse",
-      "asset_prefix": "symbrowse",
-      "has_cosign": true,
-      "optional": true,
-      "sha256": {
-        "symbrowse_0.16.0_darwin_arm64.tar.gz": "ef34fde73635d23b06f9d04ad80e53cb93ae8258a9e39289e87de1fc792a27df",
-        "symbrowse_0.16.0_linux_amd64.tar.gz": "c52d73251f99e6d4e15d305492b27e113db386cf00495468eb4624e735575f71",
-        "symbrowse_0.16.0_linux_arm64.tar.gz": "79125c1e5ae9a08f2496a0f6651bc942286134e59e4293eba6de09c52e8b8d4c"
-      }
     }
   }
 }

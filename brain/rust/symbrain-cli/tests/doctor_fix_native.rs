@@ -93,8 +93,8 @@ fn doctor_repair_preserves_source_and_corruption_and_continues_failures() {
             "doctor --fix complete repaired=0 skipped={attempted} failed=0"
         )));
         assert!(
-            text.contains("binary=symbrowse"),
-            "optional core was omitted: {text}"
+            !text.contains("binary=symbrowse") && !text.contains("binary=symdesk"),
+            "symbrowse and symdesk are no longer managed cores: {text}"
         );
         if index == 0 {
             assert!(text.contains("receiver_commit=\"fixture commit=123\""));

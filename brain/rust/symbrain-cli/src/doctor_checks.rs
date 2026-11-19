@@ -38,6 +38,7 @@ pub(super) fn run_checks(vault_agent: &str) -> DoctorReport {
         servers: check_servers(&managed_dir),
         managed_cores: check_managed_cores(&managed_dir),
         managed_modules: check_managed_modules(&managed_dir),
+        superseded_cores: super::doctor_superseded::check_superseded_cores(&managed_dir),
         memory_db: check_memory_db(),
         skills_library: check_skills_library(),
         profiles,

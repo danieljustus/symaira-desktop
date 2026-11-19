@@ -272,21 +272,45 @@ fn archive_extension(os: &str) -> &'static str {
 mod tests {
     use super::*;
 
+    fn optional_fixture() -> Manifest {
+        Manifest::parse(
+            br#"{"schema_version":1,"cores":{
+                "required":{"version":"1.0.0","repo":"o/r","binary_name":"required","asset_prefix":"r","has_cosign":false},
+                "extra":{"version":"1.0.0","repo":"o/e","binary_name":"extra","asset_prefix":"e","has_cosign":false,"optional":true}
+            }}"#,
+        )
+        .unwrap()
+    }
+
     #[test]
     fn active_cores_defaults_to_mandatory_only() {
-        let manifest = Manifest::load_embedded().unwrap();
-        let empty = BTreeMap::new();
-        let active = manifest.active_cores(&empty);
-        assert!(!active.contains_key("symbrowse"));
-        assert!(active.contains_key("symvault"));
+        let manifest = optional_fixture();
+        let active = manifest.active_cores(&BTreeMap::new());
+        assert!(!active.contains_key("extra"));
+        assert!(active.contains_key("required"));
     }
 
     #[test]
     fn active_cores_honors_explicit_false_and_true() {
+        let manifest = optional_fixture();
+        let disabled = BTreeMap::from([("extra".to_string(), false)]);
+        assert!(!manifest.active_cores(&disabled).contains_key("extra"));
+        let enabled = BTreeMap::from([("extra".to_string(), true)]);
+        assert!(manifest.active_cores(&enabled).contains_key("extra"));
+    }
+
+    #[test]
+    fn embedded_manifest_lists_only_the_separate_products() {
         let manifest = Manifest::load_embedded().unwrap();
-        let disabled = BTreeMap::from([("symbrowse".to_string(), false)]);
-        assert!(!manifest.active_cores(&disabled).contains_key("symbrowse"));
-        let enabled = BTreeMap::from([("symbrowse".to_string(), true)]);
-        assert!(manifest.active_cores(&enabled).contains_key("symbrowse"));
+        let names: Vec<_> = manifest.cores.keys().map(String::as_str).collect();
+        assert_eq!(names, ["symcockpit", "symvault"]);
+        assert!(manifest.cores.values().all(|core| !core.optional));
+        for core in manifest.cores.values() {
+            assert!(
+                !core.sha256.is_empty(),
+                "{} has pinned archives",
+                core.binary_name
+            );
+        }
     }
 }

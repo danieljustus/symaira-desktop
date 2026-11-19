@@ -20,7 +20,7 @@ fn setup_fix_uses_native_noop_when_all_managed_versions_match() {
     // Versions come from the shipped manifest, so a pin refresh needs no test edit.
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../symbrain-managed/assets/manifest.json")).unwrap();
-    for name in ["symcockpit", "symdesk", "symvault"] {
+    for name in ["symcockpit", "symvault"] {
         let version = manifest["cores"][name]["version"]
             .as_str()
             .unwrap()
@@ -54,7 +54,7 @@ fn setup_fix_uses_native_noop_when_all_managed_versions_match() {
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     assert!(output.stderr.is_empty(), "stderr: {:?}", output.stderr);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["results"].as_array().unwrap().len(), 3);
+    assert_eq!(report["results"].as_array().unwrap().len(), 2);
     assert!(
         report["results"]
             .as_array()

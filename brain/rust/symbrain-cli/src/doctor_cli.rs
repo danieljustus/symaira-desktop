@@ -27,6 +27,8 @@ mod doctor_fix;
 mod doctor_links;
 #[path = "doctor_process.rs"]
 pub(crate) mod doctor_process;
+#[path = "doctor_superseded.rs"]
+pub(crate) mod doctor_superseded;
 #[path = "doctor_types.rs"]
 mod doctor_types;
 

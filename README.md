@@ -179,7 +179,7 @@ symdesk recipe validate .symdesk/recipes/daily.yml  # validate automation withou
 symdesk recipe run .symdesk/recipes/daily.yml       # stage runner proposals for review
 symdesk recipe diff <run-id>                         # inspect proposed files
 symdesk recipe accept <run-id>                       # apply an approved proposal
-symdesk mcp                    # stdio MCP server for agents: vault tools plus the project-journal `room_*` tools (one registration; `--allow-write` enables the mutating ones)
+symdesk mcp                    # stdio MCP server for agents: vault tools plus the project-journal `room_*` tools (one registration; `--allow-write` enables the mutating ones, incl. the former `symingest` write tools; mapping and omissions: docs/mcp-ingest-migration.md)
 symdesk serve                  # authenticated self-hosted API + durable queue
 symdesk worker --server ...    # remote Tesseract/Ollama OCR worker
 symdesk doctor                 # health check
@@ -190,6 +190,18 @@ symdesk config set <key> <value>  # update a config value
 symdesk config init            # create the default config file
 symdesk version --json         # {"tool":"symdesk","version":...,"schema_version":1}
 ```
+
+## MCP: the former `symingest` tools
+
+`symdesk mcp` is read-only by default: it lists `list_jobs` and `list_rules` (plus the
+read tools). Register `symdesk mcp --allow-write` to get the write tools of the retired
+`symingest mcp`: `ingest_file`, `retry_job`, `reocr`, `add_rule`, `delete_rule`,
+`split_pdf`, `merge_pdf`, `rotate_pdf` and `import_paperless` (the Paperless-ngx API
+import; the instance URL and the token reference come from the server environment, not
+from the tool call). `start_watch` and `stop_watch` are **not** offered: the Rust port has
+no ingest worker to delegate to, and a watch tied to one MCP session is the wrong
+contract. Name mapping, argument differences and the reasoning:
+[docs/mcp-ingest-migration.md](docs/mcp-ingest-migration.md).
 
 ## CLI sample
 

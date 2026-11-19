@@ -15,16 +15,24 @@ Same rule as [cli-additions.md](cli-additions.md), applied to `symdesk mcp`.
 
 ## The table
 
-Per entry: `name`, `mode` (`read-only` | `write`), `definition: {"source":"symroom"}`.
-Description and input schema are not copied: they come from the linked journal
-library (`symroom_cli::mcp_tool_definitions()`), one source. The table adds the
-reviewed mode. `tests/mcp_additions.rs` pins: table and library agree (names, order,
+Per entry: `name`, `mode` (`read-only` | `write`), `definition`, one of two sources:
+
+- `{"source":"symroom"}`: description and input schema are not copied, they come
+  from the linked journal library (`symroom_cli::mcp_tool_definitions()`), one
+  source. The table adds the reviewed mode.
+- `{"source":"inline","description":...,"input_schema":{...}}` (desktop#1400): the
+  tool's handler lives in `symdesk-cli` and its text is reviewed in the table
+  itself. Rules enforced by `check`: mode `write` only (a tool that does not change
+  anything has no reason to be inline today), non-empty description, an object
+  schema, and a name the journal does not also serve. Calls are routed by
+  `additions::is_journal_tool` (journal library) or, for inline tools, to
+  `call_inline_addition` in `src/mcp.rs`. `import_paperless` is the first. `tests/mcp_additions.rs` pins: table and library agree (names, order,
 mode = the library's `mutates` flag); no name shadows a recorded tool or one of the
 aliases the recorded dispatch accepts (`RECORDED_ALIASES`, kept complete by a unit
 test that scans the dispatch sources); shadowing, duplicate, unknown-source and
-approval-named (`approve`, `grant`, `decide`) entries are rejected. All eight added
-definitions are pinned as literal bytes in the test, equal to the Go `symroom-tools`
-recording.
+approval-named (`approve`, `grant`, `decide`) entries are rejected. All nine added
+definitions are pinned as literal bytes in the test (the eight journal tools equal the
+Go `symroom-tools` recording; `import_paperless` is the reviewed inline text).
 
 ## tools/list composition
 
@@ -117,7 +125,7 @@ this note.
 - `corekit_mcp_compare.rs` compares CoreKit with the recording, not the product:
   unchanged.
 - `mcp_protocol.rs` pins the transcript's 334 cases exactly.
-- New unpinned: `mcp_additions.rs`, `mcp_room_tools.rs`, `mcp_no_input_surface.rs`
+- New unpinned: `mcp_additions.rs`, `mcp_room_tools.rs`, `mcp_ingest_tools.rs`, `mcp_no_input_surface.rs`
   (also in `mcp-conformance`; unix-only like the crate's other process tests, since
   Windows is not a supported platform). `mcp_no_input_surface.rs` has two tiers:
   tool names against generic stems (`record`, `capture`, `transcri`, `screen`, ...;
@@ -126,14 +134,22 @@ this note.
   `record*`, `capture*`, `dictat*` or `transcri*` words at any depth. `frozen-contract.json`, `frozen_contract.py`,
   `provenance.json`: unchanged.
 
-## Issue #1400 (not implemented)
+## Issue #1400 (ingest tools)
 
-Eight of the eleven names are already in the recorded read-write catalog
-(`ingest_file`, `reocr`, `retry_job`, `add_rule`, `delete_rule`, `merge_pdf`,
-`split_pdf`, `rotate_pdf`). Missing: `import_paperless`, `start_watch`, `stop_watch`.
-The mechanism carries them only after a second definition source (inline reviewed
-schema) and a second call route; both are journal-only today. `import_paperless`:
-`symdesk_ingest::paperless_export::import(&ImportOptions)` exists (CLI wrapper in
-`paperless_cli.rs`). `start_watch`/`stop_watch`: `watcher::Watcher::{new,start,close}`
-exist but need a watcher that outlives a call inside the MCP process, against the
-decision in MCP-MIGRATION.md (#637).
+The 13 tools of the retired `symingest mcp`. Measured on this build: without
+`--allow-write` four are listed (`list_jobs`, `list_rules` and the canonical
+`desk_ingest_jobs`, `desk_rules_list`), which is what the issue saw; with it, ten of
+the thirteen names are served (all in the recorded read-write catalog or accepted by
+its dispatch). The three missing names:
+
+- `import_paperless`: **added**, inline definition, write mode. Runs the importer of
+  `symdesk paperless migrate` in-process. The endpoint and the token reference come
+  from the server configuration, never from the call (a tool whose arguments chose
+  both could send any resolvable secret to any host); a `token` argument and the
+  location overrides (`vault_path`, `archive_path`, `db_path`, `report_path`) are
+  refused. Details and tests: [../mcp-ingest-migration.md](../mcp-ingest-migration.md).
+- `start_watch`, `stop_watch`: **omitted on purpose.** `watcher::Watcher` only
+  enqueues; Go's job-worker loop was not ported and no `symdesk` command runs it
+  (`symdesk events` does not start the ingest watcher), so an MCP watch would need new
+  product logic with a session-length lifetime. Both are tested absent and refused in
+  both modes.

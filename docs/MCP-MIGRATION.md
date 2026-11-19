@@ -1,6 +1,6 @@
 # MCP Migration Matrix — SymIngest & SymSeek → symdesk
 
-> Last updated: 2026-11-19 · Covers the absorbed SymIngest (13 tools) and
+> Last updated: 2026-11-19 (desktop#1400) · Covers the absorbed SymIngest (13 tools) and
 > SymSeek (12 tools) MCP contracts against the unified `symdesk mcp`
 > surface. This file is the checked-in source of truth for the migration
 > path (issue #598).
@@ -10,6 +10,9 @@
 - **Alias** — `symdesk mcp` serves the legacy tool name with a compatible
   request/response schema, delegating to the exact same handler as the
   canonical tool. No client change needed beyond pointing at `symdesk mcp`.
+- **Added** — a tool the Go recordings never had, declared in
+  `tools-additions.json` and served by `symdesk mcp --allow-write`
+  ([rust-port/mcp-additions.md](rust-port/mcp-additions.md)).
 - **Sidecar (CLI)** — the capability exists in `symdesk`, but only as a
   CLI command, not as an MCP tool. Migrate the workflow to the listed
   command; an MCP tool is intentionally not exposed.
@@ -20,21 +23,28 @@
 
 ## symingest (13 tools)
 
+Detail per tool, argument differences and the tests: [mcp-ingest-migration.md](mcp-ingest-migration.md).
+All write tools below are listed and callable only with `--allow-write`
+(`symdesk mcp` without it lists `list_jobs` and `list_rules` only).
+The alias rows share the name of the legacy tool, but not always its argument
+names (`ingest_file.path` → `source_path`, `retry_job.job_id` → `id`,
+`delete_rule.rule_id` → `id`): see the detail note.
+
 | Legacy tool        | Status        | symdesk equivalent                       | Notes |
 |--------------------|---------------|------------------------------------------|-------|
 | `ingest_file`      | **Alias**     | `desk_ingest`                            | Same semantics: ingest a file into the vault (copies to `inbox/` + note). |
 | `list_jobs`        | **Alias**     | `desk_ingest_jobs`                       | Lists the ingestion job queue. |
 | `retry_job`        | **Alias**     | `desk_ingest_retry`                      | Retries a failed job by ID. |
-| `import_paperless` | Sidecar (CLI) | `symdesk paperless import <export-dir>`  | Paperless-ngx export migration; CLI command only. |
+| `import_paperless` | **Added**     | `import_paperless`                       | Paperless-ngx API import (the importer of `symdesk paperless migrate`). URL and token come from the server configuration (`PAPERLESS_URL`, `SYMDESK_PAPERLESS_TOKEN_REF`), not from the call. The filesystem-export import stays `symdesk paperless import <export-dir>` (CLI only). |
 | `add_rule`         | **Alias**     | `desk_rules_add`                         | Adds a classification rule (pattern/kind/value); gated behind the mutation gate like the other write tools. |
 | `delete_rule`      | **Alias**     | `desk_rules_delete`                      | Deletes a classification rule by ID. |
 | `list_rules`       | **Alias**     | `desk_rules_list`                        | Lists the configured classification rules. |
-| `merge_pdf`        | **Alias**     | `desk_merge_pdf`                         | Merges two or more PDFs via `pdfunite` (also `symdesk ingest merge`). Requires Poppler on PATH. |
+| `merge_pdf`        | **Alias**     | `desk_merge_pdf`                         | Merges two or more PDFs via `qpdf` (also `symdesk ingest merge`). Requires qpdf on PATH. |
 | `reocr`            | **Alias**     | `desk_ingest_reocr`                      | Re-runs OCR/extraction for an already-ingested document by ID or archived path (also `symdesk ingest reocr`). |
 | `rotate_pdf`       | **Alias**     | `desk_rotate_pdf`                        | Rotates pages by 90° multiples via `qpdf` (also `symdesk ingest rotate`). Requires qpdf on PATH. |
-| `split_pdf`        | **Alias**     | `desk_split_pdf`                         | Splits a PDF after given pages via Poppler (also `symdesk ingest split`). Requires Poppler on PATH. |
-| `start_watch`      | None          | `symdesk events` (+ `symdesk consume set-path`) | Decision (issue #637): no MCP start/stop control. The inbox watcher runs inside the long-lived `symdesk events` process; configure the watched folder with `symdesk consume set-path <dir>` and check it with `symdesk consume status`. `start_watch`/`stop_watch` are dropped. |
-| `stop_watch`       | None          | `symdesk events` (Ctrl-C / stdin close)  | ditto — the watcher stops with the `symdesk events` process. |
+| `split_pdf`        | **Alias**     | `desk_split_pdf`                         | Splits a PDF after given pages via `qpdf` (also `symdesk ingest split`). Requires qpdf on PATH. |
+| `start_watch`      | None          | — (no MCP tool, no CLI equivalent yet)   | Deliberate omission (#1400, supersedes the #637 note). The Rust port has no ingest worker: `symdesk events` does **not** start the inbox watcher (see its source header), so the earlier pointer to `symdesk events` / `symdesk consume set-path` was wrong. A session-scoped MCP watcher would be new product logic with the wrong lifetime. Use `ingest_file` per file, or `symdesk ingest <file>` from a script. Reasoning: [mcp-ingest-migration.md](mcp-ingest-migration.md). |
+| `stop_watch`       | None          | —                                        | ditto — nothing to stop. |
 
 ## symseek (12 tools)
 
@@ -81,8 +91,8 @@ recorded behaviour: its room is the explicit `--room` flag.)
 
 ## Summary
 
-25 legacy tools → **12 aliases**, **3 sidecar (CLI)**, **4 successors**,
-**6 none**.
+25 legacy tools → **12 aliases**, **1 added** (`import_paperless`), **2 sidecar
+(CLI)**, **4 successors**, **6 none**.
 
 ## Migrating the Hermes configuration
 
@@ -100,9 +110,11 @@ hermes mcp list            # shows symingest + symseek entries
    hermes mcp remove symingest
    hermes mcp remove symseek
    ```
-3. Add the unified server (once):
+3. Add the unified server (once). `--allow-write` is what lists the write tools
+   (`ingest_file`, `add_rule`, `import_paperless`, …); without it the server is
+   read-only and lists `list_jobs` / `list_rules` only:
    ```bash
-   hermes mcp add symdesk --command "symdesk mcp"
+   hermes mcp add symdesk --command "symdesk mcp --allow-write"
    ```
    If you also registered the project journal (`symdesk room mcp` or `symroom mcp`),
    remove that entry: `symdesk mcp` serves the same `room_*` tools.
@@ -122,15 +134,16 @@ hermes mcp remove symingest   # if still registered
 ```
 
 Nothing in the matrix depends on it any more: every tool it served is either
-served by `symdesk mcp` directly (aliases), available as a `symdesk` CLI
-command (sidecar), replaced by a successor, or deliberately dropped with a
-documented replacement (`start_watch`/`stop_watch` → `symdesk events`).
+served by `symdesk mcp` directly (aliases, `import_paperless`), available as a
+`symdesk` CLI command (sidecar), replaced by a successor, or deliberately dropped
+(`start_watch`/`stop_watch`: no replacement service exists yet; see
+[mcp-ingest-migration.md](mcp-ingest-migration.md)).
 
 ### Verification
 
 ```bash
-# The legacy names must appear in tools/list:
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | symdesk mcp | grep -E 'ingest_file|search_documents|list_jobs|retry_job|list_documents'
+# The legacy names must appear in tools/list (write tools need --allow-write):
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | symdesk mcp --allow-write | grep -E 'ingest_file|import_paperless|search_documents|list_jobs|retry_job|list_documents'
 # Spot-check one legacy call:
 echo '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_jobs","arguments":{}}}' | symdesk mcp
 ```
@@ -154,4 +167,4 @@ hermes mcp add symseek --command "symseek serve"
 
 - Reintroducing separate `symingest` / `symseek` product repos or binaries.
 - Renaming canonical `desk_*` tools for cosmetic parity.
-- Faking any of the 14 "none" capabilities with schema-incompatible adapters.
+- Faking any of the "none" capabilities (6 tools) with schema-incompatible adapters.

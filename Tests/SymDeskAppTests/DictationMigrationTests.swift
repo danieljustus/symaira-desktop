@@ -4,6 +4,10 @@ import XCTest
 @testable import SymDesk
 
 /// One-time copy of the dictation settings from the Meet agent's defaults domain.
+///
+/// The four preferences are copied; the on/off switch is not. Dictation listens to the
+/// keyboard, so only a deliberate act in this app turns it on. When the agent had it on, the
+/// migration leaves a marker that makes Settings show a one-time hint.
 final class DictationMigrationTests: XCTestCase {
     private struct FakeReader: LegacyPreferencesReading {
         var values: [String: [String: Any]] = [:]
@@ -28,10 +32,13 @@ final class DictationMigrationTests: XCTestCase {
         XCTAssertEqual(DictationMigration.legacyDomain, agent)
         XCTAssertEqual(
             DictationMigration.keys,
-            ["dictation.enabled", "dictation.hotkey", "dictation.alwaysType", "dictation.vaultPath", "dictation.engine"])
+            ["dictation.hotkey", "dictation.alwaysType", "dictation.vaultPath", "dictation.engine"],
+            "the on/off switch is not among the copied keys")
+        XCTAssertFalse(DictationMigration.keys.contains(DictationPreferenceKey.enabled))
+        XCTAssertEqual(DictationPreferenceKey.migrationWasEnabled, "dictation.migration.wasEnabled")
     }
 
-    func testCopiesEveryKeyAndSetsTheMarker() {
+    func testCopiesTheFourPreferencesNotTheSwitchAndSetsTheMarkers() {
         let defaults = makeDefaults()
         let now = Date(timeIntervalSince1970: 1_000)
         let result = DictationMigration.migrateIfNeeded(
@@ -43,7 +50,10 @@ final class DictationMigrationTests: XCTestCase {
             ]),
             now: now)
         XCTAssertEqual(result.copied.sorted(), DictationMigration.keys.sorted())
-        XCTAssertEqual(defaults.bool(forKey: "dictation.enabled"), true)
+        XCTAssertEqual(result.copied.count, 4)
+        XCTAssertNil(defaults.object(forKey: "dictation.enabled"), "the switch is never copied")
+        XCTAssertTrue(result.legacyWasEnabled)
+        XCTAssertEqual(defaults.object(forKey: "dictation.migration.wasEnabled") as? Bool, true)
         XCTAssertEqual(defaults.string(forKey: "dictation.hotkey"), "rightOption")
         XCTAssertEqual(defaults.bool(forKey: "dictation.alwaysType"), true)
         XCTAssertEqual(defaults.string(forKey: "dictation.vaultPath"), "/old/vault")
@@ -61,9 +71,9 @@ final class DictationMigrationTests: XCTestCase {
                 "dictation.enabled": true, "dictation.hotkey": "rightOption",
                 "dictation.engine": "whisperKit",
             ]))
-        XCTAssertEqual(result.keptExisting.sorted(), ["dictation.enabled", "dictation.hotkey"])
+        XCTAssertEqual(result.keptExisting, ["dictation.hotkey"])
         XCTAssertEqual(result.copied, ["dictation.engine"])
-        XCTAssertEqual(defaults.bool(forKey: "dictation.enabled"), false)
+        XCTAssertEqual(defaults.bool(forKey: "dictation.enabled"), false, "Desktop's own choice stays")
         XCTAssertEqual(defaults.string(forKey: "dictation.hotkey"), "fn")
         XCTAssertEqual(defaults.string(forKey: "dictation.engine"), "whisperKit")
     }
@@ -80,6 +90,8 @@ final class DictationMigrationTests: XCTestCase {
         XCTAssertTrue(second.copied.isEmpty)
         XCTAssertNil(defaults.object(forKey: "dictation.engine"))
         XCTAssertNil(defaults.object(forKey: "dictation.enabled"))
+        XCTAssertNil(defaults.object(forKey: "dictation.migration.wasEnabled"), "no second hint")
+        XCTAssertFalse(second.legacyWasEnabled)
     }
 
     func testAMissingDomainCopiesNothingAndStillSetsTheMarker() {
@@ -88,6 +100,7 @@ final class DictationMigrationTests: XCTestCase {
         XCTAssertEqual(result, DictationMigration.Result())
         XCTAssertNotNil(defaults.object(forKey: "dictation.migration.v1") as? Date)
         for key in DictationMigration.keys { XCTAssertNil(defaults.object(forKey: key), key) }
+        XCTAssertNil(defaults.object(forKey: "dictation.migration.wasEnabled"))
         // Settings stay at their defaults.
         let again = DictationMigration.migrateIfNeeded(
             into: defaults, reader: legacy(["dictation.enabled": true]))
@@ -125,14 +138,86 @@ final class DictationMigrationTests: XCTestCase {
     }
 
     @MainActor
-    func testMigratedSettingsAreWhatDictationSettingsReads() {
+    func testMigratedSettingsAreWhatDictationSettingsReadsAndDictationStaysOff() {
         let defaults = makeDefaults()
         DictationMigration.migrateIfNeeded(
             into: defaults,
             reader: legacy(["dictation.enabled": true, "dictation.hotkey": "rightOption"]))
         let settings = DictationSettings(defaults: defaults)
-        XCTAssertTrue(settings.isEnabled)
+        XCTAssertFalse(settings.isEnabled, "dictation was on in the agent; here it is off until the user says so")
         XCTAssertEqual(settings.hotkey, .rightOption)
+        XCTAssertTrue(settings.migrationHintPending)
+    }
+
+    /// What the app launch reads for the menu bar item and the lifecycle: nothing is armed.
+    func testAMigratedInstallHasNoMenuBarItemAndNoResidentApp() {
+        let defaults = makeDefaults()
+        DictationMigration.migrateIfNeeded(
+            into: defaults, reader: legacy(["dictation.enabled": true]))
+        let dictationEnabled = defaults.bool(forKey: DictationPreferenceKey.enabled)
+        XCTAssertFalse(dictationEnabled)
+        XCTAssertFalse(
+            LifecyclePolicy.menuBarItemInserted(
+                recordingActive: false, menuBarEnabled: false, dictationEnabled: dictationEnabled))
+        XCTAssertEqual(
+            LifecyclePolicy.shouldTerminateAfterLastWindowClosed(
+                recordingActive: false, menuBarEnabled: false, dictationEnabled: dictationEnabled),
+            LifecyclePolicy.systemDefaultTerminatesAfterLastWindowClosed)
+    }
+
+    func testTheMarkerOnlyAppearsWhenTheAgentHadDictationOnAndDesktopDoesNot() {
+        // Agent off, or the key missing: no hint.
+        for values: [String: Any] in [["dictation.enabled": false], ["dictation.engine": "parakeet"]] {
+            let defaults = makeDefaults()
+            let result = DictationMigration.migrateIfNeeded(into: defaults, reader: legacy(values))
+            XCTAssertFalse(result.legacyWasEnabled)
+            XCTAssertNil(defaults.object(forKey: "dictation.migration.wasEnabled"))
+        }
+        // Wrong type: skipped like every other bad value.
+        let wrong = makeDefaults()
+        XCTAssertFalse(
+            DictationMigration.migrateIfNeeded(into: wrong, reader: legacy(["dictation.enabled": "yes"]))
+                .legacyWasEnabled)
+        // Desktop already has dictation on: nothing to offer.
+        let on = makeDefaults()
+        on.set(true, forKey: "dictation.enabled")
+        let result = DictationMigration.migrateIfNeeded(
+            into: on, reader: legacy(["dictation.enabled": true]))
+        XCTAssertFalse(result.legacyWasEnabled)
+        XCTAssertNil(on.object(forKey: "dictation.migration.wasEnabled"))
+        XCTAssertEqual(on.bool(forKey: "dictation.enabled"), true)
+    }
+
+    @MainActor
+    func testDismissingOrEnablingEndsTheHintForGood() {
+        let defaults = makeDefaults()
+        DictationMigration.migrateIfNeeded(
+            into: defaults, reader: legacy(["dictation.enabled": true]))
+        let settings = DictationSettings(defaults: defaults)
+        XCTAssertTrue(settings.migrationHintPending)
+        settings.dismissMigrationHint()
+        XCTAssertFalse(settings.migrationHintPending)
+        XCTAssertNil(defaults.object(forKey: "dictation.migration.wasEnabled"))
+        XCTAssertFalse(DictationSettings(defaults: defaults).migrationHintPending, "gone after a relaunch")
+
+        let other = makeDefaults()
+        other.set(true, forKey: "dictation.migration.wasEnabled")
+        let enabling = DictationSettings(defaults: other)
+        XCTAssertTrue(enabling.migrationHintPending)
+        enabling.isEnabled = true
+        XCTAssertFalse(enabling.migrationHintPending, "turning it on answers the hint")
+        XCTAssertNil(other.object(forKey: "dictation.migration.wasEnabled"))
+    }
+
+    /// Migrating twice through the host's own call changes nothing the second time.
+    func testMigratingTwiceCopiesOnce() {
+        let defaults = makeDefaults()
+        let reader = legacy(["dictation.engine": "whisperKit", "dictation.enabled": true])
+        let first = DictationMigration.migrateIfNeeded(into: defaults, reader: reader)
+        let second = DictationMigration.migrateIfNeeded(into: defaults, reader: reader)
+        XCTAssertEqual(first.copied, ["dictation.engine"])
+        XCTAssertTrue(second.alreadyMigrated)
+        XCTAssertTrue(second.copied.isEmpty)
     }
 
     /// The test reader never touches real preferences; the live one only reads a domain that

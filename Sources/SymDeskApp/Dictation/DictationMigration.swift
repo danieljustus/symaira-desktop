@@ -22,15 +22,17 @@ struct CFLegacyPreferencesReader: LegacyPreferencesReading {
 /// - It runs once, guarded by `dictation.migration.v1` (a `Date`), also when the agent's
 ///   domain does not exist.
 /// - A value of the wrong type or an unknown enum value is skipped, not repaired.
-/// - `dictation.enabled` is copied as stored. That does not start dictation: the permissions
-///   belong to another app identity now, so `DictationService.resumeIfEnabled()` finds them
-///   missing and stays off until the user grants them (and the legacy agent notice says so).
+/// - `dictation.enabled` is never copied. Dictation listens to the keyboard and writes text
+///   into other apps, so it starts in this app only after a deliberate act here. When the
+///   agent had it on, `dictation.migration.wasEnabled` is set, which makes Settings show a
+///   one-time hint with a button that opens the normal enable confirmation. Nothing arms the
+///   key tap, shows the menu bar item or downloads a model before that.
 enum DictationMigration {
     /// Defaults domain of the Meet agent.
     static var legacyDomain: String { LegacyAgent.bundleID }
 
+    /// The preferences that are copied. The on/off switch is deliberately not one of them.
     static let keys = [
-        DictationPreferenceKey.enabled,
         DictationPreferenceKey.hotkey,
         DictationPreferenceKey.alwaysType,
         DictationPreferenceKey.vaultPath,
@@ -43,6 +45,8 @@ enum DictationMigration {
         var copied: [String] = []
         /// Present in the agent's domain but already set in Desktop's.
         var keptExisting: [String] = []
+        /// The agent had dictation on, so Settings shows a one-time hint.
+        var legacyWasEnabled = false
     }
 
     @discardableResult
@@ -67,14 +71,24 @@ enum DictationMigration {
             defaults.set(value, forKey: key)
             result.copied.append(key)
         }
+        if legacyWasEnabled(reader: reader), !defaults.bool(forKey: DictationPreferenceKey.enabled) {
+            defaults.set(true, forKey: DictationPreferenceKey.migrationWasEnabled)
+            result.legacyWasEnabled = true
+        }
         defaults.set(now, forKey: DictationPreferenceKey.migrationMarker)
         return result
+    }
+
+    /// The agent had dictation on (a real boolean `true`; anything else counts as off).
+    private static func legacyWasEnabled(reader: some LegacyPreferencesReading) -> Bool {
+        let value = reader.value(forKey: DictationPreferenceKey.enabled, domain: legacyDomain)
+        return (value as? NSNumber)?.boolValue ?? false
     }
 
     /// The value in the type the key is read with, or `nil` when it does not fit.
     private static func validated(_ value: Any, for key: String) -> Any? {
         switch key {
-        case DictationPreferenceKey.enabled, DictationPreferenceKey.alwaysType:
+        case DictationPreferenceKey.alwaysType:
             return (value as? NSNumber).map { $0.boolValue }
         case DictationPreferenceKey.hotkey:
             return (value as? String).flatMap(DictationHotkey.init(rawValue:))?.rawValue

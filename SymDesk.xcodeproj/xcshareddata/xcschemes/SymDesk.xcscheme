@@ -61,6 +61,17 @@
                ReferencedContainer = "container:SymDesk.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "4BD202889BB2ED6B9A516C2D"
+               BuildableName = "SymBrainCoreTests.xctest"
+               BlueprintName = "SymBrainCoreTests"
+               ReferencedContainer = "container:SymDesk.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

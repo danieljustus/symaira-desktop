@@ -49,6 +49,28 @@ targets:
         MACOSX_DEPLOYMENT_TARGET: "15.0"
         SWIFT_VERSION: "6.0"
 
+  # Brain's core library (typed symbrain client, view models). Referenced in
+  # place from the imported brain/ tree until the Brain apps retire (A5).
+  # No UI; the Brain SwiftUI app keeps building from brain/project.yml.
+  SymBrainCore:
+    type: library.static
+    platform: macOS
+    sources:
+      - brain/Sources/SymBrainCore
+    dependencies:
+      - package: symaira-corekit
+        product: SymairaTheme
+      - package: symaira-corekit
+        product: SymairaCLIRunner
+      - package: symaira-corekit
+        product: SymairaToolKit
+      - package: symaira-corekit
+        product: SymairaUpdateCheck
+    settings:
+      base:
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        SWIFT_VERSION: "6.0"
+
   SymDesk:
     type: application
     platform: macOS
@@ -59,6 +81,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: SymDeskCore
+      - target: SymBrainCore
       - package: symaira-room-client
         product: SymroomFeature
       - package: symaira-corekit
@@ -132,6 +155,27 @@ targets:
         MACOSX_DEPLOYMENT_TARGET: "15.0"
         SWIFT_VERSION: "6.0"
 
+  SymBrainCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - brain/Tests/SymBrainCoreTests
+    dependencies:
+      - target: SymBrainCore
+      - package: symaira-corekit
+        product: SymairaTheme
+      - package: symaira-corekit
+        product: SymairaCLIRunner
+      - package: symaira-corekit
+        product: SymairaToolKit
+      - package: symaira-corekit
+        product: SymairaUpdateCheck
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        SWIFT_VERSION: "6.0"
+
   SymDeskAppTests:
     type: bundle.unit-test
     platform: macOS
@@ -140,6 +184,7 @@ targets:
     dependencies:
       - target: SymDesk
       - target: SymDeskCore
+      - target: SymBrainCore
       - package: symaira-corekit
         product: SymairaTheme
       - package: symaira-corekit
@@ -279,6 +324,7 @@ schemes:
       targets:
         - SymDeskCoreTests
         - SymDeskAppTests
+        - SymBrainCoreTests
 
   SymDeskCore:
     build:
@@ -288,6 +334,31 @@ schemes:
       config: Debug
       targets:
         - SymDeskCoreTests
+
+  SymBrainCore:
+    build:
+      targets:
+        SymBrainCore: all
+    test:
+      config: Debug
+      targets:
+        - SymBrainCoreTests
+
+  # Real-binary contract run for the Brain core: isolated HOME, the opt-in
+  # SYMBRAIN_CONTRACT_BINARY points at a real symbrain (moved unchanged from
+  # brain/project.yml).
+  SymBrainCoreContract:
+    build:
+      targets:
+        SymBrainCore: all
+    test:
+      config: Debug
+      targets:
+        - SymBrainCoreTests
+      environmentVariables:
+        HOME: "$(SYMBRAIN_CONTRACT_HOME)"
+        XDG_CONFIG_HOME: "$(SYMBRAIN_CONTRACT_XDG_CONFIG_HOME)"
+        SYMBRAIN_TEST_BINARY: "$(SYMBRAIN_CONTRACT_BINARY)"
 
   SymDeskMobile:
     build:

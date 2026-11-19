@@ -25,7 +25,8 @@ public struct SymBrainClient: Sendable {
             "/usr/local/bin",
         ],
         runner: CLIRunner = CLIRunner(),
-        bundle: Bundle? = Bundle.main
+        bundle: Bundle? = Bundle.main,
+        home: String = NSHomeDirectory()
     ) {
         self.runner = runner
         self.bundleDirectories = [
@@ -35,9 +36,37 @@ public struct SymBrainClient: Sendable {
         self.locator = BinaryLocator(
             bundle: bundle,
             userOverride: userOverride,
-            searchPATH: searchPATH,
-            extraDirectories: extraDirectories
+            searchPATH: Self.absoluteSearchPATH(
+                searchPATH ?? ProcessInfo.processInfo.environment["PATH"] ?? ""),
+            extraDirectories: Self.absoluteDirectories(extraDirectories, home: home)
         )
+    }
+
+    // MARK: - Search directories
+
+    /// `~` and `~/…` in a configured directory mean the user's home. The
+    /// locator does not expand them, so `~/.symaira/bin` was probed as a
+    /// directory named `~` under the current working directory.
+    public static func expandingTilde(_ path: String, home: String = NSHomeDirectory()) -> String {
+        if path == "~" { return home }
+        if path.hasPrefix("~/") { return home + String(path.dropFirst(1)) }
+        return path
+    }
+
+    /// The directories that can be searched safely: `~` expanded, and only
+    /// absolute ones. A relative directory would resolve against the current
+    /// working directory of whatever started the app.
+    public static func absoluteDirectories(_ directories: [String], home: String = NSHomeDirectory()) -> [String] {
+        directories.map { expandingTilde($0, home: home) }.filter { $0.hasPrefix("/") }
+    }
+
+    /// A `PATH` value reduced to its absolute entries (empty and relative
+    /// entries such as `.` or `bin` are dropped).
+    public static func absoluteSearchPATH(_ path: String) -> String {
+        path.split(separator: ":", omittingEmptySubsequences: true)
+            .map(String.init)
+            .filter { $0.hasPrefix("/") }
+            .joined(separator: ":")
     }
 
     // MARK: - Binary resolution

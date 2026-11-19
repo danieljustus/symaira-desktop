@@ -149,6 +149,7 @@ final class MeetingRecorder: ObservableObject {
     private let dataRoot: URL
     private let now: @Sendable () -> Date
     private let tickInterval: TimeInterval
+    private let finalizeHook: MeetingFinalizer.Hook
 
     private var authorization: RecordingAuthorization?
     private var session: (any RecordingCaptureSession)?
@@ -170,7 +171,8 @@ final class MeetingRecorder: ObservableObject {
         makeSession: @escaping SessionFactory = { LiveRecordingSession() },
         dataRoot: URL = SymMeetPaths().dataDirectory,
         now: @escaping @Sendable () -> Date = { Date() },
-        tickInterval: TimeInterval = 1
+        tickInterval: TimeInterval = 1,
+        finalizeHook: @escaping MeetingFinalizer.Hook = { _ in }
     ) {
         self.permissionService = permissionService
         self.makeSession = makeSession
@@ -178,6 +180,7 @@ final class MeetingRecorder: ObservableObject {
         self.layout = ArtifactLayout(dataRoot: dataRoot)
         self.now = now
         self.tickInterval = tickInterval
+        self.finalizeHook = finalizeHook
     }
 
     // MARK: - Permissions
@@ -258,7 +261,10 @@ final class MeetingRecorder: ObservableObject {
             // The store refuses to create a meeting directory that exists, and
             // the capture session creates its output directory on start. Capture
             // into a hidden staging directory next to the meetings (the store's
-            // listing skips it) and move the tracks in after the manifest exists.
+            // listing skips it); `MeetingFinalizer` assembles the meeting from
+            // it. `meetings/` is created 0700 first, as the store would, so the
+            // staging folder never sits under default permissions.
+            try MeetingFinalizer.prepareMeetingsDirectory(dataRoot: dataRoot)
             let staging = layout.meetingsDirectory.appending(
                 path: ".recording-\(meetingID.uuidString.lowercased())",
                 directoryHint: .isDirectory)
@@ -283,8 +289,17 @@ final class MeetingRecorder: ObservableObject {
             state = .recording(elapsed: 0)
             startTimer()
         } catch {
-            state = .failed(error.localizedDescription)
+            // Nothing was captured on this path. Stop the session best-effort
+            // (its writers may be open) and drop the partial staging folder, so
+            // a failed start leaves nothing behind. State stays `.starting`
+            // while this runs, so Quit waits for it.
+            let failedSession = self.session
+            let staging = stagingDirectory
+            if let failedSession { _ = try? await failedSession.stop() }
+            if let staging { Self.discardStaging(staging) }
+            state = .failed(Self.sentence(Self.describe(error)))
             cleanup()
+            refreshOrphans()
         }
     }
 
@@ -350,8 +365,9 @@ final class MeetingRecorder: ObservableObject {
             onRecordingStored?(meetingID)
         } catch {
             let kept = stagingDirectory.map { " The recorded audio is kept in \($0.path)." } ?? ""
-            state = .failed(error.localizedDescription + kept)
+            state = .failed(Self.describe(error) + kept)
             cleanup()
+            refreshOrphans()
         }
     }
 
@@ -368,24 +384,23 @@ final class MeetingRecorder: ObservableObject {
 
     // MARK: - Storage
 
-    /// Writes the manifest exactly as the agent did (same fields, same track
-    /// names, `live_capture` source, `keep` retention) through `MeetingStore`
-    /// and moves the captured tracks next to it.
+    /// Builds the manifest exactly as the agent did (same fields, same track
+    /// names, `live_capture` source, `keep` retention) from the tracks that are
+    /// on disk, and hands it to `MeetingFinalizer`, which stores it through
+    /// `MeetingStore` and publishes the meeting folder in one rename.
     private func storeMeeting(meetingID: UUID, result: CapturedTracks) async throws {
         var audioTracks: [AudioTrack] = []
-        var moves: [(URL, String)] = []
-        if let url = result.systemTrackURL {
-            audioTracks.append(
-                AudioTrack(
-                    trackID: UUID(), kind: .system, relativePath: Self.systemTrackFileName))
-            moves.append((url, Self.systemTrackFileName))
+        var tracks: [MeetingFinalizer.Track] = []
+        let candidates: [(URL?, AudioTrackKind, String)] = [
+            (result.systemTrackURL, .system, Self.systemTrackFileName),
+            (result.microphoneTrackURL, .microphone, Self.microphoneTrackFileName),
+        ]
+        for (url, kind, name) in candidates {
+            guard let url, FileManager.default.fileExists(atPath: url.path) else { continue }
+            audioTracks.append(AudioTrack(trackID: UUID(), kind: kind, relativePath: name))
+            tracks.append(MeetingFinalizer.Track(source: url, fileName: name))
         }
-        if let url = result.microphoneTrackURL {
-            audioTracks.append(
-                AudioTrack(
-                    trackID: UUID(), kind: .microphone, relativePath: Self.microphoneTrackFileName))
-            moves.append((url, Self.microphoneTrackFileName))
-        }
+        guard !tracks.isEmpty else { throw RecordingError.noAudioCaptured }
 
         let consentStatus: ConsentStatus =
             (currentConsentRecord?.operatorAttested ?? false) ? .authorized : .required
@@ -404,19 +419,45 @@ final class MeetingRecorder: ObservableObject {
             retention: RetentionMetadata(policy: .keep)
         )
 
-        let store = MeetingStore(dataRoot: dataRoot)
-        try await store.create(manifest)
+        try await MeetingFinalizer(dataRoot: dataRoot, beforeStep: finalizeHook)
+            .finalize(manifest: manifest, tracks: tracks)
+        if let staging = stagingDirectory { Self.discardStaging(staging) }
+    }
 
-        let meetingDirectory = layout.meetingDirectory(meetingID.uuidString.lowercased())
-        for (source, name) in moves {
-            try FileManager.default.moveItem(
-                at: source,
-                to: meetingDirectory.appending(path: name, directoryHint: .notDirectory))
-        }
-        if let staging = stagingDirectory {
-            try? FileManager.default.removeItem(at: staging)
+    /// Removes a capture staging folder. Only folders this type names are
+    /// touched.
+    private static func discardStaging(_ url: URL) {
+        guard url.lastPathComponent.hasPrefix(StagingRecovery.stagingPrefix) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    enum RecordingError: LocalizedError {
+        case noAudioCaptured
+
+        var errorDescription: String? {
+            switch self {
+            case .noAudioCaptured: "The capture produced no audio file."
+            }
         }
     }
+
+    // MARK: - Leftovers of an interrupted session
+
+    /// Hidden folders from an earlier session (staging of a crashed capture,
+    /// a half-assembled meeting) or from a save that failed. Shown as a notice
+    /// in the Meetings view; nothing is deleted or imported automatically.
+    @Published private(set) var leftoverRecordings: [URL] = []
+
+    /// Rescans the store. Skipped while a capture starts or is saved, when the
+    /// folders of the running session would show up as leftovers.
+    func refreshOrphans() {
+        guard !isTransitioning else { return }
+        leftoverRecordings = StagingRecovery.leftovers(
+            dataRoot: dataRoot, excludingMeetingID: currentMeetingID?.uuidString.lowercased())
+    }
+
+    /// The purpose the user entered for the capture in progress.
+    var purpose: String { currentPurpose }
 
     // MARK: - Timer
 

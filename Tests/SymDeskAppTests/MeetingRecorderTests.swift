@@ -36,6 +36,7 @@ final class MeetingRecorderTests: XCTestCase {
         var failOnPause = false
         var failOnResume = false
         var failOnStart = false
+        var dropMicrophone = false
         var pauseDelay: Duration = .zero
         var stopDelay: Duration = .zero
         /// Mirrors the real session: pausing twice throws.
@@ -45,6 +46,7 @@ final class MeetingRecorderTests: XCTestCase {
         func setFailOnPause(_ value: Bool) { failOnPause = value }
         func setFailOnResume(_ value: Bool) { failOnResume = value }
         func setFailOnStart(_ value: Bool) { failOnStart = value }
+        func setDropMicrophone(_ value: Bool) { dropMicrophone = value }
         func setPauseDelay(_ value: Duration) { pauseDelay = value }
         func setStopDelay(_ value: Duration) { stopDelay = value }
 
@@ -83,6 +85,9 @@ final class MeetingRecorderTests: XCTestCase {
             struct Boom: LocalizedError { var errorDescription: String? { "disk full" } }
             if failOnStop { throw Boom() }
             let directory = configuration!.outputDirectory
+            if dropMicrophone {
+                try? FileManager.default.removeItem(at: directory.appending(path: "microphone.caf"))
+            }
             return CapturedTracks(
                 systemTrackURL: directory.appending(path: "system-audio.caf"),
                 microphoneTrackURL: directory.appending(path: "microphone.caf"))
@@ -106,7 +111,10 @@ final class MeetingRecorderTests: XCTestCase {
         let dataRoot: URL
         let recorder: MeetingRecorder
 
-        init(mic: AVAuthorizationStatus = .authorized, screen authorized: Bool = true) {
+        init(
+            mic: AVAuthorizationStatus = .authorized, screen authorized: Bool = true,
+            finalizeHook: @escaping MeetingFinalizer.Hook = { _ in }
+        ) {
             dataRoot = FileManager.default.temporaryDirectory
                 .appending(path: "meeting-recorder-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
             screen = FakeScreenRecording(authorized: authorized)
@@ -120,7 +128,8 @@ final class MeetingRecorderTests: XCTestCase {
                 makeSession: { session },
                 dataRoot: dataRoot,
                 now: { clock.now },
-                tickInterval: 3600)
+                tickInterval: 3600,
+                finalizeHook: finalizeHook)
         }
 
         deinit { try? FileManager.default.removeItem(at: dataRoot) }
@@ -594,6 +603,125 @@ final class MeetingRecorderTests: XCTestCase {
         let list = try await store.list()
         XCTAssertEqual(list.meetings.map(\.meetingID), [meetingID])
         XCTAssertTrue(list.diagnostics.isEmpty)
+    }
+
+    // MARK: Atomic store, failed start, leftovers (review I4, M4, M5, M10)
+
+    private struct InjectedFailure: LocalizedError {
+        var errorDescription: String? { "injected failure" }
+    }
+
+    func testStoreFailureKeepsTheAudioInStagingAndNamesThePath() async throws {
+        let h = Harness(finalizeHook: { step in
+            if step == .moveTrack("microphone.caf") { throw InjectedFailure() }
+        })
+        await startRecording(h)
+        let staging = try XCTUnwrap(h.recorder.activeStagingDirectory)
+        await h.recorder.stop()
+
+        guard case .failed(let message) = h.recorder.state else {
+            return XCTFail("expected .failed, got \(h.recorder.state)")
+        }
+        XCTAssertTrue(message.contains(staging.path), message)
+        XCTAssertTrue(message.contains("microphone.caf"), "names the step: \(message)")
+        XCTAssertFalse(message.contains(".."), "no double full stop: \(message)")
+        XCTAssertFalse(h.recorder.isActive)
+
+        // Nothing readers can see: no meeting folder, no listing entry.
+        let store = MeetingStore(dataRoot: h.dataRoot)
+        let list = try await store.list()
+        XCTAssertTrue(list.meetings.isEmpty)
+        XCTAssertTrue(list.diagnostics.isEmpty)
+        // Both tracks are back in staging, the work area is gone.
+        for name in ["system-audio.caf", "microphone.caf"] {
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: staging.appending(path: name).path), name)
+        }
+        let rootEntries = try FileManager.default.contentsOfDirectory(atPath: h.dataRoot.path)
+        XCTAssertEqual(rootEntries, ["meetings"])
+        XCTAssertEqual(h.recorder.leftoverRecordings.map(\.standardizedFileURL), [staging.standardizedFileURL])
+    }
+
+    func testManifestListsOnlyTracksThatAreOnDisk() async throws {
+        let h = Harness()
+        await h.session.setDropMicrophone(true)
+        await startRecording(h)
+        await h.recorder.stop()
+        guard case .completed(let meetingID) = h.recorder.state else {
+            return XCTFail("expected .completed, got \(h.recorder.state)")
+        }
+        let manifest = try await MeetingStore(dataRoot: h.dataRoot).load(meetingID: meetingID.uuidString)
+        XCTAssertEqual(manifest.audioTracks.map(\.relativePath), ["system-audio.caf"])
+        let directory = h.recorder.meetingDirectory(for: meetingID)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: directory.appending(path: "microphone.caf").path))
+    }
+
+    func testFailedStartStopsTheSessionAndRemovesStaging() async throws {
+        let h = Harness()
+        await h.session.setFailOnStart(true)
+        await h.recorder.initiateRecording(purpose: "Weekly")
+        await h.recorder.confirmConsent(attested: true)
+
+        guard case .failed(let message) = h.recorder.state else {
+            return XCTFail("expected .failed, got \(h.recorder.state)")
+        }
+        XCTAssertTrue(message.contains("device unavailable"), message)
+        XCTAssertFalse(message.contains(".."), "no double full stop: \(message)")
+        XCTAssertFalse(h.recorder.isActive)
+        let calls = await h.session.calls
+        XCTAssertEqual(calls, ["start", "stop"], "the half-started session is stopped")
+        let meetings = h.dataRoot.appending(path: "meetings", directoryHint: .isDirectory)
+        let left = try FileManager.default.contentsOfDirectory(atPath: meetings.path)
+        XCTAssertEqual(left, [], "the partial staging folder is gone")
+        XCTAssertEqual(h.recorder.leftoverRecordings, [])
+        XCTAssertNil(h.recorder.activeStagingDirectory)
+    }
+
+    func testMeetingsDirectoryIsPrivateBeforeTheCaptureStarts() async throws {
+        let h = Harness()
+        await startRecording(h)
+        let meetings = h.dataRoot.appending(path: "meetings", directoryHint: .isDirectory)
+        let attributes = try FileManager.default.attributesOfItem(atPath: meetings.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+    }
+
+    func testLeftoversFromAnEarlierSessionAreFoundButNeverTouched() async throws {
+        let h = Harness()
+        let meetings = h.dataRoot.appending(path: "meetings", directoryHint: .isDirectory)
+        let old = meetings.appending(
+            path: ".recording-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
+        let work = h.dataRoot.appending(
+            path: ".finalize-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
+        for directory in [old, work] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            FileManager.default.createFile(
+                atPath: directory.appending(path: "system-audio.caf").path, contents: Data("a".utf8))
+        }
+        h.recorder.refreshOrphans()
+        XCTAssertEqual(
+            Set(h.recorder.leftoverRecordings.map(\.standardizedFileURL)),
+            [old.standardizedFileURL, work.standardizedFileURL])
+
+        // Starting and finishing a capture leaves them alone and does not list
+        // its own staging folder.
+        await startRecording(h)
+        h.recorder.refreshOrphans()
+        XCTAssertEqual(h.recorder.leftoverRecordings.count, 2)
+        await h.recorder.stop()
+        h.recorder.refreshOrphans()
+        XCTAssertEqual(h.recorder.leftoverRecordings.count, 2)
+        for directory in [old, work] {
+            XCTAssertTrue(
+                FileManager.default.fileExists(
+                    atPath: directory.appending(path: "system-audio.caf").path))
+        }
+    }
+
+    func testConsentStepCanShowThePurpose() async {
+        let h = Harness()
+        await h.recorder.initiateRecording(purpose: "Weekly sync")
+        XCTAssertEqual(h.recorder.purpose, "Weekly sync")
     }
 
     // MARK: Small pure parts

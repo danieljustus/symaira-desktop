@@ -1,6 +1,6 @@
 # MCP Migration Matrix — SymIngest & SymSeek → symdesk
 
-> Last updated: 2026-08-25 · Covers the absorbed SymIngest (13 tools) and
+> Last updated: 2026-11-19 · Covers the absorbed SymIngest (13 tools) and
 > SymSeek (12 tools) MCP contracts against the unified `symdesk mcp`
 > surface. This file is the checked-in source of truth for the migration
 > path (issue #598).
@@ -53,6 +53,26 @@
 | `search_extractions`         | None          | —                             | ditto |
 | `multi_get`                  | None          | —                             | No multi-document read tool. Loop `desk_docs`/`desk_search` per document. |
 
+## symroom (8 tools): one server
+
+The project journal (formerly the separate tool `symroom`, now linked into
+`symdesk`) has its own MCP server, `symdesk room mcp` (`symroom mcp` through the
+`symroom` symlink). Its eight tools are **also served by `symdesk mcp`**, appended
+after the recorded catalog (see [rust-port/mcp-additions.md](rust-port/mcp-additions.md)).
+Register only `symdesk mcp`; an existing `symdesk room mcp` registration keeps
+working unchanged and returns the same result bytes.
+
+| Tool | Mode in `symdesk mcp` | Effect |
+|------|-----------------------|--------|
+| `room_status`, `room_journal_tail`, `room_artifact_list`, `room_run_wait` | listed in read-only and read-write mode | read the journal; none writes |
+| `room_note_post`, `room_artifact_link`, `room_run_request`, `room_checkpoint_request` | only with `--allow-write` | append a signed event |
+
+`symdesk mcp` has no `-room` / `-identity` flags: the room is `$SYMROOM_ROOM_DIR`
+(default: the server's working directory) and the signing identity comes from the
+journal's usual chain (`SYMROOM_DEFAULT_IDENTITY`, `.symroom.toml`, global
+config). A missing identity fails the write call, not the server. No tool grants
+an approval: `room_run_request` requests, `room_run_wait` only waits.
+
 ## Summary
 
 25 legacy tools → **12 aliases**, **3 sidecar (CLI)**, **4 successors**,
@@ -78,6 +98,8 @@ hermes mcp list            # shows symingest + symseek entries
    ```bash
    hermes mcp add symdesk --command "symdesk mcp"
    ```
+   If you also registered the project journal (`symdesk room mcp` or `symroom mcp`),
+   remove that entry: `symdesk mcp` serves the same `room_*` tools.
 4. In the Hermes profile config, replace any tool references that used the
    legacy names (`ingest_file`, `search_documents`, …) with the alias names
    — the aliases are served by `symdesk mcp` with compatible schemas, so

@@ -289,9 +289,10 @@ def replay_revision(args, repo, rust, revision, families):
             records.extend(sync_cases.run(go, rust, output, isolated_env))
         if "sync_relay" in families:
             records.extend(sync_relay_cases.run(go, rust, output, snapshot, isolated_env))
+        # The Brain workflows live in the git top level (`:(top)` pathspec).
         candidate_files = set(run(["git", "ls-files", "--cached", "--others", "--exclude-standard",
                                    "rust/symbrain-cli", "rust/symbrain-memory", "Cargo.toml", "Cargo.lock",
-                                   "scripts/memory-cli-oracle", ".github/workflows/memory-cli-native.yml"], repo)
+                                   "scripts/memory-cli-oracle", ":(top).github/workflows/brain-*.yml"], repo)
                               .stdout.decode().splitlines())
         report = dict(
             go_oracle_revision=revision, go_binary_sha256=digest(go.read_bytes()),

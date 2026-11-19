@@ -59,10 +59,13 @@ def main():
         path = owned / suffix.lower()
         path.mkdir()
         environment["XDG_" + suffix + "_HOME"] = str(path)
+    # `.github/workflows` is brain/.github/workflows (the Brain release workflows);
+    # the Brain CI workflows live in the git top level (`:(top)` pathspec).
     source_paths = subprocess.check_output([
         "git", "ls-files", "rust", "scripts/memory-historical-oracle",
         "scripts/memory-cli-oracle", "scripts/memory-evidence-oracle",
-        ".github/workflows", "Cargo.toml", "Cargo.lock", ".cargo"], cwd=repo,
+        ".github/workflows", ":(top).github/workflows/brain-*.yml",
+        "Cargo.toml", "Cargo.lock", ".cargo"], cwd=repo,
         text=True).splitlines()
     source_hashes = {name: digest(repo / name) for name in source_paths}
     migration_tests = []

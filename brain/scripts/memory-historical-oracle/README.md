@@ -120,3 +120,17 @@ Windows and macOS retain their native engines; the pinned macOS extension embeds
 SQLite3.50.4 statically. All native semantic and full process gates remain required.
 See `docs/adr/owned-sqlite-checker-provider-803.md` for original distribution
 identities, the cancelled Windows job and the separately scoped CI job budget.
+
+## Workflow digests after the move into symaira-desktop
+
+The gate-input digests recorded in the receipts (`source_hashes`,
+`candidate_source_sha256`) of `validate.py`, `memory-cli-oracle/replay.py`,
+`memory-cli-oracle/write_gate.py` and `memory-mcp-oracle/catalog.py` bind the
+Brain CI workflows. Those workflows now live in the git top level as
+`.github/workflows/brain-*.yml` (`brain/.github/workflows` keeps only the Brain
+release workflows). The scripts list them with the `:(top).github/workflows/brain-*.yml`
+pathspec, which `git ls-files` run from `brain/` prints as
+`../.github/workflows/brain-*.yml`. The old single-file entries
+`memory-cli-native.yml` and `memory-mcp-native.yml` named workflows that no
+longer exist and were silently omitted; they are replaced by the glob. Receipts
+recorded before the move stay immutable history and are not re-recorded.

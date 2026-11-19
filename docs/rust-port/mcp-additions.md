@@ -19,9 +19,12 @@ Per entry: `name`, `mode` (`read-only` | `write`), `definition: {"source":"symro
 Description and input schema are not copied: they come from the linked journal
 library (`symroom_cli::mcp_tool_definitions()`), one source. The table adds the
 reviewed mode. `tests/mcp_additions.rs` pins: table and library agree (names, order,
-mode = the library's `mutates` flag); no name shadows a recorded tool; shadowing,
-duplicate, unknown-source and approval-named (`approve`, `grant`, `decide`) entries
-are rejected.
+mode = the library's `mutates` flag); no name shadows a recorded tool or one of the
+aliases the recorded dispatch accepts (`RECORDED_ALIASES`, kept complete by a unit
+test that scans the dispatch sources); shadowing, duplicate, unknown-source and
+approval-named (`approve`, `grant`, `decide`) entries are rejected. All eight added
+definitions are pinned as literal bytes in the test, equal to the Go `symroom-tools`
+recording.
 
 ## tools/list composition
 
@@ -113,8 +116,14 @@ this note.
 - Unit tests `src/mcp.rs`, `src/mcp/pdf_tests.rs`: 29/57 + declared additions.
 - `corekit_mcp_compare.rs` compares CoreKit with the recording, not the product:
   unchanged.
+- `mcp_protocol.rs` pins the transcript's 334 cases exactly.
 - New unpinned: `mcp_additions.rs`, `mcp_room_tools.rs`, `mcp_no_input_surface.rs`
-  (also in `mcp-conformance`). `frozen-contract.json`, `frozen_contract.py`,
+  (also in `mcp-conformance`; unix-only like the crate's other process tests, since
+  Windows is not a supported platform). `mcp_no_input_surface.rs` has two tiers:
+  tool names against generic stems (`record`, `capture`, `transcri`, `screen`, ...;
+  no current tool matches, the exceptions table is empty) and names, descriptions and
+  property names against compound words; the command tree may not contain
+  `record*`, `capture*`, `dictat*` or `transcri*` words at any depth. `frozen-contract.json`, `frozen_contract.py`,
   `provenance.json`: unchanged.
 
 ## Issue #1400 (not implemented)

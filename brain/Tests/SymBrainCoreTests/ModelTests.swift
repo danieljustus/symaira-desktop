@@ -371,6 +371,59 @@ struct BinaryResolutionTests {
         #expect(bundleRange.lowerBound < pathRange.lowerBound)
         #expect(!diagnostic.contains("development fallback"))
     }
+
+    @Test func bundledBinaryWinsOverPATH() throws {
+        let root = symBrainTestTemporaryDirectory()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fileManager = FileManager.default
+
+        // A minimal app bundle carrying its own `symbrain` in Contents/Resources.
+        let appContents = root.appendingPathComponent("Fake.app/Contents", isDirectory: true)
+        let resources = appContents.appendingPathComponent("Resources", isDirectory: true)
+        try fileManager.createDirectory(at: resources, withIntermediateDirectories: true)
+        try fileManager.createDirectory(
+            at: appContents.appendingPathComponent("MacOS", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "com.symaira.test.fakeapp",
+            "CFBundleName": "Fake",
+            "CFBundlePackageType": "APPL",
+        ]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: appContents.appendingPathComponent("Info.plist"))
+        let bundled = resources.appendingPathComponent("symbrain")
+
+        // A different `symbrain` that only PATH can reach.
+        let pathDirectory = root.appendingPathComponent("path-bin", isDirectory: true)
+        try fileManager.createDirectory(at: pathDirectory, withIntermediateDirectories: true)
+        let onPath = pathDirectory.appendingPathComponent("symbrain")
+
+        for binary in [bundled, onPath] {
+            try Data("#!/bin/sh\nexit 0\n".utf8).write(to: binary)
+            try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        }
+
+        let bundle = try #require(Bundle(url: root.appendingPathComponent("Fake.app")))
+        let client = SymBrainClient(
+            searchPATH: pathDirectory.path,
+            extraDirectories: [],
+            bundle: bundle
+        )
+
+        let resolved = try #require(client.resolveBinary())
+        #expect(resolved.resolvingSymlinksInPath().path == bundled.resolvingSymlinksInPath().path)
+
+        // Control: without the bundle the PATH entry is what gets found.
+        let pathOnly = SymBrainClient(
+            searchPATH: pathDirectory.path,
+            extraDirectories: [],
+            bundle: nil
+        )
+        let fallback = try #require(pathOnly.resolveBinary())
+        #expect(fallback.resolvingSymlinksInPath().path == onPath.resolvingSymlinksInPath().path)
+    }
 }
 
 // MARK: - Real-binary JSON contract (GUI-001)

@@ -310,11 +310,11 @@ through the same foreign-server mechanism above (`browse` is not one of the
 four reserved core aliases). Nothing installs or activates it by default. From the next release on, the `symbrowse` binary ships in the same archive as `symbrain` (the same holds for `symoperate` and `symscope` on macOS); enabling and configuring the module stays explicit:
 
 ```bash
-symbrain config set modules.browse true   # opt in to installing it at all
-symbrain setup                            # now also installs symbrowse
+symbrain config set modules.browse true   # deprecated: symbrowse ships beside symbrain
+symbrain setup                            # never downloads symbrowse or symdesk
 ```
 
-`modules.browse`, `modules.operate`, `modules.scope` and `setup --modules` are deprecated compatibility settings: when `symbrowse` ships beside `symbrain`, `symbrain setup` and `doctor --fix` use that copy and no longer download it (`setup` prints a note), and `symbrain browse|operate|scope <args>` runs the bundled worker directly.
+`modules.browse`, `modules.operate`, `modules.scope` and `setup --modules` are deprecated compatibility settings: when `symbrowse` ships beside `symbrain`, `symbrain setup` and `doctor --fix` use that copy and no longer download it (`setup` prints a note), and `symbrain browse|operate|scope <args>` runs the bundled worker directly. `symbrowse` and `symdesk` are no longer entries of the managed manifest: both ship in this repository's release (Homebrew formulas `symbrain` and `symdesk`), so `symbrain setup` never downloads them. Lookup order for the workers (and `symdesk`) is the copy beside the running `symbrain`, then `PATH`, and only last `~/.symaira/bin`; the single exception is a worker you built with `symbrain setup --from-source`, which stays preferred. Copies that an older `symbrain setup` left in `~/.symaira/bin` are never deleted: `symbrain doctor` lists them under `superseded managed copies` with the copy that wins and the exact `rm -f` command (JSON: `superseded_cores`), and `symbrain setup` prints one note per leftover copy. See [`migration/managed-core-retirement.md`](migration/managed-core-retirement.md).
 
 Then enable it in a profile like any foreign server:
 
@@ -412,18 +412,18 @@ What this does, per module:
   `browse/`, `swift build` for `operate/` and `scope/` — the Swift modules
   are macOS-only and skip cleanly elsewhere),
 - installs it atomically into the managed directory (`~/.symaira/bin`),
-  which binary resolution checks **before** PATH, and
+  which binary resolution prefers over the copy beside `symbrain` and over PATH
+  because a `brain-source` provenance sidecar marks it as intentional, and
 - writes a `<binary>.provenance.json` sidecar recording `brain-source`
   origin, the exact symaira-brain commit, the module directory, the build
   toolchain and the payload SHA-256.
 
 The runtime then uses these binaries through the normal managed-directory
 selection — no second registry, no PATH edits. `symbrain setup --fix` /
-`symbrain doctor --fix` treat a brain-source install as intentional state:
-a version mismatch against the release manifest is reported and skipped,
-never silently overwritten with a download. Replacing it requires an
-explicit `symbrain setup --from-source` re-run or `doctor --fix
---force-release`.
+`symbrain doctor --fix` treat a brain-source install as intentional state
+(never overwritten with a download; the worker cores are no longer downloaded
+at all). Replacing it requires an explicit `symbrain setup --from-source`
+re-run, or removing the binary and sidecar.
 
 Repairs preserve intentional source builds unless replacement is requested.
 
@@ -443,9 +443,8 @@ the tune-only cutover. The deprecated historical Homebrew `symbrowse` artifact
 remains an explicit migration input only until a signed Brain-side release exists.
 
 **Rollback.** Remove the managed binary and its sidecar
-(`rm ~/.symaira/bin/symbrowse{,.provenance.json}` etc.) or run
-`symbrain doctor --fix --force-release` to reinstall the pinned release
-build. Profiles need no change in either direction; no browser profiles,
+(`rm ~/.symaira/bin/symbrowse{,.provenance.json}` etc.); lookup then falls back
+to the copy shipped beside `symbrain`. Profiles need no change in either direction; no browser profiles,
 TCC grants, or data are deleted.
 
 **Signature note.** Local source builds are unsigned by definition: their
@@ -462,8 +461,8 @@ Implemented today:
 | Command | Purpose |
 |---|---|
 | `symbrain init` | Create XDG directories, default `config.toml`, and example profiles |
-| `symbrain doctor [--json]` | Check environment, config, state-core binaries, managed runtime cores (symvault, symcockpit, symdesk), profiles, harness registrations, cross-core link health (vault reachability/lock state, secret reference resolution, profile-to-harness registration), foreign-server `access = "read"` risk (missing `tools_read`), and recent gateway degradations (state-core crashes/restarts, empty foreign-server exposure; `degradations` in `--json` output) |
-| `symbrain setup` | Download and install pinned core binaries to `~/.symaira/bin` |
+| `symbrain doctor [--json]` | Check environment, config, state-core binaries, managed runtime cores (symvault, symcockpit), leftover managed copies of `symdesk`/`symbrowse` that are superseded by the shipped ones (`superseded_cores`, with the removal command; nothing is deleted), profiles, harness registrations, cross-core link health (vault reachability/lock state, secret reference resolution, profile-to-harness registration), foreign-server `access = "read"` risk (missing `tools_read`), and recent gateway degradations (state-core crashes/restarts, empty foreign-server exposure; `degradations` in `--json` output) |
+| `symbrain setup` | Download and install the pinned separate-product cores (`symvault`, `symcockpit`) to `~/.symaira/bin`; never downloads `symdesk` or `symbrowse` (they ship in the release) and notes leftover managed copies of them |
 | `symbrain setup --from-source DIR [--modules browse,operate,scope]` | Build optional module binaries from the in-repo Brain sources at `DIR` and install them into the managed directory with a provenance sidecar (see "Building module binaries from Brain sources" above) |
 | `symbrain browse \| operate \| scope <args>` | Run the bundled `symbrowse`, `symoperate` or `symscope` worker with the remaining arguments, inherited stdio and the worker's exit code (`operate` and `scope` are macOS only; exit 1 with a one-line message when the worker is missing) |
 | `symbrain profile list \| show \| add \| remove` | Manage profiles under `~/.config/symbrain/profiles/` (`--output table\|json` applies to list/show) |

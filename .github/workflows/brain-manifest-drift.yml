@@ -3,7 +3,9 @@
 # latest GitHub release. Every pin is maintained by hand (a bump requires
 # independently downloading and hashing the release archive, not copying a
 # value out of checksums.txt), so nothing here bumps the manifest
-# automatically; it only reports drift for a human to act on.
+# automatically; it only reports drift for a human to act on. The manifest lists
+# only the separate products symvault and symcockpit: symdesk and symbrowse ship in
+# this repository's own release and are no longer pinned (superseded-cores.json).
 
 name: Brain Manifest Drift Check
 

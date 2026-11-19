@@ -9,6 +9,18 @@ the [Unreleased] section is moved into a dated version section.
 
 ## [Unreleased]
 
+### Changed
+- The managed manifest no longer lists `symdesk` and `symbrowse`: both ship in
+  the same release as `symbrain`, so `symbrain setup` and `doctor --fix` never
+  download them (the manifest keeps `symvault` and `symcockpit`). Lookup of
+  `symbrowse`, `symoperate`, `symscope` and `symdesk` is now: next to the
+  running `symbrain`, then `PATH`, then `~/.symaira/bin` (a worker built with
+  `setup --from-source` stays preferred).
+- `symbrain doctor` lists leftover managed copies of `symdesk`/`symbrowse` as
+  `superseded managed copies` (JSON `superseded_cores`) with the winning copy and
+  the exact `rm -f` command; `symbrain setup` prints one note per leftover copy.
+  Nothing is deleted automatically (#1079, #1080).
+
 ## [v0.16.1] - 2026-11-17
 
 ### Fixed

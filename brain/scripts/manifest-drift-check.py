@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Report pinned managed-core versions that trail their repo's latest release.
 
-Port of the former Go `cmd/manifest-drift-check`. It never bumps the manifest:
+Port of the former Go `cmd/manifest-drift-check`. The manifest lists only the
+separate products (symvault, symcockpit); symdesk and symbrowse ship in this
+repository's own release and are no longer pinned, so the check has nothing of
+ours to compare. It never bumps the manifest:
 a bump needs independently downloaded and hashed release archives. A fetch
 failure or a repo without releases is UNKNOWN, never drift. Exit 1 only when a
 core is BEHIND.

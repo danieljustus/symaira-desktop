@@ -1,4 +1,4 @@
-name: Browse Chrome native E2E
+name: Brain Browse Chrome native E2E
 
 on:
   workflow_dispatch:
@@ -7,12 +7,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: browse-chrome-native-${{ github.ref }}
+  group: brain-browse-chrome-native-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   chrome-native:
-    name: Chrome engine E2E (${{ matrix.platform }})
+    name: Brain browse Chrome engine E2E (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 75
     defaults:
       run:
-        working-directory: browse
+        working-directory: brain/browse
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

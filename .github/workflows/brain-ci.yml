@@ -1,16 +1,18 @@
-name: CI
+# Brain CI. Brain lives in brain/ of this repository; every Brain job runs from
+# there (`defaults.run.working-directory`) and a job-level `.` override marks the
+# few that need the repository root.
+#
+# Required-check contract: no `on.paths` / `paths-ignore` here. Every pull
+# request starts this workflow, the `changes` job decides which jobs apply, and
+# a job skipped by `if:` still reports its (skipped = passing) check. A
+# path-filtered workflow must never be a required check.
+name: Brain CI
 
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'LICENSE'
-      - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - 'LICENSE'
-      - '.github/ISSUE_TEMPLATE/**'
   # The merge queue runs the same checks on the queued merge commit.
   merge_group:
   schedule:
@@ -20,20 +22,30 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: brain
+
 concurrency:
-  group: ci-${{ github.ref }}
+  group: brain-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   # Hosted macOS runners queue for hours, so the macOS jobs start only when the
-  # diff can affect them. scripts/ci-changed-areas.sh maps changed paths to
-  # `native` and `gui`; a path it does not know sets both. A job skipped by
-  # `if:` still reports its check, so the required `gui` check keeps reporting.
+  # diff can affect them. brain/scripts/ci-changed-areas.sh maps changed paths
+  # to `brain` (anything under brain/ or a brain-*.yml workflow), `native` and
+  # `gui`; a path under brain/ it does not know sets all three, a path outside
+  # brain/ (Desktop) sets none. A job skipped by `if:` still reports its check,
+  # so the required Brain checks keep reporting on every pull request.
   # A failed `changes` job runs everything (`!= 'false'`), never skips it.
   changes:
-    name: changes
+    name: Brain changes
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
     outputs:
+      brain: ${{ steps.detect.outputs.brain }}
       native: ${{ steps.detect.outputs.native }}
       gui: ${{ steps.detect.outputs.gui }}
     steps:
@@ -42,7 +54,7 @@ jobs:
           fetch-depth: 0
 
       - name: Check the path-to-job table
-        run: ./scripts/test-ci-changed-areas.sh
+        run: ./brain/scripts/test-ci-changed-areas.sh
 
       - name: Detect affected jobs
         id: detect
@@ -62,22 +74,30 @@ jobs:
             && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed.txt"
           else
-            echo ".github/workflows/ci.yml" > "$RUNNER_TEMP/changed.txt"
+            echo ".github/workflows/brain-ci.yml" > "$RUNNER_TEMP/changed.txt"
           fi
           echo "Changed paths:"
           cat "$RUNNER_TEMP/changed.txt"
-          ./scripts/ci-changed-areas.sh < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+          ./brain/scripts/ci-changed-areas.sh < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
 
-  # Fail if any action is referenced by mutable tag instead of SHA.
-  # Keeps the supply-chain surface small — tag moves are caught here.
+  # Fail if any Brain action is referenced by mutable tag instead of SHA.
+  # Keeps the supply-chain surface small — tag moves are caught here. Covers the
+  # Brain workflows in the repository root plus the Brain release workflows that
+  # still live in brain/.github/workflows.
   pin-check:
+    name: Brain pin-check
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' }}
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Check for unpinned actions
         run: |
-          matches=$(grep -rn '^\s*uses:' .github/workflows/ --include='*.yml' \
+          matches=$(grep -n '^\s*uses:' .github/workflows/brain-*.yml brain/.github/workflows/*.yml \
             | grep -v '@[0-9a-f]\{40\}' || true)
           if [ -n "$matches" ]; then
             echo "::error::Unpinned action references found (use SHA, not tag):"
@@ -87,9 +107,12 @@ jobs:
           echo "All actions are pinned to SHA."
 
       - name: Check symaira-corekit pins match project.yml
-        run: bash scripts/check-corekit-pins.sh
+        run: bash brain/scripts/check-corekit-pins.sh
 
   macos-release-verification-contract:
+    name: Brain macos-release-verification-contract
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -99,6 +122,9 @@ jobs:
   # Unit tests for the differential harness and the skills-status mutant
   # runner: timeouts must stay failures and keep earlier diagnostics (#940).
   differential-harness-tests:
+    name: Brain differential-harness-tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -119,8 +145,11 @@ jobs:
   # The complete Go-free Rust gate: fmt, check, clippy -D warnings, every
   # workspace test (including the frozen Go-oracle replays), doc tests,
   # cargo-audit/cargo-deny, the sealed oracle fixtures and the black-box CLI
-  # and init transcripts. `build-test` is a required check name.
+  # and init transcripts. `Brain build-test` is a required check name.
   build-test:
+    name: Brain build-test
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -139,7 +168,7 @@ jobs:
             ~/.cargo/.crates2.json
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-deny
-          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('rust-toolchain.toml') }}-lock-${{ hashFiles('Cargo.lock') }}-audit-0.22.2-deny-0.20.2
+          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('brain/rust-toolchain.toml') }}-lock-${{ hashFiles('brain/Cargo.lock') }}-audit-0.22.2-deny-0.20.2
 
       - name: Install pinned Rust audit tools
         shell: sh
@@ -163,6 +192,7 @@ jobs:
   # Filesystem, process and stdio paths whose macOS behavior Linux CI cannot
   # establish run the same gate natively.
   build-test-macos:
+    name: Brain build-test-macos
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
     runs-on: macos-15
@@ -183,7 +213,7 @@ jobs:
             ~/.cargo/.crates2.json
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-deny
-          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('rust-toolchain.toml') }}-lock-${{ hashFiles('Cargo.lock') }}-audit-0.22.2-deny-0.20.2
+          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('brain/rust-toolchain.toml') }}-lock-${{ hashFiles('brain/Cargo.lock') }}-audit-0.22.2-deny-0.20.2
 
       - name: Install pinned Rust audit tools
         shell: sh
@@ -205,6 +235,7 @@ jobs:
         run: make init-differential
 
   rust-mcp-fuzz-smoke:
+    name: Brain rust-mcp-fuzz-smoke (${{ matrix.os }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.native != 'false' }}
     runs-on: ${{ matrix.os }}
@@ -227,6 +258,9 @@ jobs:
   # shutdown (fake children). A dedicated job so a transport-breaking
   # regression is visible by name, not buried in the unit-test log.
   stdio-hygiene:
+    name: Brain stdio-hygiene
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -238,9 +272,14 @@ jobs:
       - name: Stdio hygiene gate
         run: cargo test -p symbrain-cli --test mcp_cli_tests --locked
 
-  # The required check keeps its historical name; it now scans the Rust
-  # lockfiles for advisories and enforces the dependency/license policy.
-  govulncheck:
+  # Formerly `govulncheck` (the Go scanner is gone): scans the Rust lockfiles
+  # for advisories and enforces the dependency/license policy. Renamed to
+  # `Brain rust-audit` with the move into this repository; the job id keeps
+  # that name too so it matches the required-check name.
+  rust-audit:
+    name: Brain rust-audit
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -259,7 +298,7 @@ jobs:
             ~/.cargo/.crates2.json
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-deny
-          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('rust-toolchain.toml') }}-lock-${{ hashFiles('Cargo.lock') }}-audit-0.22.2-deny-0.20.2
+          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('brain/rust-toolchain.toml') }}-lock-${{ hashFiles('brain/Cargo.lock') }}-audit-0.22.2-deny-0.20.2
 
       - name: Install pinned Rust audit tools
         shell: sh
@@ -283,7 +322,9 @@ jobs:
   # Scope/history changes on main pushes, and unconditionally on the
   # scheduled/full-main and manually dispatched suites.
   scope-native-swiftpm:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    name: Brain scope-native-swiftpm
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     timeout-minutes: 15
     runs-on: macos-26
     permissions:
@@ -305,7 +346,7 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           elif [ -z "${BASE_SHA:-}" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -Eq '^(scope/|history/)'; then
+          elif git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -Eq '^brain/(scope/|history/)'; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -320,27 +361,27 @@ jobs:
 
       - name: Build history package
         if: steps.scope.outputs.changed == 'true'
-        working-directory: history
+        working-directory: brain/history
         run: swift build --scratch-path "$RUNNER_TEMP/scope-history-build"
 
       - name: Test history package
         if: steps.scope.outputs.changed == 'true'
-        working-directory: history
+        working-directory: brain/history
         run: swift test --scratch-path "$RUNNER_TEMP/scope-history-build"
 
       - name: Build Scope package and executable
         if: steps.scope.outputs.changed == 'true'
-        working-directory: scope
+        working-directory: brain/scope
         run: swift build --scratch-path "$RUNNER_TEMP/scope-package-build"
 
       - name: Test Scope package
         if: steps.scope.outputs.changed == 'true'
-        working-directory: scope
+        working-directory: brain/scope
         run: swift test --scratch-path "$RUNNER_TEMP/scope-package-build"
 
       - name: Verify CLI version output and stderr hygiene
         if: steps.scope.outputs.changed == 'true'
-        working-directory: scope
+        working-directory: brain/scope
         run: |
           set -euo pipefail
           bin="$(swift build --scratch-path "$RUNNER_TEMP/scope-package-build" --show-bin-path)/symscope"
@@ -359,7 +400,7 @@ jobs:
 
       - name: Verify native MCP initialize and seven-tool catalog
         if: steps.scope.outputs.changed == 'true'
-        working-directory: scope
+        working-directory: brain/scope
         run: |
           set -euo pipefail
           bin="$(swift build --scratch-path "$RUNNER_TEMP/scope-package-build" --show-bin-path)/symscope"
@@ -379,7 +420,9 @@ jobs:
   # Also exercise the
   # MCP transport with initialize/tools-list only, never tools/call.
   operate-native-swiftpm:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    name: Brain operate-native-swiftpm
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     timeout-minutes: 15
     runs-on: macos-26
     permissions:
@@ -401,7 +444,7 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           elif [ -z "${BASE_SHA:-}" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -Eq '^(operate/|history/|scripts/operate-mcp-smoke\.py$|\.github/workflows/ci\.yml$)'; then
+          elif git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -Eq '^(brain/operate/|brain/history/|brain/scripts/operate-mcp-smoke\.py$|\.github/workflows/brain-ci\.yml$)'; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -416,22 +459,22 @@ jobs:
 
       - name: Build history package
         if: steps.operate.outputs.changed == 'true'
-        working-directory: history
+        working-directory: brain/history
         run: swift build --scratch-path "$RUNNER_TEMP/operate-history-build"
 
       - name: Build Operate package, executable and test targets
         if: steps.operate.outputs.changed == 'true'
-        working-directory: operate
+        working-directory: brain/operate
         run: swift build --manifest-cache local --build-tests --scratch-path "$RUNNER_TEMP/operate-package-build"
 
       - name: Test injected permission denial without native device access
         if: steps.operate.outputs.changed == 'true'
-        working-directory: operate
+        working-directory: brain/operate
         run: swift test --manifest-cache local --scratch-path "$RUNNER_TEMP/operate-package-build" --filter PermissionServiceTests
 
       - name: Verify CLI version output and stderr hygiene
         if: steps.operate.outputs.changed == 'true'
-        working-directory: operate
+        working-directory: brain/operate
         run: |
           set -euo pipefail
           bin="$(swift build --scratch-path "$RUNNER_TEMP/operate-package-build" --show-bin-path)/symoperate"
@@ -448,7 +491,7 @@ jobs:
 
       - name: Verify native MCP initialize and twenty-tool catalog (no tools/call)
         if: steps.operate.outputs.changed == 'true'
-        working-directory: operate
+        working-directory: brain/operate
         run: |
           set -euo pipefail
           bin="$(swift build --scratch-path "$RUNNER_TEMP/operate-package-build" --show-bin-path)/symoperate"
@@ -461,7 +504,9 @@ jobs:
   # ever driving a real browser: version output and initialize/tools-list
   # only, never tools/call.
   browse-native:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    name: Brain browse-native
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     timeout-minutes: 60
     runs-on: ubuntu-latest
     permissions:
@@ -483,7 +528,7 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           elif [ -z "${BASE_SHA:-}" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -Eq '^browse/'; then
+          elif git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -Eq '^brain/browse/'; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -491,12 +536,12 @@ jobs:
 
       - name: Resolve pinned Rust toolchain
         if: steps.browse.outputs.changed == 'true'
-        working-directory: browse
+        working-directory: brain/browse
         run: rustup show active-toolchain
 
       - name: Lint and test Rust workspace
         if: steps.browse.outputs.changed == 'true'
-        working-directory: browse
+        working-directory: brain/browse
         run: |
           set -euo pipefail
           cargo fmt --all --check
@@ -505,7 +550,7 @@ jobs:
 
       - name: Build CLI and verify version output
         if: steps.browse.outputs.changed == 'true'
-        working-directory: browse
+        working-directory: brain/browse
         run: |
           set -euo pipefail
           cargo build --release --locked -p symbrowse-cli
@@ -533,9 +578,10 @@ jobs:
   # at release time (precedent: v0.5.1 GUI release-asset failure, #212,
   # fixed by #215). The job is skipped through `changes` unless the diff can
   # affect the app (scripts/ci-changed-areas.sh), so Rust-only and docs-only
-  # PRs do not queue for a macOS runner. A skipped job still reports `gui`, which
+  # PRs do not queue for a macOS runner. A skipped job still reports `Brain gui`, which
   # the main protection ruleset requires.
   gui:
+    name: Brain gui
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.gui != 'false' }}
     runs-on: macos-26
@@ -649,9 +695,11 @@ jobs:
         run: bash scripts/check-app-icons.sh --bundle "$RUNNER_TEMP/SymBrain-ios-derived-data/Build/Products/Debug-iphonesimulator/Symaira Brain.app" --platform iOS
 
   # Rust workspace line coverage with the tracked floor; also renders the
-  # badge files the publish job pushes to the coverage-data branch.
+  # badge files the publish job pushes to the coverage-data-brain branch.
   coverage:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    name: Brain coverage
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -668,7 +716,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: rust-coverage-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'rust/coverage-policy.json') }}
+          key: rust-coverage-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('brain/rust-toolchain.toml', 'brain/Cargo.lock', 'brain/rust/coverage-policy.json') }}
 
       - name: Install the pinned coverage tool
         run: cargo install cargo-llvm-cov --version 0.6.21 --locked
@@ -688,27 +736,33 @@ jobs:
         with:
           name: coverage-${{ github.sha }}
           path: |
-            coverage.json
-            badge.json
-            badge.svg
+            brain/coverage.json
+            brain/badge.json
+            brain/badge.svg
 
       - name: Preserve coverage evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-coverage-${{ github.sha }}
-          path: target/coverage/*.json
+          path: brain/target/coverage/*.json
           if-no-files-found: error
           retention-days: 14
 
-  # coverage-data is a persistent orphan data branch, not a source branch.
-  # Repository settings must exempt it from branch cleanup and either leave
-  # it unprotected or grant this job the bypass needed for its force update.
-  # The workflow intentionally never deletes the branch.
+  # coverage-data-brain is a persistent orphan data branch, not a source
+  # branch (named per product so a second coverage producer in this repository
+  # cannot overwrite it). Repository settings must exempt it from branch
+  # cleanup and either leave it unprotected or grant this job the bypass needed
+  # for its force update. The workflow intentionally never deletes the branch.
+  # The job runs at the repository root: it builds an orphan commit.
   publish-coverage-data:
+    name: Brain publish-coverage-data
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: coverage
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
     permissions:
       contents: write
     steps:
@@ -722,7 +776,7 @@ jobs:
           name: coverage-${{ github.sha }}
           path: /tmp/coverage-artifacts/
 
-      - name: Publish coverage-data branch
+      - name: Publish coverage-data-brain branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -735,9 +789,9 @@ jobs:
             ls -la /tmp/coverage-artifacts/ 2>/dev/null || echo "  (directory does not exist)"
             exit 1
           }
-          git checkout --orphan coverage-data
+          git checkout --orphan coverage-data-brain
           git rm -rf . 2>/dev/null || true
           cp /tmp/coverage-artifacts/* .
           git add coverage.json badge.json badge.svg
           git commit -m "ci: publish coverage for $GITHUB_SHA"
-          git push origin HEAD:coverage-data --force
+          git push origin HEAD:coverage-data-brain --force

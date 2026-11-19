@@ -1,11 +1,11 @@
 # Reports when a pinned core version in
-# rust/symbrain-managed/assets/manifest.json has fallen behind its repo's
+# brain/rust/symbrain-managed/assets/manifest.json has fallen behind its repo's
 # latest GitHub release. Every pin is maintained by hand (a bump requires
 # independently downloading and hashing the release archive, not copying a
 # value out of checksums.txt), so nothing here bumps the manifest
 # automatically; it only reports drift for a human to act on.
 
-name: Manifest Drift Check
+name: Brain Manifest Drift Check
 
 on:
   schedule:
@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   check:
+    name: Brain manifest-drift
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -24,4 +25,5 @@ jobs:
       - name: Check manifest drift
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: brain
         run: python3 scripts/manifest-drift-check.py

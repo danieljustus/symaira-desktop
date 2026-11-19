@@ -1,16 +1,16 @@
-name: Browse daemon native parity
+name: Brain Browse daemon native parity
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'browse/**'
-      - '.github/workflows/browse-daemon-native.yml'
+      - 'brain/browse/**'
+      - '.github/workflows/brain-browse-daemon-native.yml'
   push:
     branches: [main]
     paths:
-      - 'browse/**'
-      - '.github/workflows/browse-daemon-native.yml'
+      - 'brain/browse/**'
+      - '.github/workflows/brain-browse-daemon-native.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   daemon:
-    name: daemon (${{ matrix.runner }})
+    name: Brain browse daemon (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
@@ -32,7 +32,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: browse
+        working-directory: brain/browse
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -66,7 +66,7 @@ jobs:
 
       - name: Exercise native daemon lifecycle and races
         env:
-          SYMBROWSE_RUST_BINARY: ${{ github.workspace }}/browse/target/release/symbrowse
+          SYMBROWSE_RUST_BINARY: ${{ github.workspace }}/brain/browse/target/release/symbrowse
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
@@ -83,8 +83,8 @@ jobs:
       - name: Verify native state-key ownership
         run: |
           set -euo pipefail
-          rust_binary="$GITHUB_WORKSPACE/browse/target/release/symbrowse"
-          source_probe="$GITHUB_WORKSPACE/browse/target/release/examples/startup_key_source_probe"
+          rust_binary="$GITHUB_WORKSPACE/brain/browse/target/release/symbrowse"
+          source_probe="$GITHUB_WORKSPACE/brain/browse/target/release/examples/startup_key_source_probe"
           python3 port/harness/daemon_state_key_ownership.py --rust "$rust_binary" \
             --rust-source-probe "$source_probe" \
             --out "$RUNNER_TEMP/browse-daemon-state-key-ownership.json" \
@@ -94,15 +94,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 port/harness/daemon_state_key_replay.py \
-            --rust "$GITHUB_WORKSPACE/browse/target/release/symbrowse" \
-            --rust-store-probe "$GITHUB_WORKSPACE/browse/target/release/examples/state_key_store_probe" \
+            --rust "$GITHUB_WORKSPACE/brain/browse/target/release/symbrowse" \
+            --rust-store-probe "$GITHUB_WORKSPACE/brain/browse/target/release/examples/state_key_store_probe" \
             --out "$RUNNER_TEMP/browse-daemon-state-key-replay.json" \
             2>&1 | tee "$RUNNER_TEMP/browse-daemon-state-key-replay.log"
 
       - name: Replay sealed Go registry and process recordings
         run: |
           set -euo pipefail
-          rust_binary="$GITHUB_WORKSPACE/browse/target/release/symbrowse"
+          rust_binary="$GITHUB_WORKSPACE/brain/browse/target/release/symbrowse"
           python3 port/harness/daemon_registry_replay.py --rust "$rust_binary" \
             --out "$RUNNER_TEMP/browse-daemon-registry-replay.json" \
             2>&1 | tee "$RUNNER_TEMP/browse-daemon-registry-replay.log"

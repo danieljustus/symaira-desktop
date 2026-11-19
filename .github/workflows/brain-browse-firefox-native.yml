@@ -1,4 +1,4 @@
-name: Browse Firefox native gate
+name: Brain Browse Firefox native gate
 
 # RUST-013 (#777): the owned Firefox WebDriver BiDi adapter must pass against a
 # real Firefox before it is advertised on a platform. No geckodriver involved.
@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: browse-firefox-native-${{ github.ref }}
+  group: brain-browse-firefox-native-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   firefox-native:
-    name: Firefox BiDi native gate (${{ matrix.platform }})
+    name: Brain browse Firefox BiDi native gate (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: browse
+        working-directory: brain/browse
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

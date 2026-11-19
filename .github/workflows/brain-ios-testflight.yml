@@ -1,4 +1,4 @@
-name: iOS TestFlight
+name: Brain iOS TestFlight
 
 # Manual lane for the iOS companion (com.symaira.brain.mobile, #409). It
 # archives with Xcode automatic signing through the App Store Connect API key
@@ -19,12 +19,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-testflight
+  group: brain-ios-testflight
   cancel-in-progress: false
 
 jobs:
   testflight:
-    name: Archive and upload to TestFlight
+    name: Brain iOS TestFlight - archive and upload
     runs-on: macos-26
     environment: release
     timeout-minutes: 60
@@ -53,7 +53,7 @@ jobs:
       - name: Unsigned preflight build
         env:
           IOS_BUILD_ROOT: ${{ runner.temp }}/ios-testflight
-        run: scripts/ios-testflight.sh preflight
+        run: brain/scripts/ios-testflight.sh preflight
 
       - name: Archive and upload
         env:
@@ -61,4 +61,4 @@ jobs:
           ASC_API_KEY: ${{ secrets.NOTARY_API_KEY }}
           ASC_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
-        run: scripts/ios-testflight.sh upload
+        run: brain/scripts/ios-testflight.sh upload

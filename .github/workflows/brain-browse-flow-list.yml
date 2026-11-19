@@ -1,15 +1,15 @@
-name: Browse flow-list parity
+name: Brain Browse flow-list parity
 
 on:
   pull_request:
     paths:
-      - 'browse/**'
-      - '.github/workflows/browse-flow-list.yml'
+      - 'brain/browse/**'
+      - '.github/workflows/brain-browse-flow-list.yml'
   push:
     branches: [main]
     paths:
-      - 'browse/**'
-      - '.github/workflows/browse-flow-list.yml'
+      - 'brain/browse/**'
+      - '.github/workflows/brain-browse-flow-list.yml'
   workflow_dispatch:
 
 concurrency:
@@ -21,6 +21,7 @@ permissions:
 
 jobs:
   flow-list:
+    name: Brain browse flow-list (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +31,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: browse
+        working-directory: brain/browse
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Resolve the pinned Rust toolchain

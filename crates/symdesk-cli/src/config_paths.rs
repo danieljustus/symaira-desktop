@@ -34,7 +34,7 @@ pub(crate) struct IngestConfig {
     pub(crate) db_path: String,
     pub(crate) archive_path: String,
     inbox: String,
-    paperless_base_url: String,
+    pub(crate) paperless_base_url: String,
     symseek_enabled: bool,
     symseek_binary: String,
     imap_accounts: Vec<()>,

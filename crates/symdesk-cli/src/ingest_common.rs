@@ -20,6 +20,8 @@ pub struct Resolved {
     pub ocr_lang: String,
     pub ollama_base_url: String,
     pub ollama_model: String,
+    /// `paperless_base_url` of the symingest configuration (may be empty).
+    pub paperless_base_url: String,
 }
 
 /// The root (symdesk) configuration with the global `--vault` flag applied:
@@ -83,6 +85,7 @@ pub fn resolve(vault: &str) -> Result<Resolved, String> {
         ocr_lang,
         ollama_base_url: loaded.ollama_base_url,
         ollama_model: loaded.ollama_model,
+        paperless_base_url: loaded.paperless_base_url,
     })
 }
 

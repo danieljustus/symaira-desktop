@@ -359,6 +359,45 @@ fn int_flag(args: &ArgMatches, name: &str) -> i64 {
         .unwrap_or(0)
 }
 
+/// Where `paperless migrate` (and the MCP tool `import_paperless`) reads and writes.
+pub(crate) struct MigrateLocations<'a> {
+    pub vault: &'a str,
+    pub archive: &'a str,
+    pub db_path: &'a str,
+    pub ocr_lang: &'a str,
+    pub ollama_base_url: &'a str,
+    pub ollama_model: &'a str,
+}
+
+/// Go `ingest.PaperlessMigrate`'s pipeline: the document store, the note writer
+/// of the vault, the OCR (or vision) engine and the archive.
+pub(crate) fn migrate_pipeline(
+    locations: &MigrateLocations<'_>,
+    log: Box<dyn Fn(&str) + Send + Sync>,
+) -> Result<Pipeline, String> {
+    let store = Store::open(Path::new(locations.db_path))
+        .map_err(|error| format!("open document store: {error}"))?;
+    let store = Arc::new(Mutex::new(store));
+    let mut pipeline = Pipeline::new(Arc::clone(&store), NoteWriter::new(locations.vault));
+    let engine: Arc<dyn Engine> = if locations.ollama_model.is_empty() {
+        Arc::new(symdesk_ingest::ocr::Runner::default_runner(
+            locations.ocr_lang,
+        ))
+    } else {
+        Arc::new(symdesk_ingest::vlm::VlmRunner::new(
+            locations.ollama_base_url,
+            locations.ollama_model,
+            locations.ocr_lang,
+            None,
+        ))
+    };
+    pipeline.engine = Some(engine);
+    locations.archive.clone_into(&mut pipeline.archive_dir);
+    locations.vault.clone_into(&mut pipeline.vault_root);
+    pipeline.log = log;
+    Ok(pipeline)
+}
+
 fn run_migrate(args: &ArgMatches, json: bool) -> ExitCode {
     let flag = |name: &str| args.get_one::<String>(name).cloned().unwrap_or_default();
     let base_url = flag("base-url");
@@ -388,26 +427,17 @@ fn run_migrate(args: &ArgMatches, json: bool) -> ExitCode {
         if resolved.vault.is_empty() {
             return Err("no vault configured".to_owned());
         }
-        let store = Store::open(Path::new(&resolved.db_path))
-            .map_err(|error| format!("open document store: {error}"))?;
-        let store = Arc::new(Mutex::new(store));
-        let mut pipeline = Pipeline::new(Arc::clone(&store), NoteWriter::new(&resolved.vault));
-        let engine: Arc<dyn Engine> = if resolved.ollama_model.is_empty() {
-            Arc::new(symdesk_ingest::ocr::Runner::default_runner(
-                &resolved.ocr_lang,
-            ))
-        } else {
-            Arc::new(symdesk_ingest::vlm::VlmRunner::new(
-                &resolved.ollama_base_url,
-                &resolved.ollama_model,
-                &resolved.ocr_lang,
-                None,
-            ))
-        };
-        pipeline.engine = Some(engine);
-        pipeline.archive_dir.clone_from(&resolved.archive);
-        pipeline.vault_root.clone_from(&resolved.vault);
-        pipeline.log = Box::new(slog_info);
+        let pipeline = migrate_pipeline(
+            &MigrateLocations {
+                vault: &resolved.vault,
+                archive: &resolved.archive,
+                db_path: &resolved.db_path,
+                ocr_lang: &resolved.ocr_lang,
+                ollama_base_url: &resolved.ollama_base_url,
+                ollama_model: &resolved.ollama_model,
+            },
+            Box::new(slog_info),
+        )?;
         let options = Options {
             base_url,
             token,

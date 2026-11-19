@@ -76,6 +76,9 @@ final class MeetingRecorder: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var microphoneAuthorized = false
     @Published private(set) var screenRecordingAuthorized = false
+    /// A pause/resume error that did not end the capture. The session stays
+    /// controllable (still recording or still paused); the panel shows this.
+    @Published private(set) var controlNotice: String?
 
     /// Attach point for the later transcription/import package. Called on the
     /// main actor after the manifest and tracks are stored and the state has
@@ -136,6 +139,9 @@ final class MeetingRecorder: ObservableObject {
     private var currentPurpose = ""
     private var consentShownAt: Date?
     private var stagingDirectory: URL?
+    /// True while `pause()` or `resume()` awaits the session, so a second
+    /// press is dropped instead of reaching the session twice.
+    private var transitionInFlight = false
 
     init(
         permissionService: CapturePermissionService = CapturePermissionService(),
@@ -260,30 +266,47 @@ final class MeetingRecorder: ObservableObject {
         }
     }
 
+    /// Pauses a running capture. State is re-checked after the await: a Stop
+    /// pressed meanwhile (`.stopping`) is never overwritten, a duplicate press
+    /// is a no-op, and an error keeps the capture running with a notice rather
+    /// than leaving `.failed` while the session is still held.
     func pause() async {
-        guard case .recording = state, let session else { return }
+        guard case .recording = state, let session, !transitionInFlight else { return }
+        transitionInFlight = true
+        defer { transitionInFlight = false }
         do {
             try await session.pause()
+            guard case .recording = state else { return }
             stopTimer()
             if let start = recordingStartTime {
                 accumulatedDuration += now().timeIntervalSince(start)
             }
             recordingStartTime = nil
+            controlNotice = nil
             state = .paused(elapsed: accumulatedDuration)
         } catch {
-            state = .failed(error.localizedDescription)
+            guard case .recording = state else { return }
+            controlNotice = "Could not pause. The recording is still running. "
+                + Self.describe(error)
         }
     }
 
+    /// Resumes a paused capture. Same rules as `pause()`.
     func resume() async {
-        guard case .paused = state, let session else { return }
+        guard case .paused = state, let session, !transitionInFlight else { return }
+        transitionInFlight = true
+        defer { transitionInFlight = false }
         do {
             try await session.resume()
+            guard case .paused = state else { return }
             recordingStartTime = now()
+            controlNotice = nil
             state = .recording(elapsed: accumulatedDuration)
             startTimer()
         } catch {
-            state = .failed(error.localizedDescription)
+            guard case .paused = state else { return }
+            controlNotice = "Could not resume. The recording is still paused. "
+                + Self.describe(error)
         }
     }
 
@@ -399,6 +422,7 @@ final class MeetingRecorder: ObservableObject {
         session = nil
         recordingStartTime = nil
         accumulatedDuration = 0
+        controlNotice = nil
         currentConsentRecord = nil
         currentSessionID = nil
         currentMeetingID = nil
@@ -406,6 +430,18 @@ final class MeetingRecorder: ObservableObject {
     }
 
     // MARK: - Helpers
+
+    /// An error as one sentence: trimmed, ending in a full stop, so messages
+    /// built from it never read "..stop.. ." or run two sentences together.
+    nonisolated static func describe(_ error: Error) -> String {
+        sentence(error.localizedDescription)
+    }
+
+    nonisolated static func sentence(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = trimmed.last else { return "" }
+        return ".!?".contains(last) ? trimmed : trimmed + "."
+    }
 
     private var canBeginFlow: Bool {
         switch state {

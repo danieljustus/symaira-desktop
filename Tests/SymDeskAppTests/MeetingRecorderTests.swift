@@ -29,11 +29,24 @@ final class MeetingRecorderTests: XCTestCase {
     /// Counts calls and mimics what the real session does on start: it creates
     /// its output directory and writes both tracks there.
     private actor FakeSession: RecordingCaptureSession {
+        struct NotActive: LocalizedError { var errorDescription: String? { "capture session is not active" } }
         private(set) var calls: [String] = []
         private(set) var configuration: CaptureSessionConfiguration?
         var failOnStop = false
+        var failOnPause = false
+        var failOnResume = false
+        var failOnStart = false
+        var pauseDelay: Duration = .zero
+        var stopDelay: Duration = .zero
+        /// Mirrors the real session: pausing twice throws.
+        private var isPaused = false
 
         func setFailOnStop(_ value: Bool) { failOnStop = value }
+        func setFailOnPause(_ value: Bool) { failOnPause = value }
+        func setFailOnResume(_ value: Bool) { failOnResume = value }
+        func setFailOnStart(_ value: Bool) { failOnStart = value }
+        func setPauseDelay(_ value: Duration) { pauseDelay = value }
+        func setStopDelay(_ value: Duration) { stopDelay = value }
 
         func start(configuration: CaptureSessionConfiguration) async throws {
             calls.append("start")
@@ -44,13 +57,29 @@ final class MeetingRecorderTests: XCTestCase {
                 let url = configuration.outputDirectory.appending(path: name)
                 FileManager.default.createFile(atPath: url.path, contents: Data("audio".utf8))
             }
+            if failOnStart { throw StartBoom() }
         }
 
-        func pause() async throws { calls.append("pause") }
-        func resume() async throws { calls.append("resume") }
+        struct StartBoom: LocalizedError { var errorDescription: String? { "device unavailable" } }
+
+        func pause() async throws {
+            calls.append("pause")
+            if failOnPause { throw NotActive() }
+            if isPaused { throw NotActive() }
+            isPaused = true
+            if pauseDelay > .zero { try await Task.sleep(for: pauseDelay) }
+        }
+
+        func resume() async throws {
+            calls.append("resume")
+            if failOnResume { throw NotActive() }
+            guard isPaused else { throw NotActive() }
+            isPaused = false
+        }
 
         func stop() async throws -> CapturedTracks {
             calls.append("stop")
+            if stopDelay > .zero { try await Task.sleep(for: stopDelay) }
             struct Boom: LocalizedError { var errorDescription: String? { "disk full" } }
             if failOnStop { throw Boom() }
             let directory = configuration!.outputDirectory
@@ -318,6 +347,117 @@ final class MeetingRecorderTests: XCTestCase {
         XCTAssertFalse(h.recorder.isActive)
         h.recorder.resetToIdle()
         XCTAssertEqual(h.recorder.state, .idle)
+    }
+
+    // MARK: Pause and resume never orphan a capture (review I1)
+
+    private func startRecording(_ h: Harness) async {
+        await h.recorder.initiateRecording(purpose: "Weekly")
+        await h.recorder.confirmConsent(attested: true)
+    }
+
+    func testDoublePauseIsOneTransitionNotAFailure() async {
+        let h = Harness()
+        await h.session.setPauseDelay(.milliseconds(40))
+        await startRecording(h)
+        let first = Task { await h.recorder.pause() }
+        let second = Task { await h.recorder.pause() }
+        await first.value
+        await second.value
+        XCTAssertEqual(h.recorder.state, .paused(elapsed: 0))
+        let calls = await h.session.calls
+        XCTAssertEqual(calls, ["start", "pause"], "the duplicate press must not reach the session")
+        XCTAssertTrue(h.recorder.isActive)
+    }
+
+    func testDoubleResumeIsOneTransitionNotAFailure() async {
+        let h = Harness()
+        await startRecording(h)
+        await h.recorder.pause()
+        let first = Task { await h.recorder.resume() }
+        let second = Task { await h.recorder.resume() }
+        await first.value
+        await second.value
+        XCTAssertEqual(h.recorder.state, .recording(elapsed: 0))
+        let calls = await h.session.calls
+        XCTAssertEqual(calls, ["start", "pause", "resume"])
+    }
+
+    func testPauseThatThrowsKeepsTheSessionControllable() async {
+        let h = Harness()
+        await startRecording(h)
+        await h.session.setFailOnPause(true)
+        await h.recorder.pause()
+
+        XCTAssertEqual(h.recorder.state, .recording(elapsed: 0), "still recording, not failed")
+        XCTAssertTrue(h.recorder.isActive, "menu bar item and quit confirmation must stay")
+        XCTAssertEqual(
+            LifecyclePolicy.quitDecision(recordingActive: h.recorder.isActive),
+            .confirmStopAndQuit)
+        XCTAssertNotNil(h.recorder.controlNotice, "the error is visible")
+        XCTAssertTrue(h.recorder.controlNotice?.contains("pause") ?? false)
+
+        await h.session.setFailOnPause(false)
+        await h.recorder.pause()
+        XCTAssertEqual(h.recorder.state, .paused(elapsed: 0))
+        XCTAssertNil(h.recorder.controlNotice, "a later success clears the notice")
+
+        await h.recorder.stop()
+        guard case .completed = h.recorder.state else {
+            return XCTFail("Stop must still work, got \(h.recorder.state)")
+        }
+        XCTAssertNil(h.recorder.controlNotice)
+    }
+
+    func testResumeThatThrowsStaysPausedAndStopStillSaves() async {
+        let h = Harness()
+        await startRecording(h)
+        await h.recorder.pause()
+        await h.session.setFailOnResume(true)
+        await h.recorder.resume()
+
+        XCTAssertEqual(h.recorder.state, .paused(elapsed: 0))
+        XCTAssertTrue(h.recorder.isActive)
+        XCTAssertNotNil(h.recorder.controlNotice)
+
+        await h.recorder.stop()
+        guard case .completed = h.recorder.state else {
+            return XCTFail("expected .completed, got \(h.recorder.state)")
+        }
+    }
+
+    func testStopDuringAPauseInFlightIsNotOverwritten() async throws {
+        let h = Harness()
+        await h.session.setPauseDelay(.milliseconds(60))
+        await h.session.setStopDelay(.milliseconds(300))
+        await startRecording(h)
+        let pausing = Task { await h.recorder.pause() }
+        try await Task.sleep(for: .milliseconds(10))
+        let stopping = Task { await h.recorder.stop() }
+        // The pause finishes at ~60 ms; the stop is still saving then.
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(h.recorder.state, .stopping, "a finished pause must not clobber .stopping")
+        await pausing.value
+        await stopping.value
+        guard case .completed = h.recorder.state else {
+            return XCTFail("expected .completed, got \(h.recorder.state)")
+        }
+    }
+
+    func testStopWhileStoppingIsANoOp() async throws {
+        let h = Harness()
+        await h.session.setStopDelay(.milliseconds(120))
+        await startRecording(h)
+        let first = Task { await h.recorder.stop() }
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(h.recorder.state, .stopping)
+        await h.recorder.stop()
+        await h.recorder.pause()
+        await h.recorder.resume()
+        XCTAssertEqual(h.recorder.state, .stopping)
+        await first.value
+        let calls = await h.session.calls
+        XCTAssertEqual(calls.filter { $0 == "stop" }.count, 1)
     }
 
     // MARK: Storage

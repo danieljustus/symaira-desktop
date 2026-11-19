@@ -6,6 +6,11 @@ struct SymDeskApp: App {
     @StateObject private var core = DeskCore.shared
     @StateObject private var watcher = EventWatcher.shared
     @StateObject private var notificationManager = NotificationManager.shared
+    /// App-scope recorder: created with the app, outside any view or `.task`,
+    /// so a capture keeps running after every window is closed.
+    @StateObject private var recorder = RecordingHost.shared.recorder
+    @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
+    @AppStorage(MeetPreferenceKey.menuBarEnabled) private var menuBarEnabled = false
 
     /// Set when a vault is configured but its folder is gone, so onboarding can
     /// name the path instead of opening it as an empty vault (issue #444).
@@ -16,8 +21,22 @@ struct SymDeskApp: App {
     @AppStorage(DeskPreferenceKey.appearance) private var appearance: SymairaAppearance = .system
     @FocusedValue(\.deskDestination) private var destination
 
+    private var menuBarInserted: Binding<Bool> {
+        Binding(
+            get: {
+                LifecyclePolicy.menuBarItemInserted(
+                    recordingActive: recorder.isActive, menuBarEnabled: menuBarEnabled)
+            },
+            set: { inserted in
+                // The user removed the item from the menu bar (⌘-drag). Honour it
+                // unless a capture is running, when it must stay.
+                if !inserted && !recorder.isActive { menuBarEnabled = false }
+            }
+        )
+    }
+
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: DeskWindowID.main) {
             Group {
                 if vaultConfigured {
                     ContentView()
@@ -33,6 +52,8 @@ struct SymDeskApp: App {
             .environmentObject(core)
             .environmentObject(watcher)
             .environmentObject(notificationManager)
+            .environmentObject(recorder)
+            .registersAsMainWindow()
             .onAppear { appearance.apply() }
             .onChange(of: appearance) { _, value in value.apply() }
             .task {
@@ -148,6 +169,16 @@ struct SymDeskApp: App {
                 .keyboardShortcut("a", modifiers: [.command, .option])
             }
         }
+
+        // Recording controls: present while a capture is active or paused, or
+        // while the user setting is on. The app keeps running after its last
+        // window closes exactly while this item is present (AppLifecycleDelegate).
+        MenuBarExtra(isInserted: menuBarInserted) {
+            MeetingRecordingMenu(recorder: recorder)
+        } label: {
+            MeetingMenuBarLabel(recorder: recorder)
+        }
+        .menuBarExtraStyle(.window)
 
         SymairaSettingsScene {
             DeskSettingsView()

@@ -1,29 +1,30 @@
 import XCTest
+
 @testable import SymDesk
 
-/// Regression coverage for the "Request Recording" alert content when the
-/// SymMeet menu-bar agent is not installed. Previously this path only ever
-/// produced a plain-text message with no actionable next step; now it must
-/// also carry a link the user can follow to install SymMeet.
+/// Meetings screen logic that needs no running view. The recording flow itself
+/// is covered by `MeetingRecorderTests`; the rule that the screen can only
+/// reveal the flow, never start a capture, by `RecordingIsolationTests`.
 final class MeetingsViewTests: XCTestCase {
-    func testRecordingAlertContentWhenAgentNotInstalledIncludesInstallLink() {
-        let content = MeetingsView.recordingAlertContent(agentInstalled: false)
+    func testEmptyStateOnlyAfterASuccessfulLoadWithNothingToShow() {
+        func empty(
+            loaded: Bool = true, imported: Int = 0, failures: Int = 0, available: Int = 0,
+            availableError: Bool = false, panel: Bool = false
+        ) -> Bool {
+            MeetingsView.libraryIsEmpty(
+                loaded: loaded, importedCount: imported, failureCount: failures,
+                availableCount: available, hasAvailableError: availableError, panelVisible: panel)
+        }
 
-        XCTAssertNotNil(content.installURL, "the 'not installed' alert must offer an actionable install link")
-        XCTAssertEqual(content.installURL, URL(string: "https://github.com/danieljustus/symaira-meet"))
-        XCTAssertTrue(content.message.contains("not installed"))
+        XCTAssertTrue(empty())
+        XCTAssertFalse(empty(loaded: false), "loading or a failed load is not empty")
+        XCTAssertFalse(empty(imported: 1))
+        XCTAssertFalse(empty(failures: 1), "an unreadable file must stay visible")
+        XCTAssertFalse(empty(available: 1))
+        XCTAssertFalse(empty(availableError: true), "an unreachable source is an error, not empty")
+        XCTAssertFalse(empty(panel: true), "the recording panel replaces the empty state")
     }
 
-    func testRecordingAlertContentWhenAgentInstalledHasNoInstallLink() {
-        let content = MeetingsView.recordingAlertContent(agentInstalled: true)
-
-        XCTAssertNil(content.installURL)
-        XCTAssertTrue(content.message.contains("SymMeet"))
-    }
-}
-
-
-extension MeetingsViewTests {
     func testRetrievalTimestampFormattingDoesNotInventEpochDate() {
         XCTAssertNotEqual(
             RetrievalStatusView.formatTimestamp("2026-08-28T10:00:00Z"),

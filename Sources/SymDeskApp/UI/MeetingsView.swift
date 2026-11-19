@@ -3,15 +3,15 @@ import SymDeskCore
 import SymairaTheme
 
 /// Meeting library: imported meeting notes plus SymMeet meetings still
-/// available to import. Selecting an imported meeting loads it in
-/// `MeetingReviewView` on the right.
+/// available to import, and the in-app recording flow. Selecting an imported
+/// meeting loads it in `MeetingReviewView` on the right.
 struct MeetingsView: View {
     @EnvironmentObject var core: DeskCore
+    @EnvironmentObject var recorder: MeetingRecorder
     @StateObject private var model: MeetingReviewModel
-    @State private var showRecordingInfo = false
-    @State private var recordingInfoMessage = ""
-    @State private var recordingInstallURL: URL?
-    @Environment(\.openURL) private var openURL
+    /// Set by "Record Meeting"; reveals the recording panel until the user
+    /// cancels or the flow is dismissed.
+    @State private var showsRecordingEntry = false
 
     init(dataSource: MeetingsDataSource? = nil) {
         // `dataSource` is only ever overridden by tests/previews; production
@@ -35,46 +35,37 @@ struct MeetingsView: View {
             }
         }
         .task { await model.loadLibrary() }
+        .onChange(of: recorder.state) { _, state in
+            // A finished recording is in the Meet store: refresh the library so
+            // `meeting available` lists it. Transcription and import attach to
+            // `MeetingRecorder.onRecordingStored` in a later package.
+            if case .completed = state { Task { await model.loadLibrary() } }
+        }
+    }
+
+    private var showsRecordingPanel: Bool {
+        showsRecordingEntry || recorder.isFlowInProgress
     }
 
     private var libraryLane: some View {
         VStack(spacing: 0) {
             header
+            if showsRecordingPanel {
+                RecordingPanel(recorder: recorder, onCancelEntry: { showsRecordingEntry = false })
+                    .padding(.horizontal, SymairaSpacing.large)
+                    .padding(.bottom, SymairaSpacing.large)
+            }
             Divider()
 
-            List {
-                if !model.libraryFailures.isEmpty {
-                    Section("Needs Attention") {
-                        ForEach(model.libraryFailures) { failure in
-                            libraryFailureRow(failure)
-                        }
-                    }
-                }
-
-                if !model.importedMeetings.isEmpty {
-                    Section("Meetings") {
-                        ForEach(model.importedMeetings) { meeting in
-                            meetingRow(meeting)
-                        }
-                    }
-                }
-
-                Section("Import Existing SymMeet Meeting") {
-                    if let error = model.availableMeetingsError {
-                        Text(error)
-                            .symairaText(.caption)
-                    } else if model.availableMeetings.isEmpty {
-                        Text("No new meetings to import.")
-                            .symairaText(.caption)
-                    } else {
-                        ForEach(model.availableMeetings) { meeting in
-                            availableRow(meeting)
-                        }
-                    }
-                }
+            if isLibraryEmpty {
+                SymairaEmptyState(
+                    icon: .microphone,
+                    title: "No Meetings Yet",
+                    message: "Press Record Meeting to capture one, or import a recording that the Meet store already holds."
+                )
+            } else {
+                libraryList
             }
-            .scrollContentBackground(.hidden)
-            .listStyle(.sidebar)
 
             if let importError = model.importError {
                 Text(importError)
@@ -88,6 +79,66 @@ struct MeetingsView: View {
                 SymairaLoadingState("Loading meetings…")
             }
         }
+    }
+
+    private var libraryList: some View {
+        List {
+            if !model.libraryFailures.isEmpty {
+                Section("Needs Attention") {
+                    ForEach(model.libraryFailures) { failure in
+                        libraryFailureRow(failure)
+                    }
+                }
+            }
+
+            if !model.importedMeetings.isEmpty {
+                Section("Meetings") {
+                    ForEach(model.importedMeetings) { meeting in
+                        meetingRow(meeting)
+                    }
+                }
+            }
+
+            Section("Import Existing SymMeet Meeting") {
+                if let error = model.availableMeetingsError {
+                    Text(error)
+                        .symairaText(.caption)
+                } else if model.availableMeetings.isEmpty {
+                    Text("No new meetings to import.")
+                        .symairaText(.caption)
+                } else {
+                    ForEach(model.availableMeetings) { meeting in
+                        availableRow(meeting)
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .listStyle(.sidebar)
+    }
+
+    /// Loaded, nothing to show and nothing failed: the list is genuinely empty.
+    private var isLibraryEmpty: Bool {
+        var loaded = false
+        if case .loaded = model.libraryState { loaded = true }
+        return Self.libraryIsEmpty(
+            loaded: loaded,
+            importedCount: model.importedMeetings.count,
+            failureCount: model.libraryFailures.count,
+            availableCount: model.availableMeetings.count,
+            hasAvailableError: model.availableMeetingsError != nil,
+            panelVisible: showsRecordingPanel)
+    }
+
+    /// Pure so the empty state is unit-testable: it shows only after a
+    /// successful load with nothing to list, no failed file, no import error
+    /// and no open recording panel. A failed load never reads as empty (STATE-8).
+    nonisolated static func libraryIsEmpty(
+        loaded: Bool, importedCount: Int, failureCount: Int, availableCount: Int,
+        hasAvailableError: Bool, panelVisible: Bool
+    ) -> Bool {
+        loaded && importedCount == 0 && failureCount == 0 && availableCount == 0
+            && !hasAvailableError && !panelVisible
     }
 
     private var header: some View {
@@ -112,68 +163,19 @@ struct MeetingsView: View {
         .padding(16)
     }
 
-    /// Requests a recording by bringing the SymMeet menu-bar agent forward.
-    /// SymDesk deliberately cannot start a recording itself: capture,
-    /// consent, and the recording confirmation UI all live in SymMeetAgent,
-    /// so this action always ends in the agent's own confirmation flow.
-    ///
-    /// SymDesk stays standalone-first (root `AGENTS.md`'s "Standalone-First
-    /// Synergy": public tools must not depend on another Symaira binary at
-    /// startup) and does not position itself as the tool hub (this repo's
-    /// `AGENTS.md`), so SymMeet remains a separate, runtime-composed app
-    /// rather than something bundled into `SymDesk.dmg`. Within that
-    /// architecture, the "not installed" path must still offer an
-    /// actionable next step instead of a dead-end message — matching how
-    /// Discover's compose cards link out to symmemory/symvault/symbrowse.
+    /// Starts the in-app recording flow: permission gate, purpose, consent
+    /// confirmation, then recording. The button only reveals the panel; capture
+    /// starts when the user confirms consent there. It is hidden while the panel
+    /// is open so the screen keeps one primary action.
+    @ViewBuilder
     private var recordingButton: some View {
-        Button(action: { requestRecording() }) {
-            Label("Request Recording", symairaIcon: .record)
-        }
-        .symairaButtonStyle(.secondary)
-        .accessibilityLabel("Request a recording")
-        .accessibilityHint("Opens the SymMeet menu-bar agent, where recording must be confirmed")
-        .alert("Recording is confirmed in SymMeet", isPresented: $showRecordingInfo) {
-            if let installURL = recordingInstallURL {
-                Button("Install SymMeet") { openURL(installURL) }
+        if !showsRecordingPanel {
+            Button(action: { showsRecordingEntry = true }) {
+                Label("Record Meeting", symairaIcon: .record)
             }
-            Button("Close", role: .cancel) {}
-        } message: {
-            Text(recordingInfoMessage)
+            .symairaButtonStyle(.primary)
+            .accessibilityHint("Opens the recording steps. Recording starts only after you confirm consent.")
         }
-    }
-
-    private func requestRecording() {
-        let bundleID = "dev.symaira.symmeet.agent"
-        let agentURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-        if let agentURL {
-            NSWorkspace.shared.openApplication(at: agentURL, configuration: NSWorkspace.OpenConfiguration())
-        }
-        let content = Self.recordingAlertContent(agentInstalled: agentURL != nil)
-        recordingInfoMessage = content.message
-        recordingInstallURL = content.installURL
-        showRecordingInfo = true
-    }
-
-    /// One entry point for the recording alert's copy and (when the SymMeet
-    /// menu-bar agent is missing) its install link, kept as a pure function
-    /// so the "not installed" path's actionable next step is unit-testable
-    /// without driving `NSWorkspace` or SwiftUI state.
-    struct RecordingAlertContent: Equatable {
-        let message: String
-        let installURL: URL?
-    }
-
-    nonisolated static func recordingAlertContent(agentInstalled: Bool) -> RecordingAlertContent {
-        if agentInstalled {
-            return RecordingAlertContent(
-                message: "SymMeet's menu-bar agent has been opened. Recording starts only after you confirm it there — SymDesk never records on its own.",
-                installURL: nil
-            )
-        }
-        return RecordingAlertContent(
-            message: "The SymMeet menu-bar agent is not installed. Install SymMeet to record meetings; SymDesk itself never captures audio.",
-            installURL: URL(string: "https://github.com/danieljustus/symaira-meet")
-        )
     }
 
     private func libraryFailureRow(_ failure: MeetingListFailure) -> some View {

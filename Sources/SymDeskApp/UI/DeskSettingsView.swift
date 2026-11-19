@@ -55,6 +55,7 @@ private func settingsTabIcon(_ icon: SymairaIcon) -> Image {
 private struct GeneralSettingsPage: View {
     @EnvironmentObject var core: DeskCore
     @AppStorage(DeskPreferenceKey.appearance) private var appearance: SymairaAppearance = .system
+    @AppStorage(MeetPreferenceKey.menuBarEnabled) private var menuBarEnabled = false
 
     var body: some View {
         ScrollView {
@@ -65,6 +66,20 @@ private struct GeneralSettingsPage: View {
                 ) {
                     SymairaFormRow("Appearance", description: "Follow the system or keep SymDesk light or dark.") {
                         SymairaAppearancePicker(selection: $appearance)
+                    }
+                }
+                SymairaFormSection(
+                    "Recording",
+                    footer: "Recording needs Microphone and Screen Recording permission. macOS asks for them only when you start a recording."
+                ) {
+                    SymairaFormRow(
+                        "Show recording controls in the menu bar",
+                        description: "Keeps Symaira Desktop running in the menu bar after you close its last window. While a recording is active the controls always appear."
+                    ) {
+                        Toggle(isOn: $menuBarEnabled) { EmptyView() }
+                            .toggleStyle(.symairaSwitch)
+                            .accessibilityLabel("Show recording controls in the menu bar")
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                     }
                 }
                 SymairaFormSection("Vault") {

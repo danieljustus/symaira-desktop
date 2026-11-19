@@ -1262,6 +1262,23 @@ fn a_symlinked_edit_log_is_refused_and_not_followed() {
 
 // --------------------------------------------- what is (not) written, and how
 
+#[cfg(unix)]
+#[test]
+fn a_symlinked_speaker_map_is_replaced_by_a_regular_file_and_its_target_is_untouched() {
+    // `rename(2)` swaps the directory entry; the link is never followed.
+    let sandbox = Sandbox::new();
+    let note = sandbox.imported();
+    let target = sandbox.root.join("elsewhere.json");
+    fs::write(&target, b"precious").unwrap();
+    let map = sandbox.recording(ID).join("speaker_map.json");
+    std::os::unix::fs::symlink(&target, &map).unwrap();
+    let run = sandbox.run(&["meeting", "speaker", "reset", &note]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(fs::read(&target).unwrap(), b"precious");
+    assert!(!fs::symlink_metadata(&map).unwrap().file_type().is_symlink());
+    assert_eq!(fs::read(&map).unwrap(), golden("speaker_map.empty.json"));
+}
+
 #[test]
 fn only_the_edit_log_and_the_reset_map_change_and_the_write_is_atomic() {
     let sandbox = Sandbox::new();

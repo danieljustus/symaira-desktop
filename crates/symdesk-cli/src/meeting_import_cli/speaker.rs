@@ -424,6 +424,15 @@ fn commit(
 /// `AtomicFileWriter.write`: `0600` temporary file next to the target, fsync,
 /// rename over it, fsync of the directory. The temporary file never outlives an
 /// error.
+///
+/// Swift's `MeetingStore.requireSafePath` refuses a symlinked `speaker_map.json`
+/// before writing. This writer needs no such check: `rename(2)` replaces the
+/// directory entry itself, so a symlink at `name` is swapped for the new regular
+/// file and never followed, and nothing it pointed to is touched. The temporary
+/// name is a fresh UUID and is created with `create_new` through the capability
+/// handle of the (already symlink-checked) recording directory, so it cannot be
+/// pre-planted. A symlinked `speaker_edits.jsonl` is refused earlier, because
+/// that file is read before it is replaced (`read_member`).
 fn write_atomic(dir: &Dir, name: &str, data: &[u8]) -> Result<(), String> {
     let temporary = format!(".{name}.{}.tmp", new_uuid()?);
     let result = (|| -> std::io::Result<()> {

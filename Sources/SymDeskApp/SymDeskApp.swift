@@ -14,6 +14,9 @@ struct SymDeskApp: App {
     @StateObject private var activity = RecordingActivity(recorder: RecordingHost.shared.recorder)
     @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
     @AppStorage(MeetPreferenceKey.menuBarEnabled) private var menuBarEnabled = false
+    /// Mirrors the dictation switch so the menu bar item follows it. Only read here;
+    /// the switch itself lives in Settings.
+    @AppStorage(DictationPreferenceKey.enabled) private var dictationEnabled = false
 
     /// Set when a vault is configured but its folder is gone, so onboarding can
     /// name the path instead of opening it as an empty vault (issue #444).
@@ -28,17 +31,26 @@ struct SymDeskApp: App {
         Binding(
             get: {
                 LifecyclePolicy.menuBarItemInserted(
-                    recordingActive: activity.isActive, menuBarEnabled: menuBarEnabled)
+                    recordingActive: activity.isActive, menuBarEnabled: menuBarEnabled,
+                    dictationEnabled: dictationEnabled)
             },
             set: { inserted in
                 // The user removed the item from the menu bar (⌘-drag). Honour it
-                // unless a capture is running, when it must stay.
+                // unless a capture is running or dictation is enabled, when it must stay.
                 if !inserted {
                     menuBarEnabled = LifecyclePolicy.menuBarEnabledAfterRemoval(
-                        recordingActive: activity.isActive, current: menuBarEnabled)
+                        recordingActive: activity.isActive, dictationEnabled: dictationEnabled,
+                        current: menuBarEnabled)
                 }
             }
         )
+    }
+
+    init() {
+        // Dictation is created and, if the user switched it on earlier and macOS already
+        // grants what it needs, re-armed here, at app level and not from a view, so it keeps
+        // working with every window closed. It never prompts for a permission at launch.
+        MainActor.assumeIsolated { DictationHost.shared.resumeIfEnabled() }
     }
 
     var body: some Scene {
@@ -176,9 +188,10 @@ struct SymDeskApp: App {
             }
         }
 
-        // Recording controls: present while a capture is active or paused, or
-        // while the user setting is on. The app keeps running after its last
-        // window closes exactly while this item is present (AppLifecycleDelegate).
+        // Recording and dictation controls: present while a capture is active or
+        // paused, while dictation is enabled, or while the user setting is on. The
+        // app keeps running after its last window closes exactly while this item is
+        // present (AppLifecycleDelegate).
         MenuBarExtra(isInserted: menuBarInserted) {
             MeetingRecordingMenu(recorder: recorder)
         } label: {

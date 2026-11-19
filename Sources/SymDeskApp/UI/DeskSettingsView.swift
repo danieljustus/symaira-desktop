@@ -60,6 +60,7 @@ private struct GeneralSettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
+                LegacyAgentNoticeView()
                 SymairaFormSection(
                     "Appearance",
                     footer: "Applies to every SymDesk window."
@@ -82,6 +83,7 @@ private struct GeneralSettingsPage: View {
                             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                     }
                 }
+                DictationSettingsSection()
                 SymairaFormSection("Vault") {
                     SymairaFormRow("Location", description: core.vaultPath ?? "No vault configured") {
                         Button("Reveal in Finder") {

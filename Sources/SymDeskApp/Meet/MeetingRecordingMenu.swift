@@ -2,9 +2,10 @@ import SwiftUI
 import SymairaTheme
 
 /// Content of the menu bar item: the same recording panel as the Meetings
-/// screen plus a way back to the main window. Ported from the Meet agent's
-/// `RecordingMenu`; the update banner, version footer and "Quit Agent" are gone
-/// (the app has its own updater and a normal Quit).
+/// screen, the dictation status and switch, and a way back to the main window.
+/// Ported from the Meet agent's `RecordingMenu`; the update banner, version
+/// footer and "Quit Agent" are gone (the app has its own updater and a normal
+/// Quit).
 struct MeetingRecordingMenu: View {
     @ObservedObject var recorder: MeetingRecorder
     @Environment(\.openWindow) private var openWindow
@@ -12,6 +13,8 @@ struct MeetingRecordingMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
             RecordingPanel(recorder: recorder)
+            Divider()
+            DictationMenuSection()
             Divider()
             Button("Open Symaira Desktop") {
                 RecordingHost.shared.revealMainWindow {

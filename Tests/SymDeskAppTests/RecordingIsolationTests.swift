@@ -212,14 +212,18 @@ final class RecordingIsolationTests: XCTestCase {
         }
     }
 
-    func testMeetModulesAreImportedOnlyInsideTheMeetFolder() throws {
+    /// The Meet libraries are linked into the app for two features that need them, and only
+    /// those two folders may import them: `Meet/` (recording) and `Dictation/` (dictation).
+    func testMeetModulesAreImportedOnlyInsideTheMeetAndDictationFolders() throws {
         let modules = ["SymMeetCapture", "SymMeetCore", "SymDictationCore", "SymMeetParakeet", "SymMeetWhisperKit"]
+        let dictationFolder = Self.appSources.appending(path: "Dictation", directoryHint: .isDirectory)
         for url in try files(under: Self.appSources, extensions: ["swift"])
-        where !url.path.hasPrefix(Self.meetFolder.path) {
+        where !url.path.hasPrefix(Self.meetFolder.path) && !url.path.hasPrefix(dictationFolder.path) {
             let text = try String(contentsOf: url, encoding: .utf8)
             for module in modules {
                 XCTAssertFalse(
-                    text.contains("import \(module)"), "\(relative(url)) imports \(module) outside Meet/")
+                    text.contains("import \(module)"),
+                    "\(relative(url)) imports \(module) outside Meet/ and Dictation/")
             }
         }
     }

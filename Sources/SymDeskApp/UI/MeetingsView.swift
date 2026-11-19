@@ -98,6 +98,7 @@ struct MeetingsView: View {
     private var libraryLane: some View {
         VStack(spacing: 0) {
             header
+            LegacyAgentNoticeView(inset: true)
             leftoverNotice
             if showsRecordingPanel {
                 RecordingPanel(recorder: recorder, onCancelEntry: { showsRecordingEntry = false })

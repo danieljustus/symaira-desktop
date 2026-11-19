@@ -8,7 +8,8 @@ import SwiftUI
 // agent's `AppDelegate` (meet/Sources/SymMeetAgent/SymMeetAgentApp.swift).
 //
 // The Dock policy stays regular (no accessory mode), there is no login item and
-// no helper process. Nothing here starts, confirms, pauses or stops a recording.
+// no helper process. Nothing here starts, confirms, pauses or stops a recording,
+// and nothing here starts dictation or inserts text.
 
 /// Preference keys owned by the recording feature.
 enum MeetPreferenceKey {
@@ -31,10 +32,12 @@ enum LifecyclePolicy {
     /// not verified by running the app (see docs/meet-recording-screens.md).
     static let systemDefaultTerminatesAfterLastWindowClosed = false
 
-    /// The menu bar item exists while a capture is active or paused, or while
-    /// the user turned the setting on.
-    static func menuBarItemInserted(recordingActive: Bool, menuBarEnabled: Bool) -> Bool {
-        recordingActive || menuBarEnabled
+    /// The menu bar item exists while a capture is active or paused, while dictation is
+    /// enabled, or while the user turned the setting on.
+    static func menuBarItemInserted(
+        recordingActive: Bool, menuBarEnabled: Bool, dictationEnabled: Bool
+    ) -> Bool {
+        recordingActive || menuBarEnabled || dictationEnabled
     }
 
     /// The app keeps running after the last window closes exactly while the
@@ -42,9 +45,13 @@ enum LifecyclePolicy {
     static func shouldTerminateAfterLastWindowClosed(
         recordingActive: Bool,
         menuBarEnabled: Bool,
+        dictationEnabled: Bool,
         systemDefault: Bool = systemDefaultTerminatesAfterLastWindowClosed
     ) -> Bool {
-        if menuBarItemInserted(recordingActive: recordingActive, menuBarEnabled: menuBarEnabled) {
+        if menuBarItemInserted(
+            recordingActive: recordingActive, menuBarEnabled: menuBarEnabled,
+            dictationEnabled: dictationEnabled)
+        {
             return false
         }
         return systemDefault
@@ -63,16 +70,20 @@ enum LifecyclePolicy {
     static let terminationTimeout: TimeInterval = 30
 
     /// Quitting while a recording starts or is being saved waits; while it
-    /// runs or is paused asks first.
+    /// runs or is paused asks first. Dictation is momentary (audio exists only
+    /// while a key is held and nothing is saved), so it never delays or asks.
     static func quitDecision(recordingActive: Bool, transitioning: Bool = false) -> QuitDecision {
         if transitioning { return .waitForTransition }
         return recordingActive ? .confirmStopAndQuit : .terminateNow
     }
 
     /// The user took the menu bar item away (⌘-drag): the setting follows
-    /// unless a capture is running, when the item must stay.
-    static func menuBarEnabledAfterRemoval(recordingActive: Bool, current: Bool) -> Bool {
-        recordingActive ? current : false
+    /// unless a capture is running or dictation is enabled, when the item must
+    /// stay (turn dictation off to let it go).
+    static func menuBarEnabledAfterRemoval(
+        recordingActive: Bool, dictationEnabled: Bool, current: Bool
+    ) -> Bool {
+        (recordingActive || dictationEnabled) ? current : false
     }
 }
 
@@ -151,10 +162,12 @@ final class RecordingHost {
     }
 
     var menuBarEnabled: Bool { defaults.bool(forKey: MeetPreferenceKey.menuBarEnabled) }
+    var dictationEnabled: Bool { defaults.bool(forKey: DictationPreferenceKey.enabled) }
 
     var shouldTerminateAfterLastWindowClosed: Bool {
         LifecyclePolicy.shouldTerminateAfterLastWindowClosed(
-            recordingActive: recorder.isActive, menuBarEnabled: menuBarEnabled)
+            recordingActive: recorder.isActive, menuBarEnabled: menuBarEnabled,
+            dictationEnabled: dictationEnabled)
     }
 
     func register(mainWindow window: NSWindow?) {

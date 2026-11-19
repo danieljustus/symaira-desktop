@@ -1,0 +1,406 @@
+//! `symdesk meeting speaker label|merge|split|reset` (issue #1404, package D3c):
+//! the speaker corrections of the Desktop app, written into the Meet store the
+//! way the Swift speaker editor writes them.
+//!
+//! What is mirrored, and from where:
+//!
+//! * the event: `SpeakerEditEvent` (`SymMeetCore/Speakers/SpeakerMap.swift`),
+//!   encoded as `ContractCodec.encoder()` does (compact, sorted keys, upper-case
+//!   UUIDs, ISO-8601 without fractional seconds, `/` escaped as `\/`);
+//! * its validation: `SpeakerEditor.validateLabel|validateMerge|validateSplit`
+//!   and `SpeakerEditor.replay` (`Speakers/SpeakerEditor.swift`), plus the
+//!   `symmeet speaker` command that called them
+//!   (`symmeet/Commands/SpeakerCommand.swift`): the next sequence number is the
+//!   highest one in the log plus one;
+//! * the write: `MeetingStore.appendSpeakerEdit` reads `speaker_edits.jsonl`,
+//!   appends one line and replaces the file through `AtomicFileWriter` (a `0600`
+//!   temporary file `.<name>.<UUID>.tmp` in the same directory, fsync, rename,
+//!   fsync of the directory). `label`, `merge` and `split` write nothing else;
+//!   `reset` additionally writes the empty derived `SpeakerMap`
+//!   (`speaker_map.json`, `MeetingStore.writeSpeakerMap`).
+//!
+//! The recording's manifest, segments, turns and audio are never opened for
+//! writing and the vault note is not touched: the app follows every correction
+//! with `meeting refresh --apply` and re-reads `meeting segments` and
+//! `meeting speakers` (`MeetingReviewModel.performSpeakerAction`).
+//!
+//! Stricter than Swift, never looser (so a log written here replays in Swift):
+//! only the diarization's speakers can be edited (the Swift replay rejects any
+//! other id, which includes the `speaker_split_*` ids a split creates), a speaker
+//! that was merged away is edited through the speaker it lives on as, and a split
+//! segment must currently belong to the named speaker.
+use std::{collections::BTreeMap, io::Write, path::Path, process::ExitCode};
+
+use cap_std::fs::{Dir, OpenOptions};
+use serde::Serialize;
+use time::OffsetDateTime;
+
+use super::{
+    EditEvent, Edits, Invocation, LOG_LIMIT, load_edits, load_recording, note_recording,
+    read_member, replay, rfc3339, segment_ids, split_speaker_id, uuid_text,
+};
+use crate::{write_go_json, write_stdout};
+
+const EDITS_FILE: &str = "speaker_edits.jsonl";
+const MAP_FILE: &str = "speaker_map.json";
+/// `SpeakerEditor.maxLabelLength`.
+const MAX_LABEL: usize = 128;
+
+/// The event as `SpeakerEditEvent.encode(to:)` writes it. Fields are declared
+/// in the order `JSONEncoder.sortedKeys` prints them.
+#[derive(Serialize)]
+struct Event<'a> {
+    event_id: String,
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<&'a str>,
+    meeting_id: String,
+    occurred_at: String,
+    schema_version: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    segment_id: Option<&'a str>,
+    sequence_number: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speaker_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_id: Option<&'a str>,
+}
+
+/// What one command asks for, validated against the recording.
+enum Edit {
+    Label { speaker: String, label: String },
+    Merge { from: String, into: String },
+    Split { speaker: String, segment: String },
+    Reset,
+}
+
+pub(super) fn run(inv: &Invocation, root: &Path, json: bool) -> Result<ExitCode, String> {
+    let note = inv.positionals.first().map_or("", String::as_str);
+    let arg = |index: usize| inv.positionals[index].clone();
+    let request = match inv.sub {
+        "label" => Edit::Label {
+            speaker: arg(1),
+            label: arg(2),
+        },
+        "merge" => Edit::Merge {
+            from: arg(1),
+            into: arg(2),
+        },
+        "split" => Edit::Split {
+            speaker: arg(1),
+            segment: inv.segment.clone().unwrap_or_default(),
+        },
+        _ => Edit::Reset,
+    };
+    let (_, id) = note_recording(root, note)?;
+    let recording = load_recording(&id)?;
+    let edits = load_edits(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
+    let (event, done) = plan(&request, &edits)?;
+    let sequence = edits
+        .events
+        .iter()
+        .map(|event| event.sequence_number)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let meeting = id.to_ascii_uppercase();
+    let line = encode_event(&event, &meeting, sequence)?;
+
+    // The log must still replay with the new event, whatever hand edits it has.
+    let mut check = edits.events;
+    check.push(parse_event(&line)?);
+    replay(&check, &edits.known, &segment_ids(&edits.segments))
+        .map_err(|error| format!("recording {id}: {error}"))?;
+
+    if matches!(request, Edit::Reset) {
+        // The derived map first: the log stays the source of truth, and an
+        // error between the two writes leaves it untouched.
+        write_atomic(&recording.dir, MAP_FILE, empty_map(&meeting).as_bytes())?;
+    }
+    append_event(&recording.dir, &line)?;
+
+    let mut answer: BTreeMap<&str, String> = BTreeMap::new();
+    answer.insert("path", note.to_owned());
+    answer.insert("meeting_id", id.clone());
+    answer.insert("sequence_number", sequence.to_string());
+    answer.insert("status", done.status.to_owned());
+    for (key, value) in done.fields {
+        answer.insert(key, value);
+    }
+    if json {
+        return Ok(write_go_json(&answer));
+    }
+    Ok(write_stdout(format!(
+        "{}\n",
+        done.text.replace("{id}", &id)
+    )))
+}
+
+/// The validated event and what to tell the caller about it.
+struct Done {
+    status: &'static str,
+    fields: Vec<(&'static str, String)>,
+    text: String,
+}
+
+struct Planned {
+    kind: &'static str,
+    speaker: Option<String>,
+    label: Option<String>,
+    target: Option<String>,
+    segment: Option<String>,
+}
+
+fn quote(value: &str) -> String {
+    format!("{value:?}")
+}
+
+fn not_found(speaker: &str) -> String {
+    format!(
+        "speaker {} does not exist in the diarization output of this recording",
+        quote(speaker)
+    )
+}
+
+/// `SpeakerEditor.validate*`, then the extra checks that keep the log replayable.
+fn plan(request: &Edit, edits: &Edits) -> Result<(Planned, Done), String> {
+    let known = |speaker: &str| -> Result<(), String> {
+        if !edits.known.contains(speaker) {
+            return Err(not_found(speaker));
+        }
+        Ok(())
+    };
+    let alive = |speaker: &str| -> Result<(), String> {
+        match edits.state.merged_into(speaker) {
+            Some(target) => Err(format!(
+                "speaker {} was merged into {}; edit {} instead",
+                quote(speaker),
+                quote(target),
+                quote(target)
+            )),
+            None => Ok(()),
+        }
+    };
+    match request {
+        Edit::Label { speaker, label } => {
+            known(speaker)?;
+            validate_label(label)?;
+            alive(speaker)?;
+            Ok((
+                Planned {
+                    kind: "label",
+                    speaker: Some(speaker.clone()),
+                    label: Some(label.clone()),
+                    target: None,
+                    segment: None,
+                },
+                Done {
+                    status: "labeled",
+                    fields: vec![("speaker_id", speaker.clone()), ("label", label.clone())],
+                    text: format!("Labeled {speaker} as '{label}'."),
+                },
+            ))
+        }
+        Edit::Merge { from, into } => {
+            if from == into {
+                return Err(format!("cannot merge speaker {} into itself", quote(from)));
+            }
+            known(from)?;
+            known(into)?;
+            alive(from)?;
+            alive(into)?;
+            Ok((
+                Planned {
+                    kind: "merge",
+                    speaker: Some(from.clone()),
+                    label: None,
+                    target: Some(into.clone()),
+                    segment: None,
+                },
+                Done {
+                    status: "merged",
+                    fields: vec![
+                        ("from_speaker_id", from.clone()),
+                        ("to_speaker_id", into.clone()),
+                    ],
+                    text: format!("Merged {from} into {into}."),
+                },
+            ))
+        }
+        Edit::Split { speaker, segment } => {
+            let Some(uuid) = uuid_text(segment) else {
+                return Err(format!("invalid segment UUID: {}", quote(segment)));
+            };
+            let uuid = uuid.to_ascii_uppercase();
+            known(speaker)?;
+            let Some(found) = edits
+                .segments
+                .iter()
+                .find(|candidate| candidate.segment_id.0 == uuid)
+            else {
+                return Err(format!(
+                    "segment {} does not exist in this recording",
+                    quote(&uuid)
+                ));
+            };
+            alive(speaker)?;
+            let current = edits.speaker_of(found);
+            if &current != speaker {
+                return Err(format!(
+                    "segment {} belongs to speaker {}, not {}",
+                    quote(&uuid),
+                    quote(&current),
+                    quote(speaker)
+                ));
+            }
+            Ok((
+                Planned {
+                    kind: "split",
+                    speaker: Some(speaker.clone()),
+                    label: None,
+                    target: None,
+                    segment: Some(uuid.clone()),
+                },
+                Done {
+                    status: "split",
+                    fields: vec![
+                        ("speaker_id", speaker.clone()),
+                        ("segment_id", uuid.clone()),
+                        ("new_speaker_id", split_speaker_id(&uuid)),
+                    ],
+                    text: format!("Split segment {uuid} from {speaker}."),
+                },
+            ))
+        }
+        Edit::Reset => Ok((
+            Planned {
+                kind: "reset",
+                speaker: None,
+                label: None,
+                target: None,
+                segment: None,
+            },
+            Done {
+                status: "reset",
+                fields: Vec::new(),
+                text: "Reset all speaker edits for {id}.".to_owned(),
+            },
+        )),
+    }
+}
+
+/// `SpeakerEditor.validateLabel`, plus no blank or multi-line label: a label is
+/// written into notes and lists.
+fn validate_label(label: &str) -> Result<(), String> {
+    if label.is_empty() || label.chars().count() > MAX_LABEL {
+        return Err(format!(
+            "invalid speaker label {}: it must have 1 to {MAX_LABEL} characters",
+            quote(label)
+        ));
+    }
+    if label.trim().is_empty() || label.chars().any(char::is_control) {
+        return Err(format!(
+            "invalid speaker label {}: it must not be blank or contain control characters",
+            quote(label)
+        ));
+    }
+    Ok(())
+}
+
+/// `ContractCodec.encoder()` for a `SpeakerEditEvent`, one line.
+fn encode_event(planned: &Planned, meeting: &str, sequence: i64) -> Result<String, String> {
+    let event = Event {
+        event_id: new_uuid()?,
+        kind: planned.kind,
+        label: planned.label.as_deref(),
+        meeting_id: meeting.to_owned(),
+        occurred_at: rfc3339(OffsetDateTime::now_utc()),
+        schema_version: 1,
+        segment_id: planned.segment.as_deref(),
+        sequence_number: sequence,
+        speaker_id: planned.speaker.as_deref(),
+        target_id: planned.target.as_deref(),
+    };
+    let line = serde_json::to_string(&event).map_err(|error| error.to_string())?;
+    // Foundation escapes the solidus; the only `/` in this line is inside a string.
+    Ok(line.replace('/', "\\/"))
+}
+
+fn parse_event(line: &str) -> Result<EditEvent, String> {
+    serde_json::from_str(line).map_err(|error| format!("internal error: bad edit event: {error}"))
+}
+
+/// `UUID().uuidString`: a random version 4 UUID, upper case.
+fn new_uuid() -> Result<String, String> {
+    let mut bytes = [0_u8; 16];
+    random_bytes(&mut bytes)?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    ))
+}
+
+fn random_bytes(buffer: &mut [u8]) -> Result<(), String> {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(buffer))
+        .map_err(|error| format!("cannot create an edit event id: {error}"))
+}
+
+/// `SpeakerMap(meetingID:)` through `ContractCodec.encoder(prettyPrinted: true)`.
+fn empty_map(meeting: &str) -> String {
+    format!(
+        "{{\n  \"labels\" : {{\n\n  }},\n  \"last_edit_sequence\" : 0,\n  \"meeting_id\" : \"{meeting}\",\n  \"merged_speakers\" : {{\n\n  }},\n  \"schema_version\" : 1,\n  \"split_segments\" : {{\n\n  }}\n}}"
+    )
+}
+
+/// `MeetingStore.appendSpeakerEdit`: the whole log is read again, one line is
+/// added and the file is replaced atomically.
+fn append_event(dir: &Dir, line: &str) -> Result<(), String> {
+    let mut updated = read_member(dir, EDITS_FILE, LOG_LIMIT)?.unwrap_or_default();
+    if updated.last().is_some_and(|byte| *byte != b'\n') {
+        updated.push(b'\n');
+    }
+    updated.extend_from_slice(line.as_bytes());
+    updated.push(b'\n');
+    write_atomic(dir, EDITS_FILE, &updated)
+}
+
+/// `AtomicFileWriter.write`: `0600` temporary file next to the target, fsync,
+/// rename over it, fsync of the directory. The temporary file never outlives an
+/// error.
+fn write_atomic(dir: &Dir, name: &str, data: &[u8]) -> Result<(), String> {
+    let temporary = format!(".{name}.{}.tmp", new_uuid()?);
+    let result = (|| -> std::io::Result<()> {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = dir.open_with(&temporary, &options)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        dir.rename(&temporary, dir, name)
+    })();
+    match result {
+        Ok(()) => {
+            // Best effort, like the durability of the rename itself.
+            let _ = dir.open(".").and_then(|handle| handle.sync_all());
+            Ok(())
+        }
+        Err(error) => {
+            let _ = dir.remove_file(&temporary);
+            Err(format!("{name}: {error}"))
+        }
+    }
+}

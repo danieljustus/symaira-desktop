@@ -206,7 +206,13 @@ pub fn apply(
     additions: &[Addition],
 ) -> Result<(), String> {
     for addition in additions {
-        if !help.contains_key(&addition.parent) {
+        // A recorded node, or the command path of another addition (`meeting
+        // speaker` for `meeting speaker label`): only recorded nodes get a list
+        // line inserted, an added group carries its own list in its text.
+        let under_addition = additions
+            .iter()
+            .any(|other| path_of(other) == addition.parent);
+        if !help.contains_key(&addition.parent) && !under_addition {
             return Err(format!(
                 "{}: parent {:?} is not a recorded command",
                 addition.name, addition.parent
@@ -220,21 +226,30 @@ pub fn apply(
     Ok(())
 }
 
+/// `parent` words + `name`: the command path of an addition (`meeting speaker label`).
+fn path_of(addition: &Addition) -> String {
+    if addition.parent.is_empty() {
+        addition.name.clone()
+    } else {
+        format!("{} {}", addition.parent, addition.name)
+    }
+}
+
 /// The addition whose command path (`parent` words + `name`) is a prefix of
-/// `topics`, with the number of words it consumed.
+/// `topics`, with the number of words it consumed. The longest path wins, so
+/// `meeting speaker label` is not answered by the `meeting speaker` group.
 pub fn find_help<'a>(
     additions: &'a [Addition],
     topics: &[String],
 ) -> Option<(&'a Addition, usize)> {
-    additions.iter().find_map(|addition| {
-        let path: Vec<&str> = addition
-            .parent
-            .split(' ')
-            .filter(|word| !word.is_empty())
-            .chain(std::iter::once(addition.name.as_str()))
-            .collect();
-        let matches =
-            topics.len() >= path.len() && path.iter().zip(topics).all(|(want, got)| want == got);
-        matches.then_some((addition, path.len()))
-    })
+    additions
+        .iter()
+        .filter_map(|addition| {
+            let path = path_of(addition);
+            let words: Vec<&str> = path.split(' ').collect();
+            let matches = topics.len() >= words.len()
+                && words.iter().zip(topics).all(|(want, got)| want == got);
+            matches.then_some((addition, words.len()))
+        })
+        .max_by_key(|(_, consumed)| *consumed)
 }

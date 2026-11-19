@@ -58,6 +58,36 @@ const DECLARED: &[(&str, &str, &str, &str)] = &[
         "Available Commands",
         "List the speakers of a meeting note's recording with their labels",
     ),
+    (
+        "meeting",
+        "speaker",
+        "Available Commands",
+        "Correct the speakers of a meeting note's recording",
+    ),
+    (
+        "meeting speaker",
+        "label",
+        "Available Commands",
+        "Assign a display label to a speaker",
+    ),
+    (
+        "meeting speaker",
+        "merge",
+        "Available Commands",
+        "Merge one speaker into another",
+    ),
+    (
+        "meeting speaker",
+        "reset",
+        "Available Commands",
+        "Discard all speaker edits of the recording",
+    ),
+    (
+        "meeting speaker",
+        "split",
+        "Available Commands",
+        "Split a segment away from its speaker",
+    ),
 ];
 
 const COBRA_HELP: &str = include_str!("../../../testdata/port/cli/cobra-help.json");
@@ -114,6 +144,16 @@ fn lines_of(parent: &str) -> Vec<String> {
         .collect()
 }
 
+/// The declared parents that are recorded documents (an added group such as
+/// `meeting speaker` lists its subcommands in its own text).
+fn frozen_parents(frozen: &Frozen) -> BTreeSet<&'static str> {
+    DECLARED
+        .iter()
+        .map(|d| d.0)
+        .filter(|parent| frozen.help.contains_key(*parent))
+        .collect()
+}
+
 #[test]
 fn the_declared_additions_are_exactly_the_reviewed_list() {
     let actual: Vec<(&str, &str, &str, &str)> = cli_additions::declared()
@@ -135,9 +175,13 @@ fn declared_additions_never_shadow_a_frozen_command_or_key() {
     let frozen = frozen();
     let tree: Tree = serde_json::from_str(COMMAND_TREE).expect("Go-recorded tree");
     for a in cli_additions::declared() {
+        // A recorded node, or the group another addition declares (`meeting speaker`).
+        let under_addition = DECLARED
+            .iter()
+            .any(|(parent, name, ..)| format!("{parent} {name}") == a.parent);
         assert!(
-            frozen.help.contains_key(&a.parent),
-            "{}: parent is not a frozen help key",
+            frozen.help.contains_key(&a.parent) || under_addition,
+            "{}: parent is neither a frozen help key nor a declared group",
             a.name
         );
         let key = if a.parent.is_empty() {
@@ -165,11 +209,13 @@ fn declared_additions_never_shadow_a_frozen_command_or_key() {
         }
         assert!(!RESERVED.contains(&a.name.as_str()), "{key} is reserved");
         let heading = format!("{}:", a.group);
-        assert!(
-            frozen.help[&a.parent].lines().any(|l| l == heading),
-            "{key}: no `{heading}` list in the frozen `{}` document",
-            a.parent
-        );
+        if let Some(doc) = frozen.help.get(&a.parent) {
+            assert!(
+                doc.lines().any(|l| l == heading),
+                "{key}: no `{heading}` list in the frozen `{}` document",
+                a.parent
+            );
+        }
     }
 }
 
@@ -293,7 +339,7 @@ fn untouched_documents_are_byte_identical_and_touched_ones_differ_by_declared_li
     let mut help = frozen.help.clone();
     let mut usage = frozen.root_usage.clone();
     cli_additions::apply(&mut help, &mut usage, cli_additions::declared()).expect("apply");
-    let parents: BTreeSet<&str> = DECLARED.iter().map(|d| d.0).collect();
+    let parents: BTreeSet<&str> = frozen_parents(&frozen);
     assert_eq!(help.len(), frozen.help.len(), "no key added or removed");
     let mut touched = 0;
     for (key, doc) in &frozen.help {
@@ -392,7 +438,7 @@ fn product_help_is_the_recording_plus_the_declared_additions() {
     let frozen = frozen();
     let root = scratch();
     let lines = lines_of("");
-    let parents: BTreeSet<&str> = DECLARED.iter().map(|d| d.0).collect();
+    let parents: BTreeSet<&str> = frozen_parents(&frozen);
     let mut checked = 0;
     for (key, doc) in &frozen.help {
         let words: Vec<&str> = key.split(' ').filter(|w| !w.is_empty()).collect();
@@ -491,4 +537,68 @@ fn help_room_prints_the_journals_own_usage() {
             .starts_with(b"symroom - room management and coordination tool")
     );
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_added_group_lists_its_subcommands_and_each_has_its_own_help() {
+    let additions = cli_additions::declared();
+    let group = additions
+        .iter()
+        .find(|a| a.parent == "meeting" && a.name == "speaker")
+        .expect("meeting speaker");
+    let Help::Text { text: group_text } = &group.help else {
+        panic!("a text help")
+    };
+    let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    let members: Vec<&Addition> = additions
+        .iter()
+        .filter(|a| a.parent == "meeting speaker")
+        .collect();
+    assert_eq!(members.len(), 4);
+    // Cobra's list: names alphabetical, padded to 11, same short as the entry.
+    let mut sorted: Vec<&Addition> = members.clone();
+    sorted.sort_by(|a, b| a.name.cmp(&b.name));
+    let list: String = sorted
+        .iter()
+        .map(|a| format!("{}\n", line(&a.name, &a.short)))
+        .collect();
+    assert!(
+        group_text.contains(&format!("Available Commands:\n{list}\nFlags:")),
+        "{group_text}"
+    );
+    for member in members {
+        let Help::Text { text } = &member.help else {
+            panic!("a text help")
+        };
+        assert!(
+            text.starts_with(&format!("{}\n\n", member.short)),
+            "{}",
+            member.name
+        );
+        assert!(
+            text.contains(&format!(
+                "\nUsage:\n  symdesk meeting speaker {} ",
+                member.name
+            )),
+            "{}",
+            member.name
+        );
+        // The longest declared path answers: `meeting speaker label`, not the group.
+        let topics = words(&format!("meeting speaker {}", member.name));
+        let found = cli_additions::find_help(additions, &topics).expect("found");
+        assert_eq!((found.0, found.1), (member, 3));
+    }
+    let found = cli_additions::find_help(additions, &words("meeting speaker")).expect("group");
+    assert_eq!((found.0, found.1), (group, 2));
+}
+
+#[test]
+fn a_group_member_needs_a_declared_group_or_a_recorded_parent() {
+    let frozen = frozen();
+    let mut help = frozen.help.clone();
+    let mut usage = frozen.root_usage.clone();
+    let member = add("meeting group", "x", "Available Commands", "x");
+    assert!(cli_additions::apply(&mut help, &mut usage, std::slice::from_ref(&member)).is_err());
+    let group = add("meeting", "group", "Available Commands", "g");
+    assert!(cli_additions::apply(&mut help, &mut usage, &[group, member]).is_ok());
 }

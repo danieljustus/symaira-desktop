@@ -170,6 +170,10 @@ symdesk meeting show <file>    # show one imported meeting note
 symdesk meeting refresh <file> [--apply]  # preview (or apply) a transcript re-export from the recording
 symdesk meeting segments <file>  # time-coded transcript segments of the note's recording
 symdesk meeting speakers <file>  # speakers of the note's recording with their labels
+symdesk meeting speaker label <file> <speaker-id> <label>      # name a speaker (edit log of the recording; then `meeting refresh <file> --apply`)
+symdesk meeting speaker merge <file> <from-speaker-id> <to-speaker-id>  # merge one speaker into another
+symdesk meeting speaker split <file> <speaker-id> --segment <segment-id>  # give one segment a new speaker
+symdesk meeting speaker reset <file>  # discard all speaker edits of the recording
 symdesk events --json          # NDJSON change stream (used by the app)
 symdesk recipe validate .symdesk/recipes/daily.yml  # validate automation without running it
 symdesk recipe run .symdesk/recipes/daily.yml       # stage runner proposals for review

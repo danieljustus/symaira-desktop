@@ -59,6 +59,56 @@
         "source": "text",
         "text": "List the speakers of a meeting note's recording with their labels\n\nPrints each speaker of the recording an imported meeting note came from with\nits current display label (the speaker id when unlabeled).\n\nUsage:\n  symdesk meeting speakers <vault-note> [flags]\n\nFlags:\n  -h, --help   help for speakers\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
       }
+    },
+    {
+      "parent": "meeting",
+      "name": "speaker",
+      "group": "Available Commands",
+      "short": "Correct the speakers of a meeting note's recording",
+      "help": {
+        "source": "text",
+        "text": "Correct the speakers of a meeting note's recording\n\nAppends the correction to the recording's speaker edit log (speaker_edits.jsonl\nin the Meet store), as the Meet speaker editor does. The raw diarization, the\ntranscript segments and the audio are never changed and the vault note is not\nwritten: run 'meeting refresh <vault-note> --apply' to update its transcript.\nSpeaker ids are those of 'meeting speakers'.\n\nUsage:\n  symdesk meeting speaker [command]\n\nAvailable Commands:\n  label       Assign a display label to a speaker\n  merge       Merge one speaker into another\n  reset       Discard all speaker edits of the recording\n  split       Split a segment away from its speaker\n\nFlags:\n  -h, --help   help for speaker\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n\nUse \"symdesk meeting speaker [command] --help\" for more information about a command.\n"
+      }
+    },
+    {
+      "parent": "meeting speaker",
+      "name": "label",
+      "group": "Available Commands",
+      "short": "Assign a display label to a speaker",
+      "help": {
+        "source": "text",
+        "text": "Assign a display label to a speaker\n\nGives the speaker a display label (1-128 characters, no line breaks); a later\nlabel replaces an earlier one. A speaker that was merged into another is\nlabeled through the speaker it was merged into. 'meeting speakers' shows the\nlabel; transcript text is unchanged.\n\nUsage:\n  symdesk meeting speaker label <vault-note> <speaker-id> <label> [flags]\n\nFlags:\n  -h, --help   help for label\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
+      }
+    },
+    {
+      "parent": "meeting speaker",
+      "name": "merge",
+      "group": "Available Commands",
+      "short": "Merge one speaker into another",
+      "help": {
+        "source": "text",
+        "text": "Merge one speaker into another\n\nReassigns every segment of the first speaker to the second; the first speaker\nno longer appears in 'meeting speakers'. Its label, if any, moves to the target.\nRun 'meeting refresh --apply' to carry the change into the note's transcript.\n\nUsage:\n  symdesk meeting speaker merge <vault-note> <from-speaker-id> <to-speaker-id> [flags]\n\nFlags:\n  -h, --help   help for merge\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
+      }
+    },
+    {
+      "parent": "meeting speaker",
+      "name": "reset",
+      "group": "Available Commands",
+      "short": "Discard all speaker edits of the recording",
+      "help": {
+        "source": "text",
+        "text": "Discard all speaker edits of the recording\n\nAppends a reset to the edit log and clears the derived speaker map, restoring\nthe raw diarization: labels, merges and splits no longer apply. The earlier\nevents stay in the log as history.\n\nUsage:\n  symdesk meeting speaker reset <vault-note> [flags]\n\nFlags:\n  -h, --help   help for reset\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
+      }
+    },
+    {
+      "parent": "meeting speaker",
+      "name": "split",
+      "group": "Available Commands",
+      "short": "Split a segment away from its speaker",
+      "help": {
+        "source": "text",
+        "text": "Split a segment away from its speaker\n\nGives the segment a new speaker id (speaker_split_<first 8 characters of the\nsegment id>); the other segments of the speaker keep theirs. The segment must\ncurrently belong to the given speaker. Run 'meeting refresh --apply' to carry\nthe change into the note's transcript.\n\nUsage:\n  symdesk meeting speaker split <vault-note> <speaker-id> --segment <segment-id> [flags]\n\nFlags:\n  -h, --help             help for split\n      --segment string   id of the segment to split out (see 'meeting segments')\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
+      }
     }
   ]
 }

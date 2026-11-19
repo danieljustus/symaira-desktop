@@ -1,5 +1,6 @@
-//! `symdesk meeting available|import|refresh|segments|speakers`: finished Meet
-//! recordings become vault meeting notes (issue #1404).
+//! `symdesk meeting available|import|refresh|segments|speakers|speaker`: finished
+//! Meet recordings become vault meeting notes and their speakers can be
+//! corrected (issue #1404).
 //!
 //! These commands did not exist in the Go oracle at `36aad3d4`; Go removed its
 //! versions in `686570a5` (they shelled out to the `symmeet` binary). They are
@@ -17,7 +18,11 @@
 //!   `MeetingStore`, `MeetingManifest`, `Segment`, `SpeakerEditor`,
 //!   `MarkdownRenderer`, `symmeet export`).
 //!
-//! The Meet store is input only: nothing below opens a file there for writing.
+//! The Meet store is input only for everything in this file except the
+//! `meeting speaker label|merge|split|reset` edits in [`speaker`], which append
+//! to `speaker_edits.jsonl` (and, for `reset`, write `speaker_map.json`) exactly
+//! as the Swift `SpeakerEditor` / `SpeakerCommand` do. The readers below apply
+//! that edit log (labels, merges, splits) to the speakers and segments they show.
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsString,
@@ -31,6 +36,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use symdesk_vault::secure_path;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+mod speaker;
+
 use crate::{
     emit_error,
     ingest_cli::init_service_deps,
@@ -40,7 +47,16 @@ use crate::{
     write_go_json, write_stdout,
 };
 
-const COMMANDS: [&str; 5] = ["available", "import", "refresh", "segments", "speakers"];
+const COMMANDS: [&str; 6] = [
+    "available",
+    "import",
+    "refresh",
+    "segments",
+    "speaker",
+    "speakers",
+];
+/// `meeting speaker <one of these>`.
+const SPEAKER_COMMANDS: [&str; 4] = ["label", "merge", "reset", "split"];
 const START_MARKER: &str = "<!-- symmeet-transcript:start -->";
 const END_MARKER: &str = "<!-- symmeet-transcript:end -->";
 /// A manifest is a few hundred bytes; a megabyte is already hostile.
@@ -54,7 +70,10 @@ const MAX_DIFF_CELLS: usize = 4_000_000;
 
 struct Invocation {
     command: &'static str,
+    /// The word after `speaker`; empty for every other command.
+    sub: &'static str,
     positionals: Vec<String>,
+    segment: Option<String>,
     vault: Option<String>,
     json: bool,
     output: String,
@@ -90,7 +109,9 @@ fn parse(args: &[OsString]) -> Option<Result<Invocation, UsageError>> {
     let mut command: Option<&'static str> = None;
     let mut inv = Invocation {
         command: "",
+        sub: "",
         positionals: Vec::new(),
+        segment: None,
         vault: None,
         json: false,
         output: String::new(),
@@ -115,6 +136,18 @@ fn parse(args: &[OsString]) -> Option<Result<Invocation, UsageError>> {
                 meeting_seen = true;
             } else if command.is_none() {
                 command = Some(COMMANDS.iter().copied().find(|name| *name == word)?);
+            } else if command == Some("speaker") && inv.sub.is_empty() {
+                match SPEAKER_COMMANDS.iter().copied().find(|name| *name == word) {
+                    Some(name) => inv.sub = name,
+                    None => {
+                        return Some(Err(UsageError {
+                            message: format!(
+                                "unknown command {word:?} for \"symdesk meeting speaker\""
+                            ),
+                            json: inv.json,
+                        }));
+                    }
+                }
             } else {
                 inv.positionals.push(word.to_owned());
             }
@@ -157,6 +190,20 @@ fn parse(args: &[OsString]) -> Option<Result<Invocation, UsageError>> {
                         Err(UsageError {
                             message,
                             json: false,
+                        })
+                    });
+                }
+            },
+            "--segment" => match value(name) {
+                Ok(text) => {
+                    inv.segment = Some(text);
+                    true
+                }
+                Err(message) => {
+                    return command.map(|_| {
+                        Err(UsageError {
+                            message,
+                            json: inv.json,
                         })
                     });
                 }
@@ -207,9 +254,37 @@ fn parse(args: &[OsString]) -> Option<Result<Invocation, UsageError>> {
             json: inv.json,
         }));
     }
-    if !inv.help && command != "available" && inv.positionals.len() != 1 {
+    if inv.segment.is_some() && inv.sub != "split" {
         return Some(Err(UsageError {
-            message: format!("accepts 1 arg(s), received {}", inv.positionals.len()),
+            message: "unknown flag: --segment".to_owned(),
+            json: inv.json,
+        }));
+    }
+    if command == "speaker" && inv.sub.is_empty() {
+        // Like every Cobra group: no subcommand shows the group's help.
+        inv.help = true;
+    }
+    let expected = match (command, inv.sub) {
+        ("available", _) => None,
+        ("speaker", "label" | "merge") => Some(3),
+        ("speaker", "split") => Some(2),
+        _ => Some(1),
+    };
+    if let Some(expected) = expected
+        && !inv.help
+        && inv.positionals.len() != expected
+    {
+        return Some(Err(UsageError {
+            message: format!(
+                "accepts {expected} arg(s), received {}",
+                inv.positionals.len()
+            ),
+            json: inv.json,
+        }));
+    }
+    if command == "speaker" && inv.sub == "split" && !inv.help && inv.segment.is_none() {
+        return Some(Err(UsageError {
+            message: "required flag(s) \"segment\" not set".to_owned(),
             json: inv.json,
         }));
     }
@@ -224,7 +299,10 @@ pub fn intercept(args: &[OsString]) -> Option<ExitCode> {
         Err(error) => return Some(emit_error(error.message, error.json)),
     };
     if inv.help {
-        let topics = ["meeting".to_owned(), inv.command.to_owned()];
+        let mut topics = vec!["meeting".to_owned(), inv.command.to_owned()];
+        if !inv.sub.is_empty() {
+            topics.push(inv.sub.to_owned());
+        }
         return Some(
             crate::help_cli::added_help(&topics)
                 .expect("meeting commands are declared in assets/cli-additions.json"),
@@ -267,6 +345,7 @@ fn dispatch(
         "import" => import(root, db, note, json),
         "refresh" => refresh(root, db, note, inv.apply, json),
         "segments" => segments(root, note, json),
+        "speaker" => speaker::run(inv, root, json),
         _ => speakers(root, note, json),
     }
 }
@@ -700,15 +779,8 @@ fn check_turn(turn: &TurnRecord) -> Result<(), String> {
     Ok(())
 }
 
-/// `symmeet export`'s default: `segments.edited.jsonl` when it holds segments,
-/// otherwise the raw evidence. Chronological order, like the Markdown export.
-fn load_segments(dir: &Dir) -> Result<Vec<SegmentRecord>, String> {
-    let edited = read_log::<SegmentRecord>(dir, "segments.edited.jsonl", check_segment)?;
-    let mut segments = if edited.is_empty() {
-        read_log::<SegmentRecord>(dir, "segments.raw.jsonl", check_segment)?
-    } else {
-        edited
-    };
+/// Chronological order, like the Markdown export.
+fn sort_segments(segments: &mut [SegmentRecord]) {
     segments.sort_by(|left, right| {
         (
             left.start_ms,
@@ -723,19 +795,70 @@ fn load_segments(dir: &Dir) -> Result<Vec<SegmentRecord>, String> {
                 &right.segment_id.0,
             ))
     });
+}
+
+/// `symmeet export`'s default: `segments.edited.jsonl` when it holds segments,
+/// otherwise the raw evidence, with the diarization speaker ids as recorded.
+fn load_segments(dir: &Dir) -> Result<Vec<SegmentRecord>, String> {
+    let edited = read_log::<SegmentRecord>(dir, "segments.edited.jsonl", check_segment)?;
+    let mut segments = if edited.is_empty() {
+        read_log::<SegmentRecord>(dir, "segments.raw.jsonl", check_segment)?
+    } else {
+        edited
+    };
+    sort_segments(&mut segments);
     Ok(segments)
 }
 
-/// `(speaker_id, label)` for every known speaker, sorted by id: the raw diarization
-/// speakers plus the speakers of the segments, labelled by replaying
-/// `speaker_edits.jsonl` like `SpeakerEditor.replay`.
-fn load_speakers(dir: &Dir, segments: &[SegmentRecord]) -> Result<Vec<(String, String)>, String> {
+/// What replaying `speaker_edits.jsonl` leaves (`SpeakerMap`): the labels, the
+/// merges (canonical speaker -> speakers merged into it) and the new speaker id
+/// of every split segment (keyed by the upper-case segment UUID).
+#[derive(Default)]
+struct SpeakerState {
+    labels: BTreeMap<String, String>,
+    merged: BTreeMap<String, Vec<String>>,
+    splits: BTreeMap<String, String>,
+}
+
+impl SpeakerState {
+    /// `SpeakerEditor.projectTurns`: merged speaker -> the speaker it lives on as.
+    fn merge_targets(&self) -> BTreeMap<&str, &str> {
+        let mut targets = BTreeMap::new();
+        for (target, sources) in &self.merged {
+            for source in sources {
+                targets.insert(source.as_str(), target.as_str());
+            }
+        }
+        targets
+    }
+
+    /// The speaker `speaker` was merged into, if it was.
+    fn merged_into(&self, speaker: &str) -> Option<&str> {
+        self.merge_targets().get(speaker).copied()
+    }
+}
+
+/// A recording's speaker evidence and edit log, as read from the Meet store.
+struct Edits {
+    /// The transcript segments with their recorded (diarization) speaker ids.
+    segments: Vec<SegmentRecord>,
+    turn_speakers: BTreeSet<String>,
+    /// Every speaker the diarization knows: the segments' plus the turns'.
+    known: BTreeSet<String>,
+    events: Vec<EditEvent>,
+    state: SpeakerState,
+}
+
+fn load_edits(dir: &Dir) -> Result<Edits, String> {
+    let segments = load_segments(dir)?;
     let mut known: BTreeSet<String> = segments
         .iter()
         .map(|segment| segment.speaker_id.clone())
         .collect();
+    let mut turn_speakers = BTreeSet::new();
     for turn in read_log::<TurnRecord>(dir, "turns.raw.jsonl", check_turn)? {
-        known.insert(turn.speaker_id);
+        known.insert(turn.speaker_id.clone());
+        turn_speakers.insert(turn.speaker_id);
     }
     let events = read_log::<EditEvent>(dir, "speaker_edits.jsonl", |event| {
         if event.schema_version == 1 {
@@ -747,28 +870,107 @@ fn load_speakers(dir: &Dir, segments: &[SegmentRecord]) -> Result<Vec<(String, S
             ))
         }
     })?;
-    let labels = replay(&events, &known)?;
-    Ok(known
-        .into_iter()
-        .map(|id| {
-            let label = labels.get(&id).cloned().unwrap_or_else(|| id.clone());
-            (id, label)
-        })
-        .collect())
+    let state = replay(&events, &known, &segment_ids(&segments))?;
+    Ok(Edits {
+        segments,
+        turn_speakers,
+        known,
+        events,
+        state,
+    })
 }
 
-/// `SpeakerEditor.replay`, limited to what the labels need. A `split` event is
-/// validated but not applied (it never changes a label); unlike the Swift list
-/// command, which passes no segment ids, it is not rejected for lack of them.
+fn segment_ids(segments: &[SegmentRecord]) -> BTreeSet<String> {
+    segments
+        .iter()
+        .map(|segment| segment.segment_id.0.clone())
+        .collect()
+}
+
+impl Edits {
+    /// `SpeakerEditor.projectAlignments`: a split override wins over a merge.
+    fn effective(&self, segment: &SegmentRecord, targets: &BTreeMap<&str, &str>) -> String {
+        if let Some(split) = self.state.splits.get(&segment.segment_id.0) {
+            return split.clone();
+        }
+        targets
+            .get(segment.speaker_id.as_str())
+            .map_or_else(|| segment.speaker_id.clone(), |target| (*target).to_owned())
+    }
+
+    /// The speaker `segment` belongs to now.
+    fn speaker_of(&self, segment: &SegmentRecord) -> String {
+        self.effective(segment, &self.state.merge_targets())
+    }
+
+    /// `(speaker_id, label)` for every speaker that is left after the edits,
+    /// sorted by id; the label is the speaker id unless one was assigned.
+    fn speakers(&self) -> Vec<(String, String)> {
+        let targets = self.state.merge_targets();
+        let mut ids: BTreeSet<String> = self
+            .segments
+            .iter()
+            .map(|segment| self.effective(segment, &targets))
+            .collect();
+        for turn in &self.turn_speakers {
+            ids.insert(
+                targets
+                    .get(turn.as_str())
+                    .map_or_else(|| turn.clone(), |t| (*t).to_owned()),
+            );
+        }
+        ids.into_iter()
+            .map(|id| {
+                let label = self
+                    .state
+                    .labels
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| id.clone());
+                (id, label)
+            })
+            .collect()
+    }
+
+    /// The segments with the edited speaker ids, in chronological order.
+    fn into_segments(self) -> Vec<SegmentRecord> {
+        let targets = self.state.merge_targets();
+        let speakers: Vec<String> = self
+            .segments
+            .iter()
+            .map(|segment| self.effective(segment, &targets))
+            .collect();
+        let mut segments = self.segments;
+        for (segment, speaker) in segments.iter_mut().zip(speakers) {
+            segment.speaker_id = speaker;
+        }
+        sort_segments(&mut segments);
+        segments
+    }
+}
+
+/// The edited segments and the `(speaker_id, label)` list of a recording.
+type EditedView = (Vec<SegmentRecord>, Vec<(String, String)>);
+
+/// The edited segments and speakers of a recording.
+fn load_view(dir: &Dir) -> Result<EditedView, String> {
+    let edits = load_edits(dir)?;
+    let speakers = edits.speakers();
+    Ok((edits.into_segments(), speakers))
+}
+
+/// `SpeakerEditor.replay` (labels, merges, splits, resets). The segment ids
+/// are the transcript's; a `split` of an unknown segment is as corrupt as a
+/// label of an unknown speaker.
 fn replay(
     events: &[EditEvent],
     known: &BTreeSet<String>,
-) -> Result<BTreeMap<String, String>, String> {
+    segments: &BTreeSet<String>,
+) -> Result<SpeakerState, String> {
     const MAX_LABEL: usize = 128;
     let corrupt = || "speaker_edits.jsonl is corrupt".to_owned();
     let unknown = |id: &str| format!("speaker_edits.jsonl names unknown speaker {id:?}");
-    let mut labels: BTreeMap<String, String> = BTreeMap::new();
-    let mut merged: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut state = SpeakerState::default();
     let mut last = 0;
     for event in events {
         if event.sequence_number <= last {
@@ -787,7 +989,7 @@ fn replay(
                 if !known.contains(speaker) {
                     return Err(unknown(speaker));
                 }
-                labels.insert(speaker.clone(), label.clone());
+                state.labels.insert(speaker.clone(), label.clone());
             }
             EditKind::Merge => {
                 let (Some(from), Some(into)) = (&event.speaker_id, &event.target_id) else {
@@ -801,37 +1003,49 @@ fn replay(
                         return Err(unknown(id));
                     }
                 }
-                if merged.get(from).is_some_and(|set| set.contains(into)) {
+                if state.merged.get(from).is_some_and(|set| set.contains(into)) {
                     return Err(format!(
                         "speaker_edits.jsonl merges {from:?} and {into:?} in a circle"
                     ));
                 }
-                let mut target = merged.remove(into).unwrap_or_default();
+                let mut target = state.merged.remove(into).unwrap_or_default();
                 target.push(from.clone());
-                if let Some(source) = merged.remove(from) {
+                if let Some(source) = state.merged.remove(from) {
                     target.extend(source);
                 }
-                merged.insert(into.clone(), target);
-                if let Some(label) = labels.remove(from) {
-                    labels.insert(into.clone(), label);
+                state.merged.insert(into.clone(), target);
+                if let Some(label) = state.labels.remove(from) {
+                    state.labels.insert(into.clone(), label);
                 }
             }
             EditKind::Split => {
-                let (Some(speaker), Some(_)) = (&event.speaker_id, &event.segment_id) else {
+                let (Some(speaker), Some(segment)) = (&event.speaker_id, &event.segment_id) else {
                     return Err(corrupt());
                 };
                 if !known.contains(speaker) {
                     return Err(unknown(speaker));
                 }
+                if !segments.contains(&segment.0) {
+                    return Err(format!(
+                        "speaker_edits.jsonl names unknown segment {:?}",
+                        segment.0
+                    ));
+                }
+                state
+                    .splits
+                    .insert(segment.0.clone(), split_speaker_id(&segment.0));
             }
-            EditKind::Reset => {
-                labels.clear();
-                merged.clear();
-            }
+            EditKind::Reset => state = SpeakerState::default(),
         }
         last = event.sequence_number;
     }
-    Ok(labels)
+    Ok(state)
+}
+
+/// `SpeakerEditor.replay`: `"speaker_split_" + segID.uuidString.prefix(8)`.
+fn split_speaker_id(segment: &str) -> String {
+    let head: String = segment.chars().take(8).collect();
+    format!("speaker_split_{}", head.to_ascii_uppercase())
 }
 
 struct Recording {
@@ -1082,10 +1296,8 @@ fn rfc3339(time: OffsetDateTime) -> String {
 
 fn build_note(id: &str, recording: &Recording) -> Result<String, String> {
     let manifest = &recording.manifest;
-    let segments =
-        load_segments(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
-    let speakers = load_speakers(&recording.dir, &segments)
-        .map_err(|error| format!("recording {id}: {error}"))?;
+    let (segments, speakers) =
+        load_view(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
     let started = manifest.created_at.0;
     let updated = manifest.updated_at.0;
     let (ended, duration_ms) = if updated > started {
@@ -1253,8 +1465,8 @@ fn refresh(
         .map_err(|error| format!("cannot safely refresh {note}: {error}"))?;
     let old = &doc.body[start..end];
     let recording = load_completed_recording(&id)?;
-    let segments =
-        load_segments(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
+    let (segments, _) =
+        load_view(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
     let new = format!("\n{}\n", render_markdown(&segments).trim_end_matches('\n'));
     let changed = old != new;
     let mut result = RefreshResult {
@@ -1332,8 +1544,8 @@ struct SegmentOut {
 fn segments(root: &Path, note: &str, json: bool) -> Result<ExitCode, String> {
     let (_, id) = note_recording(root, note)?;
     let recording = load_recording(&id)?;
-    let loaded =
-        load_segments(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
+    let (loaded, _) =
+        load_view(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
     if !json {
         let lines: String = loaded
             .iter()
@@ -1377,10 +1589,8 @@ struct SpeakerOut {
 fn speakers(root: &Path, note: &str, json: bool) -> Result<ExitCode, String> {
     let (_, id) = note_recording(root, note)?;
     let recording = load_recording(&id)?;
-    let loaded =
-        load_segments(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
-    let list = load_speakers(&recording.dir, &loaded)
-        .map_err(|error| format!("recording {id}: {error}"))?;
+    let (_, list) =
+        load_view(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
     if json {
         let out: Vec<SpeakerOut> = list
             .into_iter()

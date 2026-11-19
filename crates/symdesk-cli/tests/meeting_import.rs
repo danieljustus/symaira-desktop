@@ -1110,9 +1110,10 @@ fn speaker_edits_replay_like_the_swift_speaker_editor() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.json(),
+        // speaker_2 was merged into speaker_1 (its label moved with it), so only
+        // speaker_1 is left to name: `meeting segments` shows the same ids.
         serde_json::json!([
             {"speaker_id": "speaker_1", "label": "Bob"},
-            {"speaker_id": "speaker_2", "label": "speaker_2"},
             {"speaker_id": "speaker_unknown", "label": "Guest"},
         ])
     );
@@ -1151,7 +1152,7 @@ fn segments_and_speakers_fail_cleanly_without_the_recording() {
 
 // ----------------------------------------------- help, routing and frozen paths
 
-const ADDED: [(&str, &str); 5] = [
+const ADDED: [(&str, &str); 6] = [
     (
         "available",
         "List Meet recordings that are not yet imported into the vault",
@@ -1169,13 +1170,17 @@ const ADDED: [(&str, &str); 5] = [
         "List the time-coded transcript segments of a meeting note's recording",
     ),
     (
+        "speaker",
+        "Correct the speakers of a meeting note's recording",
+    ),
+    (
         "speakers",
         "List the speakers of a meeting note's recording with their labels",
     ),
 ];
 
 #[test]
-fn meeting_help_lists_the_five_commands_in_cobra_order() {
+fn meeting_help_lists_the_added_commands_in_cobra_order() {
     let sandbox = Sandbox::new();
     for args in [vec!["meeting", "--help"], vec!["help", "meeting"]] {
         let run = sandbox.run_with(sandbox.command(), &args);
@@ -1200,6 +1205,7 @@ fn meeting_help_lists_the_five_commands_in_cobra_order() {
                 "review",
                 "segments",
                 "show",
+                "speaker",
                 "speakers"
             ],
             "{args:?}"

@@ -33,12 +33,23 @@ Declared today: `room` (root, `Maintenance Commands`, between `retention` and
 `symdesk help room [words]` runs the same journal usage as
 `symdesk room [words] --help`.
 
-Also declared: `meeting available|import|refresh|segments|speakers` (parent
+Also declared: `meeting available|import|refresh|segments|speakers|speaker` (parent
 `meeting`, `Available Commands`; issue #1404). `meeting_import_cli::intercept`
 runs before `cobra::front` (after `backup_cli::intercept`), parses
 `[global flags] meeting <name> ...` itself, answers `meeting <name> --help` with
 the declared text and runs the RUST-018 backup gate before touching state. Any
 other `meeting` word still goes to Cobra.
+
+`meeting speaker` is a group of its own: its entry (parent `meeting`) carries
+the group document, and `label`, `merge`, `reset`, `split` are declared with
+parent `meeting speaker`. A parent may be a recorded node or the command path of
+another addition (`apply` checks both); only recorded nodes get a list line
+inserted, an added group lists its subcommands in its own text (a test keeps the
+two in step). `find_help` answers with the longest declared path, so
+`help meeting speaker label` is the `label` document, not the group's. The four
+commands write into the Meet store (`src/meeting_import_cli/speaker.rs`: append
+to `speaker_edits.jsonl`, `reset` also `speaker_map.json`, atomically); everything
+else under `meeting_import_cli` only reads it.
 
 **Open point (frozen Go behaviour, deliberately not changed):** an unknown
 `meeting` subcommand (`symdesk meeting frobnicate`) prints the `meeting` help and

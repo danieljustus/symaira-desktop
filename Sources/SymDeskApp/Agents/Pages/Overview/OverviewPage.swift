@@ -59,6 +59,7 @@ struct OverviewPage: View {
             Task { await initialize() }
         } : nil)
         .onChange(of: topographyState, initial: true) { _, state in topography?.state = state }
+        .onDisappear { OverviewTopography.release(topography) }
         .sheet(item: $moduleSheet) { module in
             ModuleSheet(module: module, client: client) { moduleSheet = nil }
                 .frame(width: 600, height: 620)
@@ -83,10 +84,9 @@ struct OverviewPage: View {
     }
 
     private var topographyState: SymairaTopoState {
-        if vm.isLoading || isInitializing { return .thinking }
-        if vm.errorMessage != nil || vm.isBinaryNotFound { return .problem }
-        if needsInitialization { return .input }
-        return .idle
+        OverviewTopography.state(
+            isLoading: vm.isLoading, isInitializing: isInitializing,
+            hasError: vm.errorMessage != nil || vm.isBinaryNotFound, needsInitialization: needsInitialization)
     }
 
     // MARK: - Loading

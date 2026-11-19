@@ -192,6 +192,7 @@ struct AgentsUnreachableView: View {
     let destination: AgentsDestination
     @ObservedObject private var connection = BrainConnection.shared
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.symairaTopography) private var topography
     @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var settingsTab: DeskSettingsTab = .general
 
     var body: some View {
@@ -229,6 +230,9 @@ struct AgentsUnreachableView: View {
             }
         }
         .accessibilityIdentifier("symdesk-agents-unreachable")
+        // The Overview that was here may have left "thinking" or "problem" on the
+        // shared topography; this state sets none (review I2).
+        .onAppear { OverviewTopography.release(topography) }
     }
 
     private var title: String {

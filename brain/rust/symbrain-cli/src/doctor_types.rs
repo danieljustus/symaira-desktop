@@ -93,6 +93,9 @@ pub(crate) struct SupersededCoreCheck {
     pub(crate) remove_command: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(crate) install_hint: String,
+    /// The provenance sidecar next to the copy records a different binary hash.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) provenance_stale: bool,
 }
 
 #[derive(Debug, Serialize)]

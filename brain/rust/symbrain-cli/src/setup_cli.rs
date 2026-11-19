@@ -15,7 +15,8 @@ pub(crate) use config::enabled_cores;
 /// Optional cores setup would download: the config selection minus the
 /// workers that ship beside `symbrain`, which are noted instead. The managed
 /// manifest no longer lists any optional core, so what remains is not
-/// downloaded either; that is noted too.
+/// downloaded either; that is noted only when no shipped copy exists at all
+/// (neither beside `symbrain` nor on `PATH`), so a Homebrew install stays quiet.
 fn installable_cores(
     stderr: &mut dyn Write,
 ) -> Result<BTreeMap<String, bool>, config::ConfigError> {
@@ -28,6 +29,9 @@ fn installable_cores(
         );
     }
     for binary in remaining.keys() {
+        if symbrain_broker::discover_outside_managed(binary).is_some() {
+            continue;
+        }
         let _ = writeln!(
             stderr,
             "symbrain setup: {binary} is not downloaded any more and was not found beside symbrain; it ships in the symbrain release (brew install danieljustus/tap/symbrain)"
@@ -132,7 +136,7 @@ fn run_setup(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) 
             stderr,
         );
     }
-    for note in crate::doctor_cli::doctor_superseded::leftover_notes(&bin_dir) {
+    for note in crate::doctor_cli::doctor_superseded::leftover_notes(&bin_dir, "symbrain setup") {
         let _ = writeln!(stderr, "{note}");
     }
     if !parsed.modules.is_empty() {

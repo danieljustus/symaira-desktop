@@ -375,25 +375,158 @@ fn from_source_stays_on_its_own_path() {
     );
 }
 
+/// What `setup --from-source` publishes for one worker: the real writer
+/// (`install_source`) produces binary and sidecar, with a marker script as payload.
+fn source_build(fixture: &Fixture, name: &str, marker: &str) -> PathBuf {
+    symbrain_managed::install_source(
+        &fixture.managed(),
+        name,
+        format!("#!/bin/sh\nprintf '{marker}\\n'\n").as_bytes(),
+        symbrain_managed::SourceOrigin {
+            receiver_commit: "receiver123",
+            module_dir: "browse",
+            builder: b"native identity",
+        },
+    )
+    .unwrap();
+    fixture.managed().join(name)
+}
+
 /// `setup --from-source` installs a worker with a `brain-source` sidecar on
 /// purpose: lookup keeps preferring it and doctor does not call it superseded.
 #[test]
 fn a_source_built_managed_worker_stays_preferred_and_unreported() {
     let fixture = Fixture::new();
-    marker_worker(&fixture.managed(), "symbrowse", "source-build");
-    fs::write(
-        fixture.managed().join("symbrowse.provenance.json"),
-        r#"{"binary":"symbrowse","source":"brain-source","version":"","built_at":"2026-11-01T00:00:00Z","binary_sha256":""}"#,
-    )
-    .unwrap();
+    source_build(&fixture, "symbrowse", "source-build");
     let symbrain = bundle(&fixture, &[]);
     marker_worker(symbrain.parent().unwrap(), "symbrowse", "bundled-sibling");
     let run = fixture.run(&symbrain, &["browse"]);
     assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "source-build");
-    assert!(
-        fixture
-            .doctor_json(&symbrain)
-            .get("superseded_cores")
-            .is_none()
+    let report = fixture.doctor_json(&symbrain);
+    assert!(report.get("superseded_cores").is_none(), "{report}");
+    // The source build stays visible in the module section, once.
+    let modules = report["managed_modules"].as_array().unwrap();
+    assert_eq!(modules.len(), 1, "{modules:?}");
+    assert_eq!(modules[0]["binary"], "symbrowse");
+}
+
+/// A source-build sidecar only outranks the shipped copy while it still
+/// describes the binary next to it; otherwise the sibling runs and doctor
+/// reports the managed copy (and that its provenance is stale).
+#[test]
+fn a_tampered_source_build_loses_to_the_sibling_and_is_reported() {
+    let fixture = Fixture::new();
+    let managed = source_build(&fixture, "symbrowse", "source-build");
+    fs::write(&managed, b"#!/bin/sh\nprintf 'swapped\\n'\n").unwrap();
+    let symbrain = bundle(&fixture, &[]);
+    marker_worker(symbrain.parent().unwrap(), "symbrowse", "bundled-sibling");
+    let run = fixture.run(&symbrain, &["browse"]);
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).trim(),
+        "bundled-sibling"
     );
+    let report = fixture.doctor_json(&symbrain);
+    let leftover = &report["superseded_cores"][0];
+    assert_eq!(leftover["name"], "symbrowse");
+    assert_eq!(leftover["superseded"], true);
+    assert_eq!(leftover["provenance_stale"], true, "{leftover}");
+    assert!(managed.exists(), "doctor never deletes");
+}
+
+/// A leftover `symbrowse` is listed once (`superseded_cores`), not a second
+/// time in `managed_modules`.
+#[test]
+fn a_leftover_symbrowse_is_listed_once() {
+    let fixture = Fixture::new();
+    let stale = Fixture::install(&fixture.managed(), "symbrowse");
+    let symbrain = bundle(&fixture, &["symbrowse"]);
+    let report = fixture.doctor_json(&symbrain);
+    assert_eq!(report["superseded_cores"].as_array().unwrap().len(), 1);
+    assert!(
+        report
+            .get("managed_modules")
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty),
+        "{report}"
+    );
+    let human = fixture.run(&symbrain, &["doctor"]);
+    let text = String::from_utf8_lossy(&human.stdout);
+    let mentions = text
+        .lines()
+        .filter(|line| line.contains(&stale.display().to_string()))
+        .count();
+    assert_eq!(mentions, 1, "{text}");
+}
+
+/// Pins the two remaining managed cores to their current versions with stubs,
+/// so a repair run never reaches the network.
+fn pin_remaining_cores(fixture: &Fixture) {
+    let manifest: Value =
+        serde_json::from_str(include_str!("../../symbrain-managed/assets/manifest.json")).unwrap();
+    for name in ["symcockpit", "symvault"] {
+        let version = manifest["cores"][name]["version"]
+            .as_str()
+            .unwrap()
+            .trim_start_matches('v');
+        let path = fixture.managed().join(name);
+        fs::write(
+            &path,
+            format!("#!/bin/sh\nprintf '{{\"version\":\"{version}\"}}\\n'\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+fn enable_browse(fixture: &Fixture) {
+    fs::create_dir_all(fixture.root.path().join("config/symbrain")).unwrap();
+    fs::write(
+        fixture.root.path().join("config/symbrain/config.toml"),
+        "[modules]\nbrowse = true\n",
+    )
+    .unwrap();
+}
+
+/// The "not found beside symbrain" note is for a worker that is nowhere: with a
+/// shipped copy on PATH (Homebrew) setup stays silent about it.
+#[test]
+fn setup_does_not_claim_symbrowse_is_missing_when_it_is_on_path() {
+    let fixture = Fixture::new();
+    pin_remaining_cores(&fixture);
+    enable_browse(&fixture);
+    Fixture::install(&fixture.path_dir(), "symbrowse");
+    let output = fixture.run(&symbrain(), &["setup", "--fix", "--json"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("not found beside symbrain"), "{stderr}");
+    assert!(!stderr.contains("symbrowse"), "{stderr}");
+
+    fs::remove_file(fixture.path_dir().join("symbrowse")).unwrap();
+    let output = fixture.run(&symbrain(), &["setup", "--fix", "--json"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        stderr.matches("not found beside symbrain").count(),
+        1,
+        "{stderr}"
+    );
+}
+
+/// `doctor --fix` prints the same leftover note as `setup`.
+#[test]
+fn doctor_fix_names_leftover_managed_copies_without_deleting_them() {
+    let fixture = Fixture::new();
+    pin_remaining_cores(&fixture);
+    let stale = Fixture::install(&fixture.managed(), "symdesk");
+    let desk = Fixture::install(&fixture.path_dir(), "symdesk");
+    let output = fixture.run(&symbrain(), &["doctor", "--fix"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let note = format!(
+        "leftover managed copy {} is superseded by {} (PATH)",
+        stale.display(),
+        desk.display()
+    );
+    assert!(stderr.contains(&note), "{stderr}");
+    assert!(stderr.contains("remove it with: rm -f"), "{stderr}");
+    assert!(stale.exists());
 }

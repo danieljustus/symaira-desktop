@@ -24,6 +24,7 @@ pub(super) fn run_checks(vault_agent: &str) -> DoctorReport {
     let data_dir = xdg::data_dir().unwrap_or_default();
     let cache_dir = xdg::cache_dir().unwrap_or_default();
     let managed_dir = xdg::managed_bin_dir().unwrap_or_default();
+    let superseded_cores = super::doctor_superseded::check_superseded_cores(&managed_dir);
     let profiles_dir = xdg::profiles_dir();
     let config_path = xdg::config_path();
     let profiles = symbrain_policy::list_names().unwrap_or_default();
@@ -37,8 +38,17 @@ pub(super) fn run_checks(vault_agent: &str) -> DoctorReport {
         builtins: BUILTINS.iter().map(|s| (*s).to_string()).collect(),
         servers: check_servers(&managed_dir),
         managed_cores: check_managed_cores(&managed_dir),
-        managed_modules: check_managed_modules(&managed_dir),
-        superseded_cores: super::doctor_superseded::check_superseded_cores(&managed_dir),
+        // A leftover copy of a core that now ships with the product is reported
+        // once, under `superseded_cores`, not again as an optional module.
+        managed_modules: check_managed_modules(&managed_dir)
+            .into_iter()
+            .filter(|module| {
+                !superseded_cores
+                    .iter()
+                    .any(|core| core.name == module.binary)
+            })
+            .collect(),
+        superseded_cores,
         memory_db: check_memory_db(),
         skills_library: check_skills_library(),
         profiles,

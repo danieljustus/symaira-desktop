@@ -6,7 +6,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use symbrain_managed::{SupersededCore, is_brain_source_install, superseded_cores};
+use symbrain_managed::{
+    SupersededCore, is_verified_source_build, read_provenance, sidecar_is_stale, superseded_cores,
+};
 
 use super::doctor_types::SupersededCoreCheck;
 
@@ -25,8 +27,9 @@ pub(super) fn check_superseded_cores(managed_dir: &Path) -> Vec<SupersededCoreCh
             fs::symlink_metadata(&path)
                 .ok()
                 .filter(|metadata| metadata.file_type().is_file())?;
-            // `setup --from-source` builds are intentional and win in lookup.
-            if is_brain_source_install(managed_dir, &core.binary) {
+            // `setup --from-source` builds are intentional and win in lookup; the
+            // check is the one the lookup applies, so the two cannot disagree.
+            if is_verified_source_build(managed_dir, &core.binary) {
                 return None;
             }
             let winner = symbrain_broker::discover_outside_managed(&core.binary);
@@ -41,20 +44,21 @@ pub(super) fn check_superseded_cores(managed_dir: &Path) -> Vec<SupersededCoreCh
         .collect()
 }
 
-/// One stderr line per leftover managed copy, for `symbrain setup`. The copy is
-/// never touched; `symbrain doctor` prints the same removal command.
-pub(crate) fn leftover_notes(managed_dir: &Path) -> Vec<String> {
+/// One stderr line per leftover managed copy, for `symbrain setup` and
+/// `symbrain doctor --fix` (`command` names the caller). The copy is never
+/// touched; plain `symbrain doctor` prints the same removal command.
+pub(crate) fn leftover_notes(managed_dir: &Path, command: &str) -> Vec<String> {
     check_superseded_cores(managed_dir)
         .into_iter()
         .map(|core| {
             if core.superseded {
                 format!(
-                    "symbrain setup: leftover managed copy {} is superseded by {} ({}) and is no longer updated; it was left in place, remove it with: {}",
+                    "{command}: leftover managed copy {} is superseded by {} ({}) and is no longer updated; it was left in place, remove it with: {}",
                     core.path, core.winner, core.winner_origin, core.remove_command
                 )
             } else {
                 format!(
-                    "symbrain setup: leftover managed copy {} is no longer updated and no shipped {} was found; install it with `{}`, then remove this copy",
+                    "{command}: leftover managed copy {} is no longer updated and no shipped {} was found; install it with `{}`, then remove this copy",
                     core.path, core.name, core.install_hint
                 )
             }
@@ -78,6 +82,15 @@ fn describe(
         winner_origin: String::new(),
         remove_command: String::new(),
         install_hint: String::new(),
+        // A source-build sidecar that no longer matches its binary is why such
+        // a copy is listed at all, so say it here: this section replaces the
+        // module row that would otherwise carry the flag.
+        provenance_stale: read_provenance(managed_dir, &core.binary)
+            .ok()
+            .flatten()
+            .is_some_and(|record| {
+                sidecar_is_stale(managed_dir, &core.binary, &record.binary_sha256)
+            }),
     };
     match winner {
         Some(winner) => {

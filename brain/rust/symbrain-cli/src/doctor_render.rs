@@ -113,6 +113,13 @@ fn superseded_cores(w: &mut dyn Write, cores: &[SupersededCoreCheck]) -> io::Res
         "  superseded managed copies (no longer downloaded or updated; never removed automatically):"
     )?;
     for core in cores {
+        if core.provenance_stale {
+            writeln!(
+                w,
+                "    !  {:<10} its provenance sidecar no longer matches the binary (not trusted as a source build)",
+                core.name
+            )?;
+        }
         if core.superseded {
             writeln!(
                 w,

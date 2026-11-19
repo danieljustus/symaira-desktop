@@ -23,6 +23,11 @@ pub(super) fn run_fix(force_release: bool, stdout: &mut dyn Write, stderr: &mut 
         return exit::GENERIC;
     };
     let _ = writeln!(stdout, "symbrain doctor --fix\n");
+    for note in
+        crate::doctor_cli::doctor_superseded::leftover_notes(&bin_dir, "symbrain doctor --fix")
+    {
+        let _ = writeln!(stderr, "{note}");
+    }
     let enabled = match crate::setup_cli::repairable_cores() {
         Ok(enabled) => enabled,
         Err(error) => {

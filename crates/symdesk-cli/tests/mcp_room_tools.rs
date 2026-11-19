@@ -2,6 +2,8 @@
 //! result bytes equal `symdesk room mcp` for the same call, reads change nothing,
 //! writes append signed events, no mode or identity gap, stdout stays clean.
 #![deny(unsafe_code)]
+// Windows is not a supported platform and every process test of this crate is
+// gated the same way; nothing here depends on unix beyond that convention.
 #![cfg(unix)]
 
 #[path = "../../test-support/process_env.rs"]

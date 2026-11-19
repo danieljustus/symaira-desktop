@@ -9,6 +9,8 @@
 //! `record` or `capture` are denied there) and a broader, compound-word one over
 //! names, descriptions and schema property names.
 #![deny(unsafe_code)]
+// Windows is not a supported platform and every process test of this crate is
+// gated the same way; nothing here depends on unix beyond that convention.
 #![cfg(unix)]
 
 #[path = "../../test-support/process_env.rs"]

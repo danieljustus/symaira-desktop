@@ -39,6 +39,24 @@ typealias DictationEngineLoading =
     @MainActor (DictationEngineChoice, @escaping @Sendable (Double) -> Void) async throws
     -> any DictationTranscriber
 
+/// Creates the key monitor. Injected so tests never create an event tap.
+typealias DictationMonitorFactory = @MainActor (DictationHotkey) -> any HotkeyMonitoring
+
+/// How long and how often the service looks for a newly granted Accessibility permission.
+///
+/// The check runs only while dictation is on and waiting for that permission, and it stops after
+/// `maxDuration`: someone who has not allowed it two minutes after the prompt is not in System
+/// Settings any more. Coming back to the app checks again (`recheck`), so nothing polls forever.
+struct AccessibilityPollSchedule {
+    var interval: TimeInterval = 1.5
+    var maxDuration: TimeInterval = 120
+    var sleep: @Sendable (TimeInterval) async -> Void = { seconds in
+        try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+    }
+
+    var maxTicks: Int { interval > 0 ? max(1, Int(maxDuration / interval)) : 1 }
+}
+
 /// Owns push-to-talk dictation inside the Desktop app: permissions, model, hotkey and controller.
 ///
 /// Dictation is opt-in. While it is off nothing runs: no event tap, no engine, no microphone.
@@ -61,9 +79,19 @@ final class DictationService: ObservableObject {
 
     @Published private(set) var status: Status = .off
 
+    /// One model load per engine. Cancelling a start does not stop a download that is already
+    /// running (the loader is not cancellation-aware), so a later start joins that load instead
+    /// of beginning a second one of the same model.
+    private struct Load {
+        let id: Int
+        let task: Task<any DictationTranscriber, Error>
+    }
+
     private let settings: DictationSettings
     private let permissions: any DictationPermissions
     private let loadEngine: DictationEngineLoading
+    private let makeMonitor: DictationMonitorFactory
+    private let pollSchedule: AccessibilityPollSchedule
     private let presenter = DictationPanelPresenter()
     private let recorder = DictationMicRecorder()
     private let environment = SystemDictationEnvironment()
@@ -73,10 +101,12 @@ final class DictationService: ObservableObject {
         policy: InsertionPolicy(alwaysType: settings.alwaysType),
         pasteboard: pasteboard, keyboard: keyboard)
 
-    private var monitor: GlobalHotkeyMonitor?
+    private var monitor: (any HotkeyMonitoring)?
     private var controller: DictationController?
     private var transcriber: (any DictationTranscriber)?
     private var loadedEngine: DictationEngineChoice?
+    private var loads: [DictationEngineChoice: Load] = [:]
+    private var nextLoadID = 0
     private var startTask: Task<Void, Never>?
     private var accessibilityPoll: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
@@ -86,11 +116,16 @@ final class DictationService: ObservableObject {
         permissions: any DictationPermissions = SystemDictationPermissions(),
         loadEngine: @escaping DictationEngineLoading = { choice, progress in
             try await DictationEngineLoader.load(choice, progress: progress)
-        }
+        },
+        makeMonitor: @escaping DictationMonitorFactory = { GlobalHotkeyMonitor(hotkey: $0) },
+        notificationCenter: NotificationCenter = .default,
+        pollSchedule: AccessibilityPollSchedule = AccessibilityPollSchedule()
     ) {
         self.settings = settings
         self.permissions = permissions
         self.loadEngine = loadEngine
+        self.makeMonitor = makeMonitor
+        self.pollSchedule = pollSchedule
         settings.$hotkey
             .dropFirst()
             .sink { [weak self] hotkey in self?.monitor?.setHotkey(hotkey) }
@@ -105,6 +140,11 @@ final class DictationService: ObservableObject {
                 guard let self, self.settings.isEnabled else { return }
                 self.restart(prompting: false)
             }
+            .store(in: &cancellables)
+        // Back from System Settings (or any other app): look at the permissions again. This is
+        // what ends the bounded Accessibility poll's job for good.
+        notificationCenter.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.recheck() }
             .store(in: &cancellables)
     }
 
@@ -131,6 +171,21 @@ final class DictationService: ObservableObject {
         case .off, .preparingModel, .ready:
             break
         }
+    }
+
+    /// Button "Try Again" after a failed model load: the same path as returning to the app,
+    /// reachable on purpose. It never prompts; a missing permission shows its own status.
+    func retry() {
+        guard settings.isEnabled, case .failed = status else { return }
+        restart(prompting: false)
+    }
+
+    /// The app is quitting: abandon a running dictation, drop the key tap and put the user's
+    /// clipboard back right away. A paste that was just posted would otherwise leave the
+    /// dictated text there for the 0.4 s the inserter waits before it restores.
+    func prepareForTermination() {
+        stop(keepSetting: true)
+        pasteboard.restoreIfPending()
     }
 
     /// Button "Allow Microphone": the system prompt while undetermined, otherwise the pane.
@@ -165,16 +220,24 @@ final class DictationService: ObservableObject {
         startTask = nil
         accessibilityPoll?.cancel()
         accessibilityPoll = nil
-        monitor?.stop()
-        monitor = nil
-        controller?.shutdown()
-        controller = nil
+        stopRunningHotkey()
         presenter.tearDown()
         if !keepSetting {
+            // Turned off: running loads are told to stop. One that ignores that keeps going
+            // until it ends; a later start waits for it instead of racing it.
+            for load in loads.values { load.task.cancel() }
             transcriber = nil
             loadedEngine = nil
             status = .off
         }
+    }
+
+    /// Stops the key monitor and the controller, in that order, and forgets both.
+    private func stopRunningHotkey() {
+        monitor?.stop()
+        monitor = nil
+        controller?.shutdown()
+        controller = nil
     }
 
     private func start(prompting: Bool) async {
@@ -199,18 +262,14 @@ final class DictationService: ObservableObject {
         }
 
         // 3. Model: downloaded on first enable, with visible progress.
-        if transcriber == nil || loadedEngine != settings.engine {
+        let engine = settings.engine
+        if transcriber == nil || loadedEngine != engine {
             status = .preparingModel(progress: 0)
             do {
-                let loaded = try await loadEngine(settings.engine) { [weak self] value in
-                    Task { @MainActor in
-                        guard let self, case .preparingModel = self.status else { return }
-                        self.status = .preparingModel(progress: value)
-                    }
-                }
+                let loaded = try await loadTranscriber(for: engine)
                 guard !Task.isCancelled else { return }
                 transcriber = loaded
-                loadedEngine = settings.engine
+                loadedEngine = engine
             } catch {
                 guard !Task.isCancelled else { return }
                 status = .failed(error.localizedDescription)
@@ -228,10 +287,55 @@ final class DictationService: ObservableObject {
         status = .ready
     }
 
-    private func installHotkey(transcriber: any DictationTranscriber) -> Bool {
+    // MARK: - Model loading
+
+    /// The transcriber for `engine`: joins a load that is running, waits for one that was
+    /// cancelled and has not ended yet, otherwise starts one. Never two loads of one model.
+    private func loadTranscriber(for engine: DictationEngineChoice) async throws -> any DictationTranscriber {
+        while let existing = loads[engine] {
+            if !existing.task.isCancelled { return try await existing.task.value }
+            _ = try? await existing.task.value
+            if loads[engine]?.id == existing.id { loads[engine] = nil }
+        }
+        nextLoadID += 1
+        let id = nextLoadID
+        let load = loadEngine
+        let report = progressReporter(engine: engine, id: id)
+        let task = Task { @MainActor [weak self] () async throws -> any DictationTranscriber in
+            defer { self?.finishLoad(engine, id: id) }
+            return try await load(engine, report)
+        }
+        loads[engine] = Load(id: id, task: task)
+        return try await task.value
+    }
+
+    private func progressReporter(
+        engine: DictationEngineChoice, id: Int
+    ) -> @Sendable (Double) -> Void {
+        { [weak self] value in
+            Task { @MainActor in self?.reportProgress(value, engine: engine, id: id) }
+        }
+    }
+
+    private func finishLoad(_ engine: DictationEngineChoice, id: Int) {
+        if loads[engine]?.id == id { loads[engine] = nil }
+    }
+
+    /// Progress of a load moves the bar only while that load is the one the user waits for.
+    private func reportProgress(_ value: Double, engine: DictationEngineChoice, id: Int) {
+        guard loads[engine]?.id == id, settings.engine == engine,
+            case .preparingModel = status
+        else { return }
+        status = .preparingModel(progress: value)
+    }
+
+    // MARK: - Hotkey
+
+    /// Internal for tests (they pass a fake monitor factory).
+    func installHotkey(transcriber: any DictationTranscriber) -> Bool {
         // The tap cannot exist without Accessibility; do not even try to create one.
         guard permissions.accessibilityTrusted() else { return false }
-        let monitor = GlobalHotkeyMonitor(hotkey: settings.hotkey)
+        let monitor = makeMonitor(settings.hotkey)
         let controller = DictationController(
             recorder: recorder,
             transcriber: transcriber,
@@ -242,8 +346,14 @@ final class DictationService: ObservableObject {
             environment: environment,
             inserter: inserter,
             presenter: presenter)
+        let presenter = self.presenter
         monitor.isDictationActive = { [weak controller] in controller?.isActive ?? false }
-        monitor.onGestureEvent = { [weak controller] event in controller?.handle(event) }
+        monitor.onGestureEvent = { [weak controller] event in
+            if event == .escape, controller?.isActive == true { presenter.noteCancelRequested() }
+            controller?.handle(event)
+        }
+        // The previous monitor and controller go first: two taps would see every key twice.
+        stopRunningHotkey()
         guard monitor.start() else { return false }
         self.monitor = monitor
         self.controller = controller
@@ -252,10 +362,13 @@ final class DictationService: ObservableObject {
 
     private func pollForAccessibility() {
         accessibilityPoll?.cancel()
+        let schedule = pollSchedule
         accessibilityPoll = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            var remaining = schedule.maxTicks
+            while remaining > 0, !Task.isCancelled {
+                await schedule.sleep(schedule.interval)
                 guard let self, !Task.isCancelled else { return }
+                remaining -= 1
                 guard self.permissions.accessibilityTrusted() else { continue }
                 self.accessibilityPoll = nil
                 if let transcriber = self.transcriber, self.installHotkey(transcriber: transcriber) {
@@ -266,6 +379,7 @@ final class DictationService: ObservableObject {
                 }
                 return
             }
+            // Gave up: returning to the app checks again (`recheck`).
         }
     }
 }

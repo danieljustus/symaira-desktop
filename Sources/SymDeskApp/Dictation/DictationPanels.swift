@@ -28,6 +28,69 @@ private func makePanel(interactive: Bool) -> NSPanel {
     return panel
 }
 
+// MARK: - Announcements
+
+/// What VoiceOver hears about the floating panels (A11Y-2). The panels never take focus, so
+/// they would otherwise be silent.
+struct DictationAnnouncer {
+    enum Event: Equatable {
+        case recording(DictationRecordingMode)
+        case processing
+        case notice(String)
+        case card(String)
+        /// The indicator went away.
+        case hidden
+        /// The user pressed Esc.
+        case cancelRequested
+    }
+
+    private var afterProcessing = false
+    private var cancelled = false
+    private var insertedPending = false
+
+    /// The words to say right now for `event`, if any.
+    mutating func announcement(for event: Event) -> String? {
+        switch event {
+        case .recording(let mode):
+            reset()
+            return mode == .handsFree ? "Hands-free dictation. Tap the key to finish." : "Listening"
+        case .processing:
+            reset()
+            afterProcessing = true
+            return "Transcribing"
+        case .notice(let message):
+            reset()
+            return message
+        case .card(let text):
+            reset()
+            return text
+        case .cancelRequested:
+            cancelled = true
+            insertedPending = false
+            return nil
+        case .hidden:
+            // After transcribing, the indicator goes away both when the text was inserted and
+            // just before a notice. Which one it was is known a moment later (`settle`).
+            if afterProcessing, !cancelled { insertedPending = true }
+            afterProcessing = false
+            return nil
+        }
+    }
+
+    /// Called a moment after `.hidden`: nothing else happened since, so the text went in.
+    mutating func settle() -> String? {
+        guard insertedPending else { return nil }
+        insertedPending = false
+        return "Dictation inserted"
+    }
+
+    private mutating func reset() {
+        afterProcessing = false
+        cancelled = false
+        insertedPending = false
+    }
+}
+
 // MARK: - Indicator pill
 
 @MainActor
@@ -90,9 +153,12 @@ private struct DictationCardView: View {
             }
             .frame(maxHeight: 140)
             HStack {
-                Button(copied ? "Copied" : "Copy") {
+                // ACTION-2: the label changes, the width does not. The hidden "Copied" sets it.
+                Button {
                     onCopy()
                     copied = true
+                } label: {
+                    Text("Copied").hidden().overlay { Text(copied ? "Copied" : "Copy") }
                 }
                 .symairaButtonStyle(.primary)
                 Button("Close", action: onClose)
@@ -139,12 +205,43 @@ final class DictationPanelPresenter: DictationPresenter {
     private var indicatorPanel: NSPanel?
     private var cardPanel: NSPanel?
     private var noticeTask: Task<Void, Never>?
+    private var announcer = DictationAnnouncer()
+    private var settleTask: Task<Void, Never>?
+
+    /// The panels never take focus, so VoiceOver is told what happens (A11Y-2).
+    private func announce(_ event: DictationAnnouncer.Event) {
+        settleTask?.cancel()
+        settleTask = nil
+        if let text = announcer.announcement(for: event) { post(text) }
+        if event == .hidden {
+            settleTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, let self else { return }
+                if let text = self.announcer.settle() { self.post(text) }
+            }
+        }
+    }
+
+    private func post(_ text: String) {
+        NSAccessibility.post(
+            element: NSApp as Any, notification: .announcementRequested,
+            userInfo: [
+                .announcement: text,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+    }
+
+    /// The user pressed Esc: whatever ends next is a cancel, not an insertion.
+    func noteCancelRequested() {
+        announce(.cancelRequested)
+    }
 
     func showRecording(_ mode: DictationRecordingMode) {
         noticeTask?.cancel()
         noticeTask = nil
         indicatorModel.kind = .recording(mode)
         presentIndicator()
+        announce(.recording(mode))
     }
 
     func showProcessing() {
@@ -152,9 +249,11 @@ final class DictationPanelPresenter: DictationPresenter {
         noticeTask = nil
         indicatorModel.kind = .processing
         presentIndicator()
+        announce(.processing)
     }
 
     func hideIndicator() {
+        announce(.hidden)
         guard noticeTask == nil else { return }
         indicatorPanel?.orderOut(nil)
     }
@@ -163,6 +262,7 @@ final class DictationPanelPresenter: DictationPresenter {
         noticeTask?.cancel()
         indicatorModel.kind = .notice(DictationHints.message(for: notice))
         presentIndicator()
+        announce(.notice(DictationHints.message(for: notice)))
         noticeTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled, let self else { return }
@@ -184,10 +284,12 @@ final class DictationPanelPresenter: DictationPresenter {
             onClose: { [weak self] in self?.closeCard() })
         let host = NSHostingView(rootView: view)
         panel.contentView = host
+        panel.setAccessibilityLabel("Dictation result")
         panel.setContentSize(host.fittingSize)
         position(panel, bottomOffset: 80)
         panel.orderFrontRegardless()
         cardPanel = panel
+        announce(.card(DictationHints.cardTitle(for: reason)))
     }
 
     func closeCard() {
@@ -198,6 +300,9 @@ final class DictationPanelPresenter: DictationPresenter {
     func tearDown() {
         noticeTask?.cancel()
         noticeTask = nil
+        settleTask?.cancel()
+        settleTask = nil
+        announcer = DictationAnnouncer()
         indicatorPanel?.orderOut(nil)
         closeCard()
     }

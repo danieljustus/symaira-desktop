@@ -9,7 +9,8 @@ import SwiftUI
 //
 // The Dock policy stays regular (no accessory mode), there is no login item and
 // no helper process. Nothing here starts, confirms, pauses or stops a recording,
-// and nothing here starts dictation or inserts text.
+// and nothing here starts dictation or inserts text. The one dictation call is
+// `applicationWillTerminate`, which only shuts it down.
 
 /// Preference keys owned by the recording feature.
 enum MeetPreferenceKey {
@@ -262,6 +263,13 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Stop and Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Quitting: abandon a running dictation and put the clipboard back synchronously. A paste
+    /// posted a moment ago would otherwise leave the dictated text there (no quit dialog by
+    /// design).
+    func applicationWillTerminate(_ notification: Notification) {
+        DictationHost.shared.shutdown()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

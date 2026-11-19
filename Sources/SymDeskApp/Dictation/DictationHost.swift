@@ -31,4 +31,9 @@ final class DictationHost {
     func resumeIfEnabled() {
         service.resumeIfEnabled()
     }
+
+    /// The app is quitting: abandon a running dictation and restore the clipboard at once.
+    func shutdown() {
+        service.prepareForTermination()
+    }
 }

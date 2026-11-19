@@ -376,7 +376,11 @@ fn a_directory_without_a_room_is_a_tool_error() {
 /// Every file and directory below `dir` (directories as `None`): an empty
 /// `journal/` directory counts as a change.
 fn listing(dir: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
-    fn walk(base: &Path, dir: &Path, out: &mut std::collections::BTreeMap<String, Option<Vec<u8>>>) {
+    fn walk(
+        base: &Path,
+        dir: &Path,
+        out: &mut std::collections::BTreeMap<String, Option<Vec<u8>>>,
+    ) {
         for entry in fs::read_dir(dir).expect("read dir") {
             let path = entry.expect("entry").path();
             let name = path
@@ -466,7 +470,11 @@ fn symdesk_room_mcp_keeps_note_run_and_checkpoint_out_of_a_directory_that_is_not
     for (label, dir) in non_rooms(&fixture) {
         let before = listing(&dir);
         let mut server = fixture.room_mcp(&dir);
-        for name in ["room_note_post", "room_run_request", "room_checkpoint_request"] {
+        for name in [
+            "room_note_post",
+            "room_run_request",
+            "room_checkpoint_request",
+        ] {
             let (text, is_error) = tool_text(&server.call(name, write_arguments(name, &dir)));
             assert!(is_error, "{label}: {name}: {text}");
             assert!(text.contains("room.toml"), "{label}: {name}: {text}");

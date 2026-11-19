@@ -280,9 +280,7 @@ fn the_scanner_flags_a_tool_that_would_capture_or_type() {
 
 #[test]
 fn the_strict_name_tier_flags_generic_recording_and_capture_names() {
-    let tool = |name: &str| {
-        json!({"name": name, "description": "x", "inputSchema": {"type": "object", "properties": {}}})
-    };
+    let tool = |name: &str| json!({"name": name, "description": "x", "inputSchema": {"type": "object", "properties": {}}});
     let tools = [
         tool("meeting_record"),
         tool("start_capture"),
@@ -315,9 +313,16 @@ fn the_strict_name_tier_flags_generic_recording_and_capture_names() {
     let catalog = std::panic::catch_unwind(|| {
         assert_no_input_surface("negative control", &[tool("meeting_record")]);
     });
-    assert!(catalog.is_err(), "assert_no_input_surface accepted meeting_record");
+    assert!(
+        catalog.is_err(),
+        "assert_no_input_surface accepted meeting_record"
+    );
     // An exception suppresses exactly its (pattern, tool) pair.
-    let exceptions = [("record", "meeting_record", "reviewed in a test of the table")];
+    let exceptions = [(
+        "record",
+        "meeting_record",
+        "reviewed in a test of the table",
+    )];
     assert_eq!(
         name_violations_with(&tools[..2], &exceptions),
         vec![("start_capture".to_owned(), "capture")]
@@ -454,9 +459,6 @@ fn the_binary_rejects_dictation_and_record_commands() {
         "{subcommands:?}"
     );
     for word in subcommands {
-        assert!(
-            !forbidden_command_word(word),
-            "journal subcommand {word:?}"
-        );
+        assert!(!forbidden_command_word(word), "journal subcommand {word:?}");
     }
 }

@@ -253,7 +253,11 @@ const PINNED: [(&str, &str, Mode); 8] = [
     ("room_artifact_link", ROOM_ARTIFACT_LINK, Mode::Write),
     ("room_run_request", ROOM_RUN_REQUEST, Mode::Write),
     ("room_run_wait", ROOM_RUN_WAIT, Mode::ReadOnly),
-    ("room_checkpoint_request", ROOM_CHECKPOINT_REQUEST, Mode::Write),
+    (
+        "room_checkpoint_request",
+        ROOM_CHECKPOINT_REQUEST,
+        Mode::Write,
+    ),
 ];
 
 /// The recorded catalog's bytes before its closing `]}`, then the pinned tools

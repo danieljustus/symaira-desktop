@@ -1236,7 +1236,10 @@ mod tests {
                 }
             }
         }
-        assert!(admitted > 40, "the scan found only {admitted} admitted names");
+        assert!(
+            admitted > 40,
+            "the scan found only {admitted} admitted names"
+        );
     }
 
     fn run(input: &[u8]) -> String {

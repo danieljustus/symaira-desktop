@@ -48,6 +48,10 @@ targets:
       base:
         MACOSX_DEPLOYMENT_TARGET: "15.0"
         SWIFT_VERSION: "6.0"
+        # See SymBrainCore: package products turn into dynamic frameworks under
+        # PackageFrameworks for test builds and a static library gets no
+        # framework search path for them.
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/PackageFrameworks"
 
   # Brain's core library (typed symbrain client, view models). Referenced in
   # place from the imported brain/ tree until the Brain apps retire (A5).
@@ -70,6 +74,12 @@ targets:
       base:
         MACOSX_DEPLOYMENT_TARGET: "15.0"
         SWIFT_VERSION: "6.0"
+        # Package products become dynamic frameworks (under PackageFrameworks)
+        # as soon as test bundles link them too (build-for-testing/test).
+        # A static library has no link phase, so Xcode adds no framework
+        # search path for it and the explicit-module scan cannot find the
+        # products' modules on a cold build. Add the path explicitly.
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/PackageFrameworks"
 
   SymDesk:
     type: application
@@ -325,6 +335,13 @@ schemes:
         - SymDeskCoreTests
         - SymDeskAppTests
         - SymBrainCoreTests
+      environmentVariables:
+        # brain/Tests/SymBrainCoreTests/TestTemporaryDirectory.swift stops
+        # local (CI unset) macOS runs without an external runtime root. Point
+        # it at the derived-data temp root so `xcodebuild test` needs no
+        # TEST_RUNNER_ variables; CI=true skips the check entirely.
+        CI: "$(CI)"
+        SYMAIRA_EXTERNAL_RUNTIME_ROOT: "$(TEMP_ROOT)"
 
   SymDeskCore:
     build:
@@ -343,6 +360,13 @@ schemes:
       config: Debug
       targets:
         - SymBrainCoreTests
+      environmentVariables:
+        # brain/Tests/SymBrainCoreTests/TestTemporaryDirectory.swift stops
+        # local (CI unset) macOS runs without an external runtime root. Point
+        # it at the derived-data temp root so `xcodebuild test` needs no
+        # TEST_RUNNER_ variables; CI=true skips the check entirely.
+        CI: "$(CI)"
+        SYMAIRA_EXTERNAL_RUNTIME_ROOT: "$(TEMP_ROOT)"
 
   # Real-binary contract run for the Brain core: isolated HOME, the opt-in
   # SYMBRAIN_CONTRACT_BINARY points at a real symbrain (moved unchanged from
@@ -356,6 +380,8 @@ schemes:
       targets:
         - SymBrainCoreTests
       environmentVariables:
+        CI: "$(CI)"
+        SYMAIRA_EXTERNAL_RUNTIME_ROOT: "$(TEMP_ROOT)"
         HOME: "$(SYMBRAIN_CONTRACT_HOME)"
         XDG_CONFIG_HOME: "$(SYMBRAIN_CONTRACT_XDG_CONFIG_HOME)"
         SYMBRAIN_TEST_BINARY: "$(SYMBRAIN_CONTRACT_BINARY)"

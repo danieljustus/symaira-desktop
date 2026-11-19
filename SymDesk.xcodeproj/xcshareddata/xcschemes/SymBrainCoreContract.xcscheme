@@ -55,8 +55,18 @@
       </CommandLineArguments>
       <EnvironmentVariables>
          <EnvironmentVariable
+            key = "CI"
+            value = "$(CI)"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
             key = "HOME"
             value = "$(SYMBRAIN_CONTRACT_HOME)"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "SYMAIRA_EXTERNAL_RUNTIME_ROOT"
+            value = "$(TEMP_ROOT)"
             isEnabled = "YES">
          </EnvironmentVariable>
          <EnvironmentVariable

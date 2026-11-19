@@ -42,7 +42,7 @@
 //! `set --value … --entities a,b` needs no new method: the entity names go in
 //! `SetOptions::entities` and are linked best-effort by the existing path.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 
 use crate::model::{Store, StoreError};
@@ -112,7 +112,23 @@ impl Store {
     ) -> Result<EnsuredEntity, StoreError> {
         let name = required(name, "entity_ensure", "name")?;
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        // Hot path: an existing entity is read in autocommit mode without
+        // taking the writer lock.
+        if let Some(id) = crate::cli_entity::resolve(&conn, name.as_bytes())?
+            && let Some(entity) = entity_row(&conn, &id)?
+        {
+            return Ok(EnsuredEntity {
+                entity,
+                created: false,
+            });
+        }
+        // A write is needed. The writer lock is taken up front: a deferred
+        // transaction that reads and then writes fails immediately with
+        // SQLITE_BUSY_SNAPSHOT (busy_timeout does not retry it) when another
+        // process commits in between, exactly like `migration.rs`. Inside the
+        // IMMEDIATE transaction the lookup is repeated, so a concurrent
+        // creator's row is returned instead of an error.
+        let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (id, created) = ensure_in(&transaction, name, entity_type, actor, audit_enabled)?;
         let entity = entity_row(&transaction, &id)?
             .ok_or_else(|| StoreError::Invalid(format!("entity {name:?} vanished after insert")))?;
@@ -189,19 +205,22 @@ fn ensure_in(
     };
     let id = crate::write::new_uuid();
     let now = crate::gotime::format(chrono::Utc::now());
-    // `OR IGNORE`: another process may have created the name since the lookup;
-    // the winner's row is returned below (recorded `EnsureEntity` mode `race`).
-    let inserted = conn.execute(
-        "INSERT OR IGNORE INTO entities(id,name,type,aliases,description,created_by,created_at,updated_at) VALUES(?,?,?,'[]','',?,?,?)",
+    // Only a uniqueness conflict is the benign "someone else created it"
+    // case (recorded `EnsureEntity` mode `race`); NOT NULL/CHECK/FK failures
+    // must surface. Callers hold the writer lock, so a conflict here means an
+    // alias/name collision the lookup above could not see.
+    match conn.execute(
+        "INSERT INTO entities(id,name,type,aliases,description,created_by,created_at,updated_at) VALUES(?,?,?,'[]','',?,?,?)",
         params![id, name, entity_type, actor, now, now],
-    )?;
-    if inserted == 0 {
-        return match crate::cli_entity::resolve(conn, name.as_bytes())? {
-            Some(winner) => Ok((winner, false)),
-            None => Err(StoreError::Invalid(format!(
-                "entity {name:?} could not be created"
-            ))),
-        };
+    ) {
+        Ok(_) => {}
+        Err(error) if is_unique_violation(&error) => {
+            return match crate::cli_entity::resolve(conn, name.as_bytes())? {
+                Some(winner) => Ok((winner, false)),
+                None => Err(error.into()),
+            };
+        }
+        Err(error) => return Err(error.into()),
     }
     if audit_enabled {
         let detail = format!(
@@ -221,6 +240,15 @@ fn ensure_in(
         );
     }
     Ok((id, true))
+}
+
+fn is_unique_violation(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::SqliteFailure(failure, _)
+            if failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+                || failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY
+    )
 }
 
 fn entity_row(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {

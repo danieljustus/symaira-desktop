@@ -1,5 +1,9 @@
 //! Tests for the additive entity API (`entity_api.rs`).
 
+use std::path::{Path, PathBuf};
+use std::sync::Barrier;
+use std::time::Duration;
+
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -415,5 +419,136 @@ fn relate_named_is_atomic_when_the_relation_insert_fails() {
         0,
         "endpoints roll back too"
     );
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM audit_log"), 0);
+}
+
+/// A file database in a private directory, removed on drop.
+struct TempDb(PathBuf);
+
+impl TempDb {
+    fn new() -> Self {
+        let mut entropy = [0_u8; 16];
+        getrandom::fill(&mut entropy).expect("entropy");
+        let directory = std::env::temp_dir().join(format!(
+            "symbrain-entity-api-{:032x}",
+            u128::from_le_bytes(entropy)
+        ));
+        std::fs::create_dir(&directory).expect("create test dir");
+        Self(directory.join("memory.db"))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDb {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.0.parent().expect("parent"));
+    }
+}
+
+/// A second handle on the same file, like another process would hold.
+fn rival(db: &TempDb) -> Connection {
+    let conn = Connection::open(db.path()).expect("rival connection");
+    conn.busy_timeout(Duration::from_secs(5)).expect("timeout");
+    conn
+}
+
+fn insert_entity(conn: &Connection, id: &str, name: &str) {
+    conn.execute(
+        "INSERT INTO entities(id,name,type,aliases,description,created_by,created_at,updated_at) VALUES(?,?,'person','[]','','rival','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+        rusqlite::params![id, name],
+    )
+    .expect("rival insert");
+}
+
+#[test]
+fn ensure_entity_waits_for_a_concurrent_writer_and_returns_its_row() {
+    // Review I-1: a deferred transaction that read first and then wrote fails
+    // with SQLITE_BUSY_SNAPSHOT (not retried by busy_timeout) when another
+    // connection commits in between. The rival holds the writer lock, so the
+    // ensure must wait, re-resolve and return the rival's row.
+    let db = TempDb::new();
+    let store = Store::open(db.path()).expect("store");
+    let rival = rival(&db);
+    rival.execute_batch("BEGIN IMMEDIATE").expect("writer lock");
+    std::thread::scope(|scope| {
+        let ensure = scope.spawn(|| store.ensure_entity("Ann", "organization", "cli:symdesk"));
+        std::thread::sleep(Duration::from_millis(300));
+        insert_entity(&rival, "rival-id", "Ann");
+        rival.execute_batch("COMMIT").expect("commit");
+        let ensured = ensure
+            .join()
+            .expect("thread")
+            .expect("must not fail with 'database is locked'");
+        assert!(!ensured.created, "the rival created it");
+        assert_eq!(ensured.entity["id"], "rival-id");
+        assert_eq!(ensured.entity["type"], "person");
+    });
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entities"), 1);
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM audit_log"), 0);
+}
+
+#[test]
+fn ensure_entity_race_on_two_handles_creates_one_entity_and_one_audit_row() {
+    let db = TempDb::new();
+    let first = Store::open(db.path()).expect("first");
+    let second = Store::open(db.path()).expect("second");
+    let rounds = 30;
+    for round in 0..rounds {
+        let name = format!("Racer {round}");
+        let barrier = Barrier::new(2);
+        let (a, b) = std::thread::scope(|scope| {
+            let a = scope.spawn(|| {
+                barrier.wait();
+                first.ensure_entity(&name, "person", "cli:a")
+            });
+            let b = scope.spawn(|| {
+                barrier.wait();
+                second.ensure_entity(&name.to_uppercase(), "person", "cli:b")
+            });
+            (a.join().expect("a"), b.join().expect("b"))
+        });
+        let a = a.expect("first handle must not fail");
+        let b = b.expect("second handle must not fail");
+        assert_eq!(a.entity["id"], b.entity["id"], "round {round}");
+        assert_eq!(
+            u8::from(a.created) + u8::from(b.created),
+            1,
+            "exactly one creator in round {round}"
+        );
+    }
+    assert_eq!(count(&first, "SELECT COUNT(*) FROM entities"), rounds);
+    assert_eq!(
+        count(
+            &first,
+            "SELECT COUNT(*) FROM audit_log WHERE action='entity_create'"
+        ),
+        rounds,
+        "one audit row per entity"
+    );
+}
+
+#[test]
+fn ensure_entity_surfaces_constraint_failures_other_than_uniqueness() {
+    // Review M-3: INSERT OR IGNORE swallowed NOT NULL/CHECK conflicts and
+    // reported a generic "could not be created".
+    let store = Store::open_in_memory().expect("store");
+    with_conn(&store, |conn| {
+        conn.execute_batch(
+            "PRAGMA foreign_keys=OFF; DROP TABLE entities; CREATE TABLE entities (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, type TEXT NOT NULL CHECK (type <> 'banned'), aliases TEXT NOT NULL DEFAULT '[]', description TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '', created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL); PRAGMA foreign_keys=ON;",
+        )
+        .expect("replace entities");
+    });
+    let error = store
+        .ensure_entity("Mallory", "banned", "cli:symdesk")
+        .expect_err("a CHECK violation is an error");
+    assert!(
+        matches!(&error, StoreError::Sql(rusqlite::Error::SqliteFailure(failure, _))
+            if failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_CHECK),
+        "{error:?}"
+    );
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM entities"), 0);
     assert_eq!(count(&store, "SELECT COUNT(*) FROM audit_log"), 0);
 }

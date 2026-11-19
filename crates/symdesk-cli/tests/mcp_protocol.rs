@@ -69,11 +69,8 @@ fn raw_protocol_transcripts_match_go() {
     )
     .expect("decode Go protocol transcript");
     assert_eq!(fixture.schema_version, 1);
-    assert!(
-        fixture.cases.len() >= 300,
-        "fixture shrank: {}",
-        fixture.cases.len()
-    );
+    // The recording is frozen: its size is part of the contract.
+    assert_eq!(fixture.cases.len(), 334, "the recorded transcript changed");
     let mut executed = 0;
     let mut failures = Vec::new();
     // Recorded full catalogs are expected as "recorded + declared additions"

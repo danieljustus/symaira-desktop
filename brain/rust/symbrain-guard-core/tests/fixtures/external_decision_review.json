@@ -1,0 +1,392 @@
+{
+  "schema_version": 1,
+  "source_commit": "0b585d52915a824664e1377d0a995dff3f5405cd",
+  "source_files": {
+    "cmd/symbrain/cmd_guard.go": "cb0b10ae03a69b3c5c1d6952b706710a488ac4219fc908218c254056f2432abc",
+    "cmd/symbrain/main.go": "46a3245236f0104f34c7e0d0787fcb35c27a0eba6c6bba8d5a5098e1664c6e5b",
+    "guard/cmd/symguard/decide/command.go": "22fed158de555e04de72cb66fb63751c8812142e858df65ac0985a7cb450620f",
+    "guard/internal/model/event.go": "766a0e7c00a7312d0f5c69d66adb8fd299a215bfba8b0321892d0f4238224e88"
+  },
+  "generator_sha256": "5bcf88d582a64aadc8dc1e408e1c8402edbea82377c080e9003a90c30470997f",
+  "binary_sha256": "0a10262e5cf4c08fa653df51736d192a3feb534432f36cd2deb83afbc7a2f547",
+  "cases": [
+    {
+      "id": "scalar-null",
+      "input": "{\"command\":\"open\",\"command\":null,\"risk_class\":\"low\"}",
+      "stdout": "{\"decision\":\"allow\",\"reason\":\"low risk class, no warnings\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "low",
+        "decision": "allow",
+        "reason": "low risk class, no warnings"
+      }
+    },
+    {
+      "id": "folded-keys",
+      "input": "{\"Command\":\"open\",\"Risk_Class\":\"low\"}",
+      "stdout": "{\"decision\":\"allow\",\"reason\":\"low risk class, no warnings\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "low",
+        "decision": "allow",
+        "reason": "low risk class, no warnings"
+      }
+    },
+    {
+      "id": "warnings-null-element",
+      "input": "{\"command\":\"open\",\"risk_class\":\"low\",\"warnings\":[null]}",
+      "stdout": "{\"decision\":\"allow\",\"reason\":\"low risk class, no warnings\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "low",
+        "warnings": [
+          ""
+        ],
+        "decision": "allow",
+        "reason": "low risk class, no warnings"
+      }
+    },
+    {
+      "id": "warnings-number",
+      "input": "{\"command\":\"open\",\"risk_class\":\"low\",\"warnings\":[123]}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: json: cannot unmarshal number into Go struct field request.warnings of type string\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: json: cannot unmarshal number into Go struct field request.warnings of type string"
+      }
+    },
+    {
+      "id": "zero-deadline",
+      "input": "{\"command\":\"open\",\"risk_class\":\"low\",\"deadline\":\"0001-01-01T00:00:00Z\"}",
+      "stdout": "{\"decision\":\"allow\",\"reason\":\"low risk class, no warnings\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "low",
+        "decision": "allow",
+        "reason": "low risk class, no warnings"
+      }
+    },
+    {
+      "id": "empty-deadline",
+      "input": "{\"command\":\"open\",\"risk_class\":\"low\",\"deadline\":\"\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: parsing time \\\"\\\" as \\\"2006-01-02T15:04:05Z07:00\\\": cannot parse \\\"\\\" as \\\"2006\\\"\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: parsing time \"\" as \"2006-01-02T15:04:05Z07:00\": cannot parse \"\" as \"2006\""
+      }
+    },
+    {
+      "id": "ipv6-zone",
+      "input": "{\"command\":\"open\",\"risk_class\":\"critical\",\"domain\":\"::1%lo0\"}",
+      "stdout": "{\"decision\":\"allow\",\"reason\":\"critical risk class on allowlisted domain \\\"::1%lo0\\\", no warnings\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "critical",
+        "domain": "::1%lo0",
+        "decision": "allow",
+        "reason": "critical risk class on allowlisted domain \"::1%lo0\", no warnings"
+      }
+    },
+    {
+      "id": "quoted-bell",
+      "input": "{\"command\":\"open\",\"risk_class\":\"bad\\u0007class\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: unknown risk class \\\"bad\\\\aclass\\\"\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "bad\u0007class",
+        "decision": "deny",
+        "reason": "decide: unknown risk class \"bad\\aclass\""
+      }
+    },
+    {
+      "id": "unicode-empty",
+      "input": "\u00a0\u3000",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: empty request\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: empty request"
+      }
+    },
+    {
+      "id": "top-level-array",
+      "input": "[]",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: json: cannot unmarshal array into Go value of type decide.request\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: json: cannot unmarshal array into Go value of type decide.request"
+      }
+    },
+    {
+      "id": "scalar-number",
+      "input": "{\"command\":123}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: json: cannot unmarshal number into Go struct field request.command of type string\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: json: cannot unmarshal number into Go struct field request.command of type string"
+      }
+    },
+    {
+      "id": "deadline-null-retains",
+      "input": "{\"command\":\"open\",\"risk_class\":\"low\",\"deadline\":\"2000-01-01T00:00:00Z\",\"deadline\":null}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: request deadline expired\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "low",
+        "decision": "deny",
+        "reason": "decide: request deadline expired"
+      }
+    },
+    {
+      "id": "warnings-null-retains",
+      "input": "{\"command\":\"open\",\"risk_class\":\"high\",\"warnings\":[\"danger\"],\"warnings\":[null]}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"high risk class with warnings: danger\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "high",
+        "warnings": [
+          "danger"
+        ],
+        "decision": "deny",
+        "reason": "high risk class with warnings: danger"
+      }
+    },
+    {
+      "id": "zero-offset",
+      "input": "{\"command\":\"open\",\"risk_class\":\"low\",\"deadline\":\"0001-01-01T01:00:00+01:00\"}",
+      "stdout": "{\"decision\":\"allow\",\"reason\":\"low risk class, no warnings\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "low",
+        "decision": "allow",
+        "reason": "low risk class, no warnings"
+      }
+    },
+    {
+      "id": "empty-zone",
+      "input": "{\"command\":\"open\",\"risk_class\":\"critical\",\"domain\":\"::1%\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"critical risk class: requires allowlisted domain and no warnings\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "critical",
+        "domain": "::1%",
+        "decision": "deny",
+        "reason": "critical risk class: requires allowlisted domain and no warnings"
+      }
+    },
+    {
+      "id": "kelvin-key",
+      "input": "{\"command\":\"open\",\"ris\u212a_class\":\"low\"}",
+      "stdout": "{\"decision\":\"allow\",\"reason\":\"low risk class, no warnings\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "low",
+        "decision": "allow",
+        "reason": "low risk class, no warnings"
+      }
+    },
+    {
+      "id": "warnings-reused-tail",
+      "input": "{\"command\":\"open\",\"risk_class\":\"high\",\"warnings\":[\"one\",\"two\"],\"warnings\":[\"x\"],\"warnings\":[null,null]}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"high risk class with warnings: x; two\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "high",
+        "warnings": [
+          "x",
+          "two"
+        ],
+        "decision": "deny",
+        "reason": "high risk class with warnings: x; two"
+      }
+    },
+    {
+      "id": "warnings-empty-resets",
+      "input": "{\"command\":\"open\",\"risk_class\":\"high\",\"warnings\":[\"danger\"],\"warnings\":[],\"warnings\":[null]}",
+      "stdout": "{\"decision\":\"confirm\",\"reason\":\"high risk class requires confirmation\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "risk_class": "high",
+        "warnings": [
+          ""
+        ],
+        "decision": "confirm",
+        "reason": "high risk class requires confirmation"
+      }
+    },
+    {
+      "id": "trailing-x",
+      "input": "{\"command\":\"open\"}x",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character 'x' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character 'x' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-whitespace-x",
+      "input": "{\"command\":\"open\"} \n\tx",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character 'x' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character 'x' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-object",
+      "input": "{\"command\":\"open\"}{}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '{' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '{' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-array",
+      "input": "{\"command\":\"open\"}[]",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '[' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '[' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-unicode",
+      "input": "{\"command\":\"open\"}\u00e9",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '\u00c3' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '\u00c3' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-control",
+      "input": "{\"command\":\"open\"}\u0007",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '\\\\a' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '\\a' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-quote",
+      "input": "{\"command\":\"open\"}\"",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '\\\"' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '\"' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-backslash",
+      "input": "{\"command\":\"open\"}\\\\",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '\\\\\\\\' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '\\\\' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-whitespace-only",
+      "input": "{\"command\":\"open\"} \n\t",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: unknown risk class \\\"\\\"\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "decision": "deny",
+        "reason": "decide: unknown risk class \"\""
+      }
+    },
+    {
+      "id": "trailing-first-line-followed-newline",
+      "input": "{\"command\":\"open\"}x\n{\"command\":\"ignored\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character 'x' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character 'x' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-first-line-unicode-followed-newline",
+      "input": "{\"command\":\"open\"}\u00e9\n{\"command\":\"ignored\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '\u00c3' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '\u00c3' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-later-line-followed-newline",
+      "input": "{\"command\":\"ignored\"}\n{\"command\":\"open\"}x\n{\"command\":\"ignored\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '{' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '{' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-later-line-unicode-followed-newline",
+      "input": "{\"command\":\"ignored\"}\n{\"command\":\"open\"}\u00e9\n{\"command\":\"ignored\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '{' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '{' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-crlf-later-line",
+      "input": "{\"command\":\"ignored\"}\r\n{\"command\":\"open\"}x\r\n{\"command\":\"ignored\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '{' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '{' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-crlf-whitespace-only",
+      "input": "{\"command\":\"open\"} \r\n\t",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: unknown risk class \\\"\\\"\"}\n",
+      "audit_fields": {
+        "command": "open",
+        "decision": "deny",
+        "reason": "decide: unknown risk class \"\""
+      }
+    },
+    {
+      "id": "trailing-later-line-whitespace-only",
+      "input": "{\"command\":\"ignored\"}\n{\"command\":\"open\"} \n\t",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '{' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '{' after top-level value"
+      }
+    },
+    {
+      "id": "trailing-later-line-control-followed-newline",
+      "input": "{\"command\":\"ignored\"}\n{\"command\":\"open\"}\u0007\n{\"command\":\"ignored\"}",
+      "stdout": "{\"decision\":\"deny\",\"reason\":\"decide: parse request: invalid character '{' after top-level value\"}\n",
+      "audit_fields": {
+        "command": "",
+        "decision": "deny",
+        "reason": "decide: parse request: invalid character '{' after top-level value"
+      }
+    }
+  ]
+}

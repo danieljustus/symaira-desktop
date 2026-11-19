@@ -1,0 +1,73 @@
+# Source-bound oracles compare exact bytes on every runner.
+* text=auto eol=lf
+
+# libFuzzer corpus seeds deliberately contain protocol-level CRLF bytes.
+# Treat them as binary so Git preserves those exact bytes and diff checks do not
+# mistake the carriage returns for accidental trailing whitespace.
+fuzz/corpus/** binary
+browse/fuzz/corpus/** binary
+
+
+# Preserve exact original native failure log bytes.
+migration/evidence/memory-cli-758/windows-cleanup-9c-job-111297047149.log binary
+
+migration/evidence/memory-cli-758/independent-sigpipe-458/*.log binary
+
+# Retain the actual Windows Store-open failure's original CRLF bytes.
+migration/evidence/memory-open-race-803/windows-111341331340/*.log binary
+# Actual retained compiler/test output includes intentional trailing newlines.
+migration/evidence/memory-open-race-803/first-62b2757/*.log binary
+migration/evidence/memory-open-race-803/passed-9ae35cf/*.log binary
+migration/evidence/memory-open-race-803/final-*/*.log binary
+migration/evidence/memory-open-race-803/mixed-a112189/*.log binary
+
+# Preserve exact original merge-conflict reports as evidence, never source.
+migration/evidence/memory-historical-649/integration-main5e-wal2fe/*.conflict.txt binary
+
+# Preserve the original complete runtime failure output without text rewriting.
+migration/evidence/memory-historical-649/runtime-25292fe-original-failure/*.log binary
+
+migration/evidence/memory-historical-649/runtime-ab561d5-original-failure/*.log binary
+
+migration/evidence/memory-historical-649/runtime-687289d-original-failure/*.log binary
+
+migration/evidence/memory-historical-649/final-1fc5910/*.log binary
+
+# Keep source-bound independent process/test logs exact.
+migration/evidence/browse-registry-772/corrected-independent-cf959/*.log binary
+
+# Retain exact native Windows endpoint failure bytes.
+migration/evidence/browse-registry-772/windows-endpoint-b427/*.log binary
+
+# Preserve original state-key process/test failure bytes.
+migration/evidence/browse-state-key-772/**/*.log binary
+migration/evidence/browse-registry-772/windows-pipe-7f/*.log binary
+
+migration/evidence/guard-raw-paths-770/independent-806/*.log binary
+
+migration/evidence/guard-doctor-boundaries-770/final-9603/*.log binary
+
+# Independent exact protocol inputs retain literal CRLF/native bytes.
+scripts/skills-native-oracle/json-review-inputs/** binary
+scripts/skills-native-oracle/eof-review-inputs/** binary
+
+# Preserve original native CI log bytes, including CRLF.
+migration/evidence/usage-files-windows-runner/*.log binary
+
+# Preserve the actual historical failed-suite log bytes.
+migration/evidence/usage-copilot-kimi-768/original-unit-failure/original-tests.log -text
+migration/evidence/usage-copilot-kimi-768/linux-f75993e/**/*.log -text
+migration/evidence/usage-copilot-kimi-768/linux-f75993e/*.log -text
+migration/evidence/usage-copilot-kimi-768/original-root-review-7e0b/** -text
+migration/evidence/usage-copilot-kimi-768/linux-owner-00bcc6f/** -text
+
+# Exact source-bound review and process logs.
+migration/evidence/memory-schema-649/final-independent-e4e/*.log binary
+
+# Preserve exact Windows schema-native failure bytes.
+migration/evidence/memory-schema-649/windows-lint-b2fdd/*.log binary
+migration/evidence/memory-schema-649/windows-lint-b2fdd/corrected-88a/*.log binary
+
+# Raw MCP stdio frames (Content-Length framing uses CRLF); keep exact bytes.
+browse/testdata/port/mcp/*.in binary
+browse/testdata/port/mcp/*.out binary

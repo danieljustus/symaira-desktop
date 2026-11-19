@@ -1,0 +1,3097 @@
+{
+  "cases": [
+    {
+      "id": "source_proxy",
+      "kind": "validate_source",
+      "input": "proxy",
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "source_hook",
+      "kind": "validate_source",
+      "input": "hook",
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "source_artifact",
+      "kind": "validate_source",
+      "input": "artifact",
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "source_scan",
+      "kind": "validate_source",
+      "input": "scan",
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "source_decide",
+      "kind": "validate_source",
+      "input": "decide",
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "source_unknown",
+      "kind": "validate_source",
+      "input": "future",
+      "success": false,
+      "error": "model: unknown source type \"future\""
+    },
+    {
+      "id": "decision_allow",
+      "kind": "validate_decision",
+      "input": "allow",
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "decision_unknown",
+      "kind": "validate_decision",
+      "input": "future",
+      "success": false,
+      "error": "model: unknown decision \"future\""
+    },
+    {
+      "id": "no_decision_default",
+      "kind": "no_decision",
+      "input": {
+        "failure_mode": "",
+        "diagnostic": "fixed diagnostic"
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"deny\"}"
+    },
+    {
+      "id": "no_decision_deny",
+      "kind": "no_decision",
+      "input": {
+        "failure_mode": "deny",
+        "diagnostic": "fixed diagnostic"
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"deny\"}"
+    },
+    {
+      "id": "no_decision_allow",
+      "kind": "no_decision",
+      "input": {
+        "failure_mode": "allow",
+        "diagnostic": "fixed diagnostic"
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"allow\"}"
+    },
+    {
+      "id": "no_decision_unknown",
+      "kind": "no_decision",
+      "input": {
+        "failure_mode": "bogus",
+        "diagnostic": "fixed diagnostic"
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"deny\"}"
+    },
+    {
+      "id": "event_id_injected",
+      "kind": "event_id",
+      "input": {
+        "counter": 42,
+        "source": "proxy"
+      },
+      "success": true,
+      "output_json": "\"evt_1_proxy_42\""
+    },
+    {
+      "id": "expiry_zero",
+      "kind": "expired",
+      "input": {
+        "deadline": "",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "expiry_future",
+      "kind": "expired",
+      "input": {
+        "deadline": "2026-08-06T13:00:00Z",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "expiry_exact",
+      "kind": "expired",
+      "input": {
+        "deadline": "2026-08-06T12:00:00Z",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "expiry_past",
+      "kind": "expired",
+      "input": {
+        "deadline": "2026-08-06T11:00:00Z",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "request_valid",
+      "kind": "validate_request",
+      "input": {
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "deadline": "0001-01-01T00:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "request_missing_server",
+      "kind": "validate_request",
+      "input": {
+        "call": {
+          "server": "",
+          "tool": "read_file"
+        },
+        "deadline": "0001-01-01T00:00:00Z"
+      },
+      "success": false,
+      "error": "model: invalid decision request: model: call server is required"
+    },
+    {
+      "id": "request_unknown_failure",
+      "kind": "validate_request",
+      "input": {
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "failure_mode": "bogus",
+        "deadline": "0001-01-01T00:00:00Z"
+      },
+      "success": false,
+      "error": "model: invalid decision request: model: unknown failure mode \"bogus\""
+    },
+    {
+      "id": "event_valid",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "event_missing_id",
+      "kind": "validate_event",
+      "input": {
+        "id": "",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: event ID is required"
+    },
+    {
+      "id": "event_bad_schema",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 2,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: unsupported schema version 2"
+    },
+    {
+      "id": "event_unknown_source",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "future",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: unknown source type \"future\""
+    },
+    {
+      "id": "event_unknown_state",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "future",
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: unknown action state \"future\""
+    },
+    {
+      "id": "event_missing_timestamp",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "timestamp": ""
+      },
+      "success": false,
+      "error": "model: event timestamp is required"
+    },
+    {
+      "id": "event_missing_agent",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": ""
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: event agent ID is required"
+    },
+    {
+      "id": "event_missing_server",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: invalid event call: model: call server is required"
+    },
+    {
+      "id": "event_missing_tool",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": ""
+        },
+        "state": "requested",
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: invalid event call: model: call tool is required"
+    },
+    {
+      "id": "event_bad_control_decision",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "control_response": {
+          "decision": "future"
+        },
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: invalid control response: model: unknown decision \"future\""
+    },
+    {
+      "id": "event_bad_retry_after",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "control_response": {
+          "decision": "allow",
+          "retry_after": -1
+        },
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: invalid control response: retry_after must not be negative"
+    },
+    {
+      "id": "event_bad_evaluation",
+      "kind": "validate_event",
+      "input": {
+        "id": "evt_1_proxy_1",
+        "schema_version": 1,
+        "source": "proxy",
+        "agent": {
+          "agent_id": "agent-1"
+        },
+        "client": {},
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "state": "requested",
+        "evaluation": {
+          "decision": "future"
+        },
+        "timestamp": "2026-08-06T12:00:00Z"
+      },
+      "success": false,
+      "error": "model: invalid evaluation: model: unknown decision \"future\""
+    },
+    {
+      "id": "policy_deny_bucket_wins",
+      "kind": "evaluate",
+      "input": {
+        "rules": [
+          {
+            "id": "allow-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "allow",
+            "match": {
+              "server": "filesystem",
+              "tool": "read_file"
+            },
+            "reason": "allow first"
+          },
+          {
+            "id": "deny-1",
+            "version": "1.0.0",
+            "precedence": 20,
+            "decision": "deny",
+            "match": {
+              "server": "filesystem",
+              "tool": "read_file"
+            },
+            "reason": "deny wins"
+          }
+        ],
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "default": "allow",
+        "trace": false
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"deny-1\",\"version\":\"1.0.0\",\"precedence\":20,\"decision\":\"deny\",\"match\":{\"server\":\"filesystem\",\"tool\":\"read_file\"},\"reason\":\"deny wins\"},\"decision\":\"deny\",\"reason\":\"deny wins\",\"matched\":true,\"precedence\":20,\"bucket\":\"deny\"}"
+    },
+    {
+      "id": "policy_require_failure",
+      "kind": "evaluate",
+      "input": {
+        "rules": [
+          {
+            "id": "req-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "require",
+            "match": {
+              "tool": "read_file"
+            },
+            "reason": "must read"
+          },
+          {
+            "id": "allow-1",
+            "version": "1.0.0",
+            "precedence": 20,
+            "decision": "allow",
+            "match": {
+              "server": "filesystem"
+            },
+            "reason": "filesystem"
+          }
+        ],
+        "call": {
+          "server": "filesystem",
+          "tool": "write_file"
+        },
+        "default": "allow",
+        "trace": false
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"req-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"require\",\"match\":{\"tool\":\"read_file\"},\"reason\":\"must read\"},\"decision\":\"deny\",\"reason\":\"require rule \\\"req-1\\\" did not hold\",\"matched\":false,\"precedence\":10,\"bucket\":\"require\"}"
+    },
+    {
+      "id": "policy_defensive_deny",
+      "kind": "evaluate",
+      "input": {
+        "rules": [
+          {
+            "id": "deny-cmd",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "deny",
+            "match": {
+              "command_contains": [
+                "rm -rf"
+              ]
+            },
+            "reason": "danger"
+          }
+        ],
+        "call": {
+          "server": "filesystem",
+          "tool": "execute",
+          "args": 42
+        },
+        "default": "allow",
+        "trace": false
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"deny-cmd\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"deny\",\"match\":{\"command_contains\":[\"rm -rf\"]},\"reason\":\"danger\"},\"decision\":\"deny\",\"reason\":\"deny rule \\\"deny-cmd\\\" could not be evaluated\",\"matched\":false,\"precedence\":10,\"bucket\":\"deny\"}"
+    },
+    {
+      "id": "policy_trace",
+      "kind": "evaluate",
+      "input": {
+        "rules": [
+          {
+            "id": "deny-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "deny",
+            "match": {
+              "server": "db"
+            },
+            "reason": "db denied"
+          },
+          {
+            "id": "req-1",
+            "version": "1.0.0",
+            "precedence": 20,
+            "decision": "require",
+            "match": {
+              "tool": "read_file"
+            },
+            "reason": "read required"
+          },
+          {
+            "id": "allow-1",
+            "version": "1.0.0",
+            "precedence": 30,
+            "decision": "allow",
+            "match": {
+              "server": "filesystem",
+              "tool": "read_file"
+            },
+            "reason": "read allowed"
+          }
+        ],
+        "call": {
+          "server": "filesystem",
+          "tool": "read_file"
+        },
+        "default": "deny",
+        "trace": true
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"allow-1\",\"version\":\"1.0.0\",\"precedence\":30,\"decision\":\"allow\",\"match\":{\"server\":\"filesystem\",\"tool\":\"read_file\"},\"reason\":\"read allowed\"},\"decision\":\"allow\",\"reason\":\"read allowed\",\"matched\":true,\"precedence\":30,\"bucket\":\"allow\",\"trace\":[{\"rule_id\":\"deny-1\",\"matched\":false,\"decision\":\"deny\",\"bucket\":\"deny\"},{\"rule_id\":\"req-1\",\"matched\":true,\"decision\":\"require\",\"bucket\":\"require\"},{\"rule_id\":\"allow-1\",\"matched\":true,\"decision\":\"allow\",\"bucket\":\"allow\"}]}"
+    },
+    {
+      "id": "policy_remote_match",
+      "kind": "evaluate",
+      "input": {
+        "rules": [
+          {
+            "id": "remote-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "remote": "remote-a"
+            },
+            "reason": "remote ask"
+          }
+        ],
+        "call": {
+          "server": "s",
+          "tool": "t",
+          "remote": "remote-a"
+        },
+        "default": "deny",
+        "trace": false
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"remote-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"remote\":\"remote-a\"},\"reason\":\"remote ask\"},\"decision\":\"ask\",\"reason\":\"remote ask\",\"matched\":true,\"precedence\":10,\"bucket\":\"allow\"}"
+    },
+    {
+      "id": "policy_remote_missing",
+      "kind": "evaluate",
+      "input": {
+        "rules": [
+          {
+            "id": "remote-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "remote": "remote-a"
+            },
+            "reason": "remote ask"
+          }
+        ],
+        "call": {
+          "server": "s",
+          "tool": "t"
+        },
+        "default": "deny",
+        "trace": false
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"deny\",\"reason\":\"default capability decision\",\"matched\":false}"
+    },
+    {
+      "id": "policy_remote_mismatch",
+      "kind": "evaluate",
+      "input": {
+        "rules": [
+          {
+            "id": "remote-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "remote": "remote-a"
+            },
+            "reason": "remote ask"
+          }
+        ],
+        "call": {
+          "server": "s",
+          "tool": "t",
+          "remote": "remote-b"
+        },
+        "default": "deny",
+        "trace": false
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"deny\",\"reason\":\"default capability decision\",\"matched\":false}"
+    },
+    {
+      "id": "catalog_criteria_before_precedence",
+      "kind": "catalog_validate",
+      "input": {
+        "rules": [
+          {
+            "id": "good",
+            "version": "1.0.0",
+            "precedence": 20,
+            "decision": "allow",
+            "match": {
+              "server": "s"
+            },
+            "reason": "good"
+          },
+          {
+            "id": "bad-match",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "allow",
+            "match": {},
+            "reason": "bad"
+          }
+        ],
+        "version": "1.0.0"
+      },
+      "success": false,
+      "error": "rules[1] \"bad-match\": match must specify at least one criterion"
+    },
+    {
+      "id": "catalog_unknown_decision",
+      "kind": "catalog_validate",
+      "input": {
+        "rules": [
+          {
+            "id": "bad-decision",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "future",
+            "match": {
+              "server": "s"
+            },
+            "reason": "bad"
+          }
+        ],
+        "version": "1.0.0"
+      },
+      "success": false,
+      "error": "rules[0] \"bad-decision\": model: unknown decision \"future\""
+    },
+    {
+      "id": "merge_precedence",
+      "kind": "merge",
+      "input": {
+        "left": {
+          "rules": [
+            {
+              "id": "left",
+              "version": "1.0.0",
+              "precedence": 10,
+              "decision": "allow",
+              "match": {
+                "server": "s"
+              },
+              "reason": "left"
+            }
+          ],
+          "version": "1.0.0"
+        },
+        "right": {
+          "rules": [
+            {
+              "id": "right",
+              "version": "1.0.0",
+              "precedence": 10,
+              "decision": "deny",
+              "match": {
+                "server": "s"
+              },
+              "reason": "right"
+            }
+          ],
+          "version": "1.0.0"
+        }
+      },
+      "success": true,
+      "output_json": "{\"rules\":[{\"id\":\"left\",\"version\":\"1.0.0\",\"precedence\":1,\"decision\":\"allow\",\"match\":{\"server\":\"s\"},\"reason\":\"left\"},{\"id\":\"right\",\"version\":\"1.0.0\",\"precedence\":2,\"decision\":\"deny\",\"match\":{\"server\":\"s\"},\"reason\":\"right\"}],\"version\":\"1.0.0\"}"
+    },
+    {
+      "id": "merge_duplicate",
+      "kind": "merge",
+      "input": {
+        "left": {
+          "rules": [
+            {
+              "id": "left",
+              "version": "1.0.0",
+              "precedence": 10,
+              "decision": "allow",
+              "match": {
+                "server": "s"
+              },
+              "reason": "left"
+            }
+          ],
+          "version": "1.0.0"
+        },
+        "right": {
+          "rules": [
+            {
+              "id": "left",
+              "version": "1.0.0",
+              "precedence": 10,
+              "decision": "deny",
+              "match": {
+                "server": "x"
+              },
+              "reason": "duplicate"
+            }
+          ],
+          "version": "1.0.0"
+        }
+      },
+      "success": false,
+      "error": "rules[1]: duplicate rule ID \"left\""
+    },
+    {
+      "id": "scope_pass",
+      "kind": "scope_ceiling",
+      "input": {
+        "scope": [
+          "shell"
+        ],
+        "capability": "shell",
+        "result": {
+          "decision": "allow",
+          "reason": "allowed",
+          "matched": true
+        }
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"allow\",\"reason\":\"allowed\",\"matched\":true}"
+    },
+    {
+      "id": "scope_narrow",
+      "kind": "scope_ceiling",
+      "input": {
+        "scope": [
+          "read_public"
+        ],
+        "capability": "shell",
+        "result": {
+          "decision": "allow",
+          "reason": "allowed",
+          "matched": true
+        }
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"deny\",\"reason\":\"capability \\\"shell\\\" not granted by token scope\",\"matched\":false}"
+    },
+    {
+      "id": "scope_denied_passthrough",
+      "kind": "scope_ceiling",
+      "input": {
+        "scope": [
+          "*"
+        ],
+        "capability": "shell",
+        "result": {
+          "decision": "deny",
+          "reason": "blocked",
+          "matched": true
+        }
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"deny\",\"reason\":\"blocked\",\"matched\":true}"
+    },
+    {
+      "id": "marginal_shell_private",
+      "kind": "marginal",
+      "input": {
+        "tool": "read_private",
+        "already_allowed": {
+          "shell": true
+        }
+      },
+      "success": true,
+      "output_json": "{\"marginal\":true,\"reason\":\"no marginal capability over already-allowed tool: shell\",\"risk\":1,\"risk_reason\":\"no marginal capability over already-allowed tool: shell\"}"
+    },
+    {
+      "id": "marginal_false_value_ignored",
+      "kind": "marginal",
+      "input": {
+        "tool": "read_private",
+        "already_allowed": {
+          "shell": false
+        }
+      },
+      "success": true,
+      "output_json": "{\"marginal\":false,\"risk\":2}"
+    },
+    {
+      "id": "marginal_unknown",
+      "kind": "marginal",
+      "input": {
+        "tool": "unknown",
+        "already_allowed": {
+          "shell": true
+        }
+      },
+      "success": true,
+      "output_json": "{\"marginal\":false,\"risk\":0}"
+    },
+    {
+      "id": "marginal_credential_use_does_not_cover_secret",
+      "kind": "marginal",
+      "input": {
+        "tool": "read_secret",
+        "already_allowed": {
+          "credential_use": true
+        }
+      },
+      "success": true,
+      "output_json": "{\"marginal\":false,\"risk\":4}"
+    },
+    {
+      "id": "marginal_secret_does_not_cover_credential_use",
+      "kind": "marginal",
+      "input": {
+        "tool": "credential_use",
+        "already_allowed": {
+          "read_secret": true
+        }
+      },
+      "success": true,
+      "output_json": "{\"marginal\":false,\"risk\":3}"
+    },
+    {
+      "id": "decide_low_allow",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"low\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"allow\\\",\\\"reason\\\":\\\"low risk class, no warnings\\\"}\\n\""
+    },
+    {
+      "id": "decide_medium_allow",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"medium\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"allow\\\",\\\"reason\\\":\\\"medium risk class, no warnings\\\"}\\n\""
+    },
+    {
+      "id": "decide_low_warnings_confirm",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"low\",\"warnings\":[\"slow network\"]}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"confirm\\\",\\\"reason\\\":\\\"low risk class with warnings: slow network\\\"}\\n\""
+    },
+    {
+      "id": "decide_high_confirm",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"high\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"confirm\\\",\\\"reason\\\":\\\"high risk class requires confirmation\\\"}\\n\""
+    },
+    {
+      "id": "decide_high_warnings_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"high\",\"warnings\":[\"cert expired\",\"redirected\"]}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"high risk class with warnings: cert expired; redirected\\\"}\\n\""
+    },
+    {
+      "id": "decide_critical_loopback_allow",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"probe\",\"risk_class\":\"critical\",\"domain\":\"127.0.0.1\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"allow\\\",\\\"reason\\\":\\\"critical risk class on allowlisted domain \\\\\\\"127.0.0.1\\\\\\\", no warnings\\\"}\\n\""
+    },
+    {
+      "id": "decide_critical_trimmed_allow",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"probe\",\"risk_class\":\" critical \",\"domain\":\" 127.0.0.1 \"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"allow\\\",\\\"reason\\\":\\\"critical risk class on allowlisted domain \\\\\\\" 127.0.0.1 \\\\\\\", no warnings\\\"}\\n\""
+    },
+    {
+      "id": "decide_critical_ipv6_allow",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"probe\",\"risk_class\":\"critical\",\"domain\":\"::1\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"allow\\\",\\\"reason\\\":\\\"critical risk class on allowlisted domain \\\\\\\"::1\\\\\\\", no warnings\\\"}\\n\""
+    },
+    {
+      "id": "decide_critical_hostname_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"probe\",\"risk_class\":\"critical\",\"domain\":\"example.com\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"critical risk class: requires allowlisted domain and no warnings\\\"}\\n\""
+    },
+    {
+      "id": "decide_critical_warning_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"probe\",\"risk_class\":\"critical\",\"domain\":\"127.0.0.1\",\"warnings\":[\"check\"]}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"critical risk class: requires allowlisted domain and no warnings\\\"}\\n\""
+    },
+    {
+      "id": "decide_unknown_risk_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"urgent\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: unknown risk class \\\\\\\"urgent\\\\\\\"\\\"}\\n\""
+    },
+    {
+      "id": "decide_missing_risk_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: unknown risk class \\\\\\\"\\\\\\\"\\\"}\\n\""
+    },
+    {
+      "id": "decide_missing_command_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"risk_class\":\"low\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: missing command\\\"}\\n\""
+    },
+    {
+      "id": "decide_empty_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": ""
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: empty request\\\"}\\n\""
+    },
+    {
+      "id": "decide_whitespace_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "  \n\t "
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: empty request\\\"}\\n\""
+    },
+    {
+      "id": "decide_truncated_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\""
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: parse request: unexpected end of JSON input\\\"}\\n\""
+    },
+    {
+      "id": "decide_trailing_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\"}x"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: parse request: invalid character 'x' after top-level value\\\"}\\n\""
+    },
+    {
+      "id": "decide_warnings_type_error_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"warnings\":\"not-a-list\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: parse request: json: cannot unmarshal string into Go struct field request.warnings of type []string\\\"}\\n\""
+    },
+    {
+      "id": "decide_deadline_expired_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"low\",\"deadline\":\"2000-01-01T00:00:00Z\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: request deadline expired\\\"}\\n\""
+    },
+    {
+      "id": "decide_deadline_future_allow",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"low\",\"deadline\":\"2999-01-01T00:00:00Z\"}"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"allow\\\",\\\"reason\\\":\\\"low risk class, no warnings\\\"}\\n\""
+    },
+    {
+      "id": "decide_oversized_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: request exceeds maximum size of 65536 bytes\\\"}\\n\""
+    },
+    {
+      "id": "decide_audit_failure_flips_allow",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"low\"}",
+        "sink_error": "audit sink unavailable"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"audit: write decision record: audit sink unavailable\\\"}\\n\""
+    },
+    {
+      "id": "decide_audit_failure_keeps_missing_command_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"risk_class\":\"low\"}",
+        "sink_error": "audit sink unavailable"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: missing command\\\"}\\n\""
+    },
+    {
+      "id": "decide_audit_failure_keeps_unknown_risk_deny",
+      "kind": "decide_response",
+      "input": {
+        "request": "{\"command\":\"b\",\"risk_class\":\"zz\"}",
+        "sink_error": "disk full"
+      },
+      "success": true,
+      "output_json": "\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"decide: unknown risk class \\\\\\\"zz\\\\\\\"\\\"}\\n\""
+    },
+    {
+      "id": "decide_audit_allow",
+      "kind": "decide_audit",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"low\"}",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"evt_1_decide_1786017600000000000\",\"command\":\"browse\",\"risk_class\":\"low\",\"decision\":\"allow\",\"reason\":\"low risk class, no warnings\",\"decided_at\":\"2026-08-06T12:00:00Z\"}"
+    },
+    {
+      "id": "decide_audit_confirm_warnings",
+      "kind": "decide_audit",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"high\",\"warnings\":[\"one\",\" two \"]}",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"evt_1_decide_1786017600000000000\",\"command\":\"browse\",\"risk_class\":\"high\",\"warnings\":[\"one\",\" two \"],\"decision\":\"deny\",\"reason\":\"high risk class with warnings: one; two\",\"decided_at\":\"2026-08-06T12:00:00Z\"}"
+    },
+    {
+      "id": "decide_audit_deny_unknown_risk",
+      "kind": "decide_audit",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"nope\",\"domain\":\"host\"}",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"evt_1_decide_1786017600000000000\",\"command\":\"browse\",\"risk_class\":\"nope\",\"domain\":\"host\",\"decision\":\"deny\",\"reason\":\"decide: unknown risk class \\\"nope\\\"\",\"decided_at\":\"2026-08-06T12:00:00Z\"}"
+    },
+    {
+      "id": "decide_audit_deny_deadline_expired",
+      "kind": "decide_audit",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":\"low\",\"deadline\":\"2000-01-01T00:00:00Z\"}",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"evt_1_decide_1786017600000000000\",\"command\":\"browse\",\"risk_class\":\"low\",\"decision\":\"deny\",\"reason\":\"decide: request deadline expired\",\"decided_at\":\"2026-08-06T12:00:00Z\"}"
+    },
+    {
+      "id": "decide_audit_deny_empty_request",
+      "kind": "decide_audit",
+      "input": {
+        "request": "",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"evt_1_decide_1786017600000000000\",\"command\":\"\",\"decision\":\"deny\",\"reason\":\"decide: empty request\",\"decided_at\":\"2026-08-06T12:00:00Z\"}"
+    },
+    {
+      "id": "decide_audit_deny_type_error",
+      "kind": "decide_audit",
+      "input": {
+        "request": "{\"command\":\"browse\",\"risk_class\":42}",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"evt_1_decide_1786017600000000000\",\"command\":\"\",\"decision\":\"deny\",\"reason\":\"decide: parse request: json: cannot unmarshal number into Go struct field request.risk_class of type string\",\"decided_at\":\"2026-08-06T12:00:00Z\"}"
+    },
+    {
+      "id": "grant_authorizes_exact_scope",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "grant_authorizes_wildcard_ceiling",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "*"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "device",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "grant_authorizes_ceiling_mismatch",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "vault"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_capability_mismatch",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_secret",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_purpose_mismatch",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "other-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_resource_mismatch",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/write_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_empty_call_scope",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_expired_exact",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2027-01-01T00:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_revoked",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z",
+          "revoked": true
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_unknown_grant_scope",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "cluster",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_missing_capability",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_missing_purpose",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_missing_resource",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_missing_expiry",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "0001-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_empty_ceiling_entry",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            ""
+          ],
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_missing_ceiling",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "expires_at": "2027-01-01T00:00:00Z"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_nil_grant",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": null,
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "grant_authorizes_offset_expiry",
+      "kind": "grant_authorizes",
+      "input": {
+        "grant": {
+          "id": "g1",
+          "scope": "session",
+          "origin": {
+            "epoch": 1722924000,
+            "via": "approval"
+          },
+          "granted_at": "2026-08-06T10:00:00Z",
+          "subject": "agent-1",
+          "capability": "read_private",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ],
+          "expires_at": "2027-01-01T01:00:00+01:00"
+        },
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope": "session",
+        "now": "2026-08-06T12:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "grant_add_valid_session",
+      "kind": "grant_add_validate",
+      "input": {
+        "id": "add-1",
+        "scope": "session",
+        "origin": {
+          "epoch": 1722924000,
+          "via": "approval"
+        },
+        "granted_at": "2026-08-06T10:00:00Z",
+        "subject": "agent-1",
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope_ceiling": [
+          "session"
+        ],
+        "expires_at": "2027-01-01T00:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "grant_add_valid_device",
+      "kind": "grant_add_validate",
+      "input": {
+        "id": "add-2",
+        "scope": "device",
+        "origin": {
+          "epoch": 1722924000,
+          "via": "approval"
+        },
+        "granted_at": "2026-08-06T10:00:00Z",
+        "subject": "agent-1",
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope_ceiling": [
+          "session",
+          "device"
+        ],
+        "expires_at": "2027-01-01T00:00:00Z"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "grant_add_nil",
+      "kind": "grant_add_validate",
+      "input": null,
+      "success": false,
+      "error": "grant: add nil grant"
+    },
+    {
+      "id": "grant_add_empty_id",
+      "kind": "grant_add_validate",
+      "input": {
+        "id": "",
+        "scope": "session",
+        "origin": {
+          "epoch": 1722924000,
+          "via": "approval"
+        },
+        "granted_at": "2026-08-06T10:00:00Z",
+        "subject": "agent-1",
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope_ceiling": [
+          "session"
+        ],
+        "expires_at": "2027-01-01T00:00:00Z"
+      },
+      "success": false,
+      "error": "grant: add grant with empty ID"
+    },
+    {
+      "id": "grant_add_unknown_scope",
+      "kind": "grant_add_validate",
+      "input": {
+        "id": "g1",
+        "scope": "cluster",
+        "origin": {
+          "epoch": 1722924000,
+          "via": "approval"
+        },
+        "granted_at": "2026-08-06T10:00:00Z",
+        "subject": "agent-1",
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope_ceiling": [
+          "session"
+        ],
+        "expires_at": "2027-01-01T00:00:00Z"
+      },
+      "success": false,
+      "error": "grant: add grant with unknown scope \"cluster\""
+    },
+    {
+      "id": "grant_add_empty_subject",
+      "kind": "grant_add_validate",
+      "input": {
+        "id": "g1",
+        "scope": "session",
+        "origin": {
+          "epoch": 1722924000,
+          "via": "approval"
+        },
+        "granted_at": "2026-08-06T10:00:00Z",
+        "subject": "",
+        "capability": "read_private",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope_ceiling": [
+          "session"
+        ],
+        "expires_at": "2027-01-01T00:00:00Z"
+      },
+      "success": false,
+      "error": "grant: add grant with empty subject"
+    },
+    {
+      "id": "grant_add_incomplete_binding",
+      "kind": "grant_add_validate",
+      "input": {
+        "id": "g1",
+        "scope": "session",
+        "origin": {
+          "epoch": 1722924000,
+          "via": "approval"
+        },
+        "granted_at": "2026-08-06T10:00:00Z",
+        "subject": "agent-1",
+        "purpose": "oracle-purpose",
+        "resource": "fs/read_file",
+        "scope_ceiling": [
+          "session"
+        ],
+        "expires_at": "2027-01-01T00:00:00Z"
+      },
+      "success": false,
+      "error": "grant: add grant with incomplete authorization binding"
+    },
+    {
+      "id": "approval_grant_converts",
+      "kind": "approval_grant",
+      "input": {
+        "decision": {
+          "id": "apr-1",
+          "approved": true,
+          "ttl": 3600000000000,
+          "decided_at": "2026-08-06T12:00:00Z",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ]
+        },
+        "subject": "agent-1",
+        "grant_id": "gnt_injected"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"gnt_injected\",\"scope\":\"session\",\"origin\":{\"epoch\":1786017600,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T12:00:00Z\",\"subject\":\"agent-1\",\"capability\":\"read_secret\",\"purpose\":\"oracle-purpose\",\"resource\":\"fs/read_file\",\"scope_ceiling\":[\"session\"],\"expires_at\":\"2026-08-06T13:00:00Z\"}"
+    },
+    {
+      "id": "approval_grant_zero_ttl",
+      "kind": "approval_grant",
+      "input": {
+        "decision": {
+          "id": "apr-1",
+          "approved": true,
+          "decided_at": "2026-08-06T12:00:00Z",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ]
+        },
+        "subject": "agent-1",
+        "grant_id": "gnt_injected"
+      },
+      "success": true,
+      "output_json": "null"
+    },
+    {
+      "id": "approval_grant_negative_ttl",
+      "kind": "approval_grant",
+      "input": {
+        "decision": {
+          "id": "apr-1",
+          "approved": true,
+          "ttl": -1000000000,
+          "decided_at": "2026-08-06T12:00:00Z",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ]
+        },
+        "subject": "agent-1",
+        "grant_id": "gnt_injected"
+      },
+      "success": true,
+      "output_json": "null"
+    },
+    {
+      "id": "approval_grant_unapproved",
+      "kind": "approval_grant",
+      "input": {
+        "decision": {
+          "id": "apr-1",
+          "approved": false,
+          "ttl": 3600000000000,
+          "decided_at": "2026-08-06T12:00:00Z",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ]
+        },
+        "subject": "agent-1",
+        "grant_id": "gnt_injected"
+      },
+      "success": true,
+      "output_json": "null"
+    },
+    {
+      "id": "approval_grant_empty_subject",
+      "kind": "approval_grant",
+      "input": {
+        "decision": {
+          "id": "apr-1",
+          "approved": true,
+          "ttl": 3600000000000,
+          "decided_at": "2026-08-06T12:00:00Z",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ]
+        },
+        "subject": "",
+        "grant_id": "gnt_injected"
+      },
+      "success": false,
+      "error": "approval: grant subject is empty"
+    },
+    {
+      "id": "approval_grant_offset_time",
+      "kind": "approval_grant",
+      "input": {
+        "decision": {
+          "id": "apr-1",
+          "approved": true,
+          "ttl": 3600000000000,
+          "decided_at": "2026-08-06T14:00:00+02:00",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope_ceiling": [
+            "session"
+          ]
+        },
+        "subject": "agent-1",
+        "grant_id": "gnt_injected"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"gnt_injected\",\"scope\":\"session\",\"origin\":{\"epoch\":1786017600,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T14:00:00+02:00\",\"subject\":\"agent-1\",\"capability\":\"read_secret\",\"purpose\":\"oracle-purpose\",\"resource\":\"fs/read_file\",\"scope_ceiling\":[\"session\"],\"expires_at\":\"2026-08-06T15:00:00+02:00\"}"
+    },
+    {
+      "id": "approval_grant_unbound_copy",
+      "kind": "approval_grant",
+      "input": {
+        "decision": {
+          "id": "apr-1",
+          "approved": true,
+          "ttl": 3600000000000,
+          "decided_at": "2026-08-06T12:00:00Z"
+        },
+        "subject": "agent-1",
+        "grant_id": "gnt_injected"
+      },
+      "success": true,
+      "output_json": "{\"id\":\"gnt_injected\",\"scope\":\"session\",\"origin\":{\"epoch\":1786017600,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T12:00:00Z\",\"subject\":\"agent-1\",\"expires_at\":\"2026-08-06T13:00:00Z\"}"
+    },
+    {
+      "id": "policy_grant_ask_upgraded",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "ask-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read needs approval"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"ask-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read needs approval\"},\"decision\":\"allow\",\"reason\":\"covered by standing grant\",\"matched\":true,\"precedence\":10}"
+    },
+    {
+      "id": "policy_grant_ask_without_grant",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "ask-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read needs approval"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": null
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"ask-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read needs approval\"},\"decision\":\"ask\",\"reason\":\"read needs approval\",\"matched\":true,\"precedence\":10,\"bucket\":\"allow\"}"
+    },
+    {
+      "id": "policy_grant_deny_never_upgraded",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "deny-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "deny",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "secret reads blocked"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"deny-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"deny\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"secret reads blocked\"},\"decision\":\"deny\",\"reason\":\"secret reads blocked\",\"matched\":true,\"precedence\":10,\"bucket\":\"deny\"}"
+    },
+    {
+      "id": "policy_grant_allow_unchanged",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "allow-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "allow",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read allowed"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"allow-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"allow\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read allowed\"},\"decision\":\"allow\",\"reason\":\"read allowed\",\"matched\":true,\"precedence\":10,\"bucket\":\"allow\"}"
+    },
+    {
+      "id": "policy_grant_wrong_subject_skipped",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "ask-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read needs approval"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-2",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"ask-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read needs approval\"},\"decision\":\"ask\",\"reason\":\"read needs approval\",\"matched\":true,\"precedence\":10,\"bucket\":\"allow\"}"
+    },
+    {
+      "id": "policy_grant_nil_entry_skipped",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "ask-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read needs approval"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          null,
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"ask-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read needs approval\"},\"decision\":\"allow\",\"reason\":\"covered by standing grant\",\"matched\":true,\"precedence\":10}"
+    },
+    {
+      "id": "policy_grant_expired_stays_ask",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "ask-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read needs approval"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2000-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"ask-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read needs approval\"},\"decision\":\"ask\",\"reason\":\"read needs approval\",\"matched\":true,\"precedence\":10,\"bucket\":\"allow\"}"
+    },
+    {
+      "id": "policy_grant_revoked_stays_ask",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "ask-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read needs approval"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z",
+            "revoked": true
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"ask-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read needs approval\"},\"decision\":\"ask\",\"reason\":\"read needs approval\",\"matched\":true,\"precedence\":10,\"bucket\":\"allow\"}"
+    },
+    {
+      "id": "policy_grant_ceiling_mismatch_stays_ask",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "ask-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read needs approval"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "vault"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"ask-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read needs approval\"},\"decision\":\"ask\",\"reason\":\"read needs approval\",\"matched\":true,\"precedence\":10,\"bucket\":\"allow\"}"
+    },
+    {
+      "id": "policy_grant_empty_subject_stays_ask",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "ask-1",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "ask",
+            "match": {
+              "capability": "read_secret"
+            },
+            "reason": "read needs approval"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"rule\":{\"id\":\"ask-1\",\"version\":\"1.0.0\",\"precedence\":10,\"decision\":\"ask\",\"match\":{\"capability\":\"read_secret\"},\"reason\":\"read needs approval\"},\"decision\":\"ask\",\"reason\":\"read needs approval\",\"matched\":true,\"precedence\":10,\"bucket\":\"allow\"}"
+    },
+    {
+      "id": "policy_grant_default_ask_upgraded",
+      "kind": "evaluate_with_grants",
+      "input": {
+        "rules": [
+          {
+            "id": "db-deny",
+            "version": "1.0.0",
+            "precedence": 10,
+            "decision": "deny",
+            "match": {
+              "server": "db"
+            },
+            "reason": "db denied"
+          }
+        ],
+        "call": {
+          "server": "fs",
+          "tool": "read_file",
+          "capability": "read_secret",
+          "purpose": "oracle-purpose",
+          "resource": "fs/read_file",
+          "scope": "session"
+        },
+        "default": "ask",
+        "subject": "agent-1",
+        "grants": [
+          {
+            "id": "g1",
+            "scope": "session",
+            "origin": {
+              "epoch": 1722924000,
+              "via": "approval"
+            },
+            "granted_at": "2026-08-06T10:00:00Z",
+            "subject": "agent-1",
+            "capability": "read_secret",
+            "purpose": "oracle-purpose",
+            "resource": "fs/read_file",
+            "scope_ceiling": [
+              "session"
+            ],
+            "expires_at": "2999-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "success": true,
+      "output_json": "{\"decision\":\"allow\",\"reason\":\"covered by standing grant\",\"matched\":false}"
+    },
+    {
+      "id": "grants_cli_list_empty",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "store": ""
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"No active grants.\\n\",\"store_exists\":false}"
+    },
+    {
+      "id": "grants_cli_list_ordered",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "store": "[\n  {\"id\":\"gnt-old\",\"scope\":\"device\",\"origin\":{\"epoch\":1722924000,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T10:00:00Z\",\"subject\":\"agent-old\",\"capability\":\"read_private\",\"purpose\":\"oracle-purpose\",\"resource\":\"fs/read_file\",\"scope_ceiling\":[\"session\"],\"expires_at\":\"2027-01-01T00:00:00Z\"},\n  {\"id\":\"gnt-frac\",\"scope\":\"vault\",\"origin\":{\"epoch\":1722924001,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T16:34:56.123456789+02:00\",\"subject\":\"agent-frac\",\"capability\":\"read_private\",\"purpose\":\"oracle-purpose\",\"resource\":\"fs/read_file\",\"scope_ceiling\":[\"vault\"],\"expires_at\":\"2027-06-01T00:00:00Z\"}\n]"
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"ID        SCOPE   SUBJECT     ORIGIN               GRANTED_AT\\ngnt-frac  vault   agent-frac  approval@1722924001  2026-08-06T14:34:56Z\\ngnt-old   device  agent-old   approval@1722924000  2026-08-06T10:00:00Z\\n\",\"store_exists\":true,\"store\":\"[\\n  {\\\"id\\\":\\\"gnt-old\\\",\\\"scope\\\":\\\"device\\\",\\\"origin\\\":{\\\"epoch\\\":1722924000,\\\"via\\\":\\\"approval\\\"},\\\"granted_at\\\":\\\"2026-08-06T10:00:00Z\\\",\\\"subject\\\":\\\"agent-old\\\",\\\"capability\\\":\\\"read_private\\\",\\\"purpose\\\":\\\"oracle-purpose\\\",\\\"resource\\\":\\\"fs/read_file\\\",\\\"scope_ceiling\\\":[\\\"session\\\"],\\\"expires_at\\\":\\\"2027-01-01T00:00:00Z\\\"},\\n  {\\\"id\\\":\\\"gnt-frac\\\",\\\"scope\\\":\\\"vault\\\",\\\"origin\\\":{\\\"epoch\\\":1722924001,\\\"via\\\":\\\"approval\\\"},\\\"granted_at\\\":\\\"2026-08-06T16:34:56.123456789+02:00\\\",\\\"subject\\\":\\\"agent-frac\\\",\\\"capability\\\":\\\"read_private\\\",\\\"purpose\\\":\\\"oracle-purpose\\\",\\\"resource\\\":\\\"fs/read_file\\\",\\\"scope_ceiling\\\":[\\\"vault\\\"],\\\"expires_at\\\":\\\"2027-06-01T00:00:00Z\\\"}\\n]\"}"
+    },
+    {
+      "id": "grants_cli_list_legacy",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "store": "[{\"id\":\"legacy\",\"scope\":\"device\",\"subject\":\"agent-legacy\",\"granted_at\":\"2026-08-06T10:00:00Z\"}]"
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"ID      SCOPE   SUBJECT       ORIGIN  GRANTED_AT\\nlegacy  device  agent-legacy  @0      2026-08-06T10:00:00Z\\n\",\"store_exists\":true,\"store\":\"[{\\\"id\\\":\\\"legacy\\\",\\\"scope\\\":\\\"device\\\",\\\"subject\\\":\\\"agent-legacy\\\",\\\"granted_at\\\":\\\"2026-08-06T10:00:00Z\\\"}]\"}"
+    },
+    {
+      "id": "grants_cli_list_null_store",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "store": "null\n"
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"No active grants.\\n\",\"store_exists\":true,\"store\":\"null\\n\"}"
+    },
+    {
+      "id": "grants_cli_revoke_one",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "revoke",
+          "gnt-b"
+        ],
+        "store": "[{\"id\":\"gnt-a\",\"scope\":\"device\",\"origin\":{\"epoch\":1722924000,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T10:00:00Z\",\"subject\":\"agent-a\",\"capability\":\"read_private\",\"purpose\":\"oracle-purpose\",\"resource\":\"fs/read_file\",\"scope_ceiling\":[\"session\"],\"expires_at\":\"2027-01-01T00:00:00Z\"},{\"id\":\"gnt-b\",\"scope\":\"vault\",\"origin\":{\"epoch\":1722924001,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T11:00:00Z\",\"subject\":\"agent-b\",\"capability\":\"read_private\",\"purpose\":\"oracle-purpose\",\"resource\":\"fs/read_file\",\"scope_ceiling\":[\"vault\"],\"expires_at\":\"2027-01-01T00:00:00Z\"}]"
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"Revoked grant gnt-b.\\n\",\"store_exists\":true,\"store\":\"[\\n  {\\n    \\\"id\\\": \\\"gnt-a\\\",\\n    \\\"scope\\\": \\\"device\\\",\\n    \\\"origin\\\": {\\n      \\\"epoch\\\": 1722924000,\\n      \\\"via\\\": \\\"approval\\\"\\n    },\\n    \\\"granted_at\\\": \\\"2026-08-06T10:00:00Z\\\",\\n    \\\"subject\\\": \\\"agent-a\\\",\\n    \\\"capability\\\": \\\"read_private\\\",\\n    \\\"purpose\\\": \\\"oracle-purpose\\\",\\n    \\\"resource\\\": \\\"fs/read_file\\\",\\n    \\\"scope_ceiling\\\": [\\n      \\\"session\\\"\\n    ],\\n    \\\"expires_at\\\": \\\"2027-01-01T00:00:00Z\\\"\\n  },\\n  {\\n    \\\"id\\\": \\\"gnt-b\\\",\\n    \\\"scope\\\": \\\"vault\\\",\\n    \\\"origin\\\": {\\n      \\\"epoch\\\": 1722924001,\\n      \\\"via\\\": \\\"approval\\\"\\n    },\\n    \\\"granted_at\\\": \\\"2026-08-06T11:00:00Z\\\",\\n    \\\"subject\\\": \\\"agent-b\\\",\\n    \\\"capability\\\": \\\"read_private\\\",\\n    \\\"purpose\\\": \\\"oracle-purpose\\\",\\n    \\\"resource\\\": \\\"fs/read_file\\\",\\n    \\\"scope_ceiling\\\": [\\n      \\\"vault\\\"\\n    ],\\n    \\\"expires_at\\\": \\\"2027-01-01T00:00:00Z\\\",\\n    \\\"revoked\\\": true\\n  }\\n]\"}"
+    },
+    {
+      "id": "grants_cli_revoke_all",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "revoke",
+          "--all"
+        ],
+        "store": "[{\"id\":\"gnt-a\",\"scope\":\"device\",\"origin\":{\"epoch\":1722924000,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T10:00:00Z\",\"subject\":\"agent-a\",\"capability\":\"read_private\",\"purpose\":\"oracle-purpose\",\"resource\":\"fs/read_file\",\"scope_ceiling\":[\"session\"],\"expires_at\":\"2027-01-01T00:00:00Z\"},{\"id\":\"gnt-b\",\"scope\":\"vault\",\"origin\":{\"epoch\":1722924001,\"via\":\"approval\"},\"granted_at\":\"2026-08-06T11:00:00Z\",\"subject\":\"agent-b\",\"capability\":\"read_private\",\"purpose\":\"oracle-purpose\",\"resource\":\"fs/read_file\",\"scope_ceiling\":[\"vault\"],\"expires_at\":\"2027-01-01T00:00:00Z\"}]"
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"Revoked 2 grant(s).\\n\",\"store_exists\":true,\"store\":\"[\\n  {\\n    \\\"id\\\": \\\"gnt-a\\\",\\n    \\\"scope\\\": \\\"device\\\",\\n    \\\"origin\\\": {\\n      \\\"epoch\\\": 1722924000,\\n      \\\"via\\\": \\\"approval\\\"\\n    },\\n    \\\"granted_at\\\": \\\"2026-08-06T10:00:00Z\\\",\\n    \\\"subject\\\": \\\"agent-a\\\",\\n    \\\"capability\\\": \\\"read_private\\\",\\n    \\\"purpose\\\": \\\"oracle-purpose\\\",\\n    \\\"resource\\\": \\\"fs/read_file\\\",\\n    \\\"scope_ceiling\\\": [\\n      \\\"session\\\"\\n    ],\\n    \\\"expires_at\\\": \\\"2027-01-01T00:00:00Z\\\",\\n    \\\"revoked\\\": true\\n  },\\n  {\\n    \\\"id\\\": \\\"gnt-b\\\",\\n    \\\"scope\\\": \\\"vault\\\",\\n    \\\"origin\\\": {\\n      \\\"epoch\\\": 1722924001,\\n      \\\"via\\\": \\\"approval\\\"\\n    },\\n    \\\"granted_at\\\": \\\"2026-08-06T11:00:00Z\\\",\\n    \\\"subject\\\": \\\"agent-b\\\",\\n    \\\"capability\\\": \\\"read_private\\\",\\n    \\\"purpose\\\": \\\"oracle-purpose\\\",\\n    \\\"resource\\\": \\\"fs/read_file\\\",\\n    \\\"scope_ceiling\\\": [\\n      \\\"vault\\\"\\n    ],\\n    \\\"expires_at\\\": \\\"2027-01-01T00:00:00Z\\\",\\n    \\\"revoked\\\": true\\n  }\\n]\"}"
+    },
+    {
+      "id": "grants_cli_revoke_missing",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "revoke",
+          "missing"
+        ],
+        "store": ""
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"grants: grant: not found: missing\\n\",\"store_exists\":false}"
+    },
+    {
+      "id": "grants_cli_revoke_missing_id",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "revoke"
+        ],
+        "store": ""
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"grants revoke: missing grant ID or --all\\nUsage:\\n  symguard grants list\\n  symguard grants revoke \\u003cid\\u003e | --all\\n\\nCommands:\\n  list      List active grants\\n  revoke    Revoke a grant by ID, or revoke every grant with --all\\n\\nRun 'symguard grants \\u003ccommand\\u003e --help' for details.\\n\",\"store_exists\":false}"
+    },
+    {
+      "id": "grants_cli_revoke_all_with_id",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "revoke",
+          "--all",
+          "gnt-a"
+        ],
+        "store": ""
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"grants revoke: --all cannot be combined with a grant ID\\nUsage:\\n  symguard grants list\\n  symguard grants revoke \\u003cid\\u003e | --all\\n\\nCommands:\\n  list      List active grants\\n  revoke    Revoke a grant by ID, or revoke every grant with --all\\n\\nRun 'symguard grants \\u003ccommand\\u003e --help' for details.\\n\",\"store_exists\":false}"
+    },
+    {
+      "id": "grants_cli_revoke_unexpected_flag",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "revoke",
+          "-x"
+        ],
+        "store": ""
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"grants revoke: unexpected flag \\\"-x\\\"\\nUsage:\\n  symguard grants list\\n  symguard grants revoke \\u003cid\\u003e | --all\\n\\nCommands:\\n  list      List active grants\\n  revoke    Revoke a grant by ID, or revoke every grant with --all\\n\\nRun 'symguard grants \\u003ccommand\\u003e --help' for details.\\n\",\"store_exists\":false}"
+    },
+    {
+      "id": "grants_cli_unknown_subcommand",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "frobnicate"
+        ],
+        "store": ""
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"unknown grants subcommand: frobnicate\\n\\nUsage:\\n  symguard grants list\\n  symguard grants revoke \\u003cid\\u003e | --all\\n\\nCommands:\\n  list      List active grants\\n  revoke    Revoke a grant by ID, or revoke every grant with --all\\n\\nRun 'symguard grants \\u003ccommand\\u003e --help' for details.\\n\",\"store_exists\":false}"
+    },
+    {
+      "id": "grants_cli_list_malformed_store",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "store": "{not json\n"
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"grants: grant: parse \\u003cstore-dir\\u003e/grants.json: invalid character 'n' looking for beginning of object key string\\n\",\"store_exists\":true,\"store\":\"{not json\\n\"}"
+    },
+    {
+      "id": "grants_cli_list_unknown_scope",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "store": "[{\"id\":\"g1\",\"scope\":\"cluster\",\"subject\":\"a\"}]"
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"grants: grant: parse \\u003cstore-dir\\u003e/grants.json: unknown scope \\\"cluster\\\"\\n\",\"store_exists\":true,\"store\":\"[{\\\"id\\\":\\\"g1\\\",\\\"scope\\\":\\\"cluster\\\",\\\"subject\\\":\\\"a\\\"}]\"}"
+    },
+    {
+      "id": "grants_cli_list_duplicate_id",
+      "kind": "grants_cli",
+      "input": {
+        "args": [
+          "list"
+        ],
+        "store": "[{\"id\":\"g1\",\"scope\":\"device\",\"subject\":\"a\"},{\"id\":\"g1\",\"scope\":\"vault\",\"subject\":\"b\"}]"
+      },
+      "success": true,
+      "output_json": "{\"stdout\":\"grants: grant: parse \\u003cstore-dir\\u003e/grants.json: duplicate grant ID \\\"g1\\\"\\n\",\"store_exists\":true,\"store\":\"[{\\\"id\\\":\\\"g1\\\",\\\"scope\\\":\\\"device\\\",\\\"subject\\\":\\\"a\\\"},{\\\"id\\\":\\\"g1\\\",\\\"scope\\\":\\\"vault\\\",\\\"subject\\\":\\\"b\\\"}]\"}"
+    },
+    {
+      "id": "audit_hash_entry_genesis_line",
+      "kind": "audit_hash_entry",
+      "input": {
+        "entry": "{\"seq\":1}",
+        "prev_hash": ""
+      },
+      "success": true,
+      "output_json": "\"b41e95c43f388d561b146326d84e3a6b9e31c4ef32ab97c04774c31aada3246a\""
+    },
+    {
+      "id": "audit_hash_entry_chained_line",
+      "kind": "audit_hash_entry",
+      "input": {
+        "entry": "{\"seq\":2}",
+        "prev_hash": "b41e95c43f388d561b146326d84e3a6b9e31c4ef32ab97c04774c31aada3246a"
+      },
+      "success": true,
+      "output_json": "\"d82d3735b8dbcf1676df83cb68e8b111464db7772cd94a60fe5c5c4ed8e2c183\""
+    },
+    {
+      "id": "audit_hash_entry_non_genesis_prev",
+      "kind": "audit_hash_entry",
+      "input": {
+        "entry": "payload",
+        "prev_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "success": true,
+      "output_json": "\"4db6191bf00968130b199b476f3a3d01d5cdb07234dd06ee63050edef5e9a3a5\""
+    },
+    {
+      "id": "audit_hash_entry_empty_entry",
+      "kind": "audit_hash_entry",
+      "input": {
+        "entry": "",
+        "prev_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453"
+      },
+      "success": true,
+      "output_json": "\"84bf77a43ea8ee98fa61636f7ed2b44388e7ca6ef456c7a79ab01380a59aae46\""
+    },
+    {
+      "id": "audit_hash_entry_hash_of_html",
+      "kind": "audit_hash_entry",
+      "input": {
+        "entry": "\u003cscript\u003e\u0026amp;\u003c/script\u003e",
+        "prev_hash": ""
+      },
+      "success": true,
+      "output_json": "\"11656fcac6e234fc5db4f8e3af5b331d0fe5b335e3a06804458d964f3bb0b51f\""
+    },
+    {
+      "id": "audit_chain_valid_multiline",
+      "kind": "audit_verify_chain",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "",
+          "{\"seq\":2}",
+          "{\"seq\":\"\u003c\u0026\u003e\"}"
+        ],
+        "initial_hash": "",
+        "expected_final_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "audit_chain_modified_entry",
+      "kind": "audit_verify_chain",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "",
+          "{\"seq\":2,\"tampered\":true}",
+          "{\"seq\":\"\u003c\u0026\u003e\"}"
+        ],
+        "initial_hash": "",
+        "expected_final_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_chain_truncated_tail",
+      "kind": "audit_verify_chain",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          ""
+        ],
+        "initial_hash": "",
+        "expected_final_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_chain_blank_lines_only",
+      "kind": "audit_verify_chain",
+      "input": {
+        "entries": [
+          "",
+          ""
+        ],
+        "initial_hash": "",
+        "expected_final_hash": ""
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "audit_chain_non_genesis_initial",
+      "kind": "audit_verify_chain",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "",
+          "{\"seq\":2}",
+          "{\"seq\":\"\u003c\u0026\u003e\"}"
+        ],
+        "initial_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "expected_final_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_chain_initial_mismatch",
+      "kind": "audit_verify_chain",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "",
+          "{\"seq\":2}",
+          "{\"seq\":\"\u003c\u0026\u003e\"}"
+        ],
+        "initial_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "expected_final_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_valid",
+      "kind": "audit_verify_anchor",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "",
+          "{\"seq\":2}",
+          "{\"seq\":\"\u003c\u0026\u003e\"}"
+        ],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453",
+          "entry_count": 4,
+          "schema_version": 2
+        }
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_nil",
+      "kind": "audit_verify_anchor",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "",
+          "{\"seq\":2}",
+          "{\"seq\":\"\u003c\u0026\u003e\"}"
+        ],
+        "initial_hash": "",
+        "anchor": null
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_count_mismatch",
+      "kind": "audit_verify_anchor",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          ""
+        ],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453",
+          "entry_count": 4,
+          "schema_version": 2
+        }
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_hash_mismatch",
+      "kind": "audit_verify_anchor",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "",
+          "{\"seq\":2}",
+          "{\"seq\":\"\u003c\u0026\u003e\"}"
+        ],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "entry_count": 4,
+          "schema_version": 2
+        }
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_legacy_ignores_log_fields",
+      "kind": "audit_verify_anchor",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "",
+          "{\"seq\":2}",
+          "{\"seq\":\"\u003c\u0026\u003e\"}"
+        ],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453",
+          "entry_count": 4,
+          "schema_version": 2,
+          "log_size": 1234,
+          "content_hash": "aa"
+        }
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_empty_log",
+      "kind": "audit_verify_anchor",
+      "input": {
+        "entries": [],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "",
+          "entry_count": 0,
+          "schema_version": 2
+        }
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "audit_anchor_log_valid",
+      "kind": "audit_verify_anchor_for_log",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "{\"seq\":2}"
+        ],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "d82d3735b8dbcf1676df83cb68e8b111464db7772cd94a60fe5c5c4ed8e2c183",
+          "entry_count": 2,
+          "schema_version": 2,
+          "log_size": 20,
+          "content_hash": "2dc3eda31cdc4f48b964946ebb421f585e14e377623c34652b6bd6840db370cf"
+        },
+        "log_size": 20,
+        "content_hash": "2dc3eda31cdc4f48b964946ebb421f585e14e377623c34652b6bd6840db370cf"
+      },
+      "success": true,
+      "output_json": "true"
+    },
+    {
+      "id": "audit_anchor_log_size_mismatch",
+      "kind": "audit_verify_anchor_for_log",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "{\"seq\":2}"
+        ],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "d82d3735b8dbcf1676df83cb68e8b111464db7772cd94a60fe5c5c4ed8e2c183",
+          "entry_count": 2,
+          "schema_version": 2,
+          "log_size": 20,
+          "content_hash": "2dc3eda31cdc4f48b964946ebb421f585e14e377623c34652b6bd6840db370cf"
+        },
+        "log_size": 21,
+        "content_hash": "2dc3eda31cdc4f48b964946ebb421f585e14e377623c34652b6bd6840db370cf"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_log_content_mismatch",
+      "kind": "audit_verify_anchor_for_log",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "{\"seq\":2}"
+        ],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "d82d3735b8dbcf1676df83cb68e8b111464db7772cd94a60fe5c5c4ed8e2c183",
+          "entry_count": 2,
+          "schema_version": 2,
+          "log_size": 20,
+          "content_hash": "2dc3eda31cdc4f48b964946ebb421f585e14e377623c34652b6bd6840db370cf"
+        },
+        "log_size": 20,
+        "content_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_log_legacy_without_hash",
+      "kind": "audit_verify_anchor_for_log",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "{\"seq\":2}"
+        ],
+        "initial_hash": "",
+        "anchor": {
+          "last_entry_hash": "956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453",
+          "entry_count": 4,
+          "schema_version": 2
+        },
+        "log_size": 20,
+        "content_hash": "2dc3eda31cdc4f48b964946ebb421f585e14e377623c34652b6bd6840db370cf"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_anchor_log_nil",
+      "kind": "audit_verify_anchor_for_log",
+      "input": {
+        "entries": [
+          "{\"seq\":1}",
+          "{\"seq\":2}"
+        ],
+        "initial_hash": "",
+        "anchor": null,
+        "log_size": 20,
+        "content_hash": "2dc3eda31cdc4f48b964946ebb421f585e14e377623c34652b6bd6840db370cf"
+      },
+      "success": true,
+      "output_json": "false"
+    },
+    {
+      "id": "audit_checkpoint_missing",
+      "kind": "audit_read_checkpoint",
+      "input": {
+        "content": null
+      },
+      "success": true,
+      "output_json": "null"
+    },
+    {
+      "id": "audit_checkpoint_full",
+      "kind": "audit_read_checkpoint",
+      "input": {
+        "content": "{\"last_entry_hash\":\"956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453\",\"entry_count\":4,\"schema_version\":2,\"log_size\":1234,\"content_hash\":\"aa\"}\n"
+      },
+      "success": true,
+      "output_json": "{\"last_entry_hash\":\"956238d453698b63c2c01eaf843c0b629612425b3c994ae0d9d8f893c13e1453\",\"entry_count\":4,\"schema_version\":2,\"log_size\":1234,\"content_hash\":\"aa\"}"
+    },
+    {
+      "id": "audit_checkpoint_minimal",
+      "kind": "audit_read_checkpoint",
+      "input": {
+        "content": "{\"last_entry_hash\":\"abc\",\"entry_count\":1,\"schema_version\":2}\n"
+      },
+      "success": true,
+      "output_json": "{\"last_entry_hash\":\"abc\",\"entry_count\":1,\"schema_version\":2}"
+    },
+    {
+      "id": "audit_checkpoint_unknown_fields",
+      "kind": "audit_read_checkpoint",
+      "input": {
+        "content": "{\"last_entry_hash\":\"abc\",\"entry_count\":1,\"schema_version\":2,\"future_flag\":true}\n"
+      },
+      "success": true,
+      "output_json": "{\"last_entry_hash\":\"abc\",\"entry_count\":1,\"schema_version\":2}"
+    }
+  ]
+}

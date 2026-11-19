@@ -1,0 +1,33 @@
+[package]
+name = "symguard-cli"
+description = "Shared Guard-only command handlers and standalone native symguard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "symguard"
+path = "src/main.rs"
+
+[dependencies]
+symaira-cutover.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+symbrain-audit.workspace = true
+symbrain-core.workspace = true
+symbrain-guard-core.workspace = true
+toml_edit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }

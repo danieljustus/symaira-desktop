@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "cores": {
+    "symvault": {
+      "version": "v0.24.1",
+      "repo": "danieljustus/symaira-vault",
+      "binary_name": "symvault",
+      "asset_prefix": "symaira-vault",
+      "has_cosign": true,
+      "sha256": {
+        "symaira-vault_0.24.1_darwin_arm64.tar.gz": "fb021430ea9ed14c9e9d6b1d048a32513c1dedf65c24fd7f4598d89afdb1aeea",
+        "symaira-vault_0.24.1_linux_amd64.tar.gz": "368be53e3d9d3add6c546298eb91c062966a2e51724bbc9d5b79d0c726524827",
+        "symaira-vault_0.24.1_linux_arm64.tar.gz": "b795081bfaa95e7a25b6c8bb7530994309c89b14dccb2025e00a796b277b7c54"
+      }
+    },
+    "symcockpit": {
+      "version": "0.12.1",
+      "repo": "danieljustus/symaira-cockpit",
+      "binary_name": "symcockpit",
+      "asset_prefix": "symcockpit",
+      "has_cosign": false,
+      "sha256": {
+        "symcockpit_0.12.1_darwin_universal.tar.gz": "74a5bc302c12405832d2a53e44e734272ebaf2263d4184102299ff1ae50176ff"
+      },
+      "platforms": ["darwin"],
+      "asset_arch": "universal"
+    },
+    "symdesk": {
+      "version": "v0.13.2",
+      "repo": "danieljustus/symaira-desktop",
+      "binary_name": "symdesk",
+      "asset_prefix": "symaira-desktop",
+      "has_cosign": true,
+      "sha256": {
+        "symaira-desktop_0.13.2_darwin_arm64.tar.gz": "134c6e64f47e363d4fbc980a4abfad0908bb0c26c996ee4a641a4142184a2edf",
+        "symaira-desktop_0.13.2_linux_amd64.tar.gz": "22533c85b04421f41c726015a2ccb7dad94e898b5929a47b83465efbfd251f74",
+        "symaira-desktop_0.13.2_linux_arm64.tar.gz": "b591018701329563ef26818298b7405931721a9e11b3b5a59877871ce0b4c037"
+      }
+    },
+    "symbrowse": {
+      "version": "v0.16.0",
+      "repo": "danieljustus/symaira-brain",
+      "binary_name": "symbrowse",
+      "asset_prefix": "symbrowse",
+      "has_cosign": true,
+      "optional": true,
+      "sha256": {
+        "symbrowse_0.16.0_darwin_arm64.tar.gz": "ef34fde73635d23b06f9d04ad80e53cb93ae8258a9e39289e87de1fc792a27df",
+        "symbrowse_0.16.0_linux_amd64.tar.gz": "c52d73251f99e6d4e15d305492b27e113db386cf00495468eb4624e735575f71",
+        "symbrowse_0.16.0_linux_arm64.tar.gz": "79125c1e5ae9a08f2496a0f6651bc942286134e59e4293eba6de09c52e8b8d4c"
+      }
+    }
+  }
+}

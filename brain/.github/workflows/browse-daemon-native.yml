@@ -1,0 +1,151 @@
+name: Browse daemon native parity
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'browse/**'
+      - '.github/workflows/browse-daemon-native.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'browse/**'
+      - '.github/workflows/browse-daemon-native.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+
+jobs:
+  daemon:
+    name: daemon (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: browse
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Resolve pinned Rust toolchain
+        run: rustup show active-toolchain
+
+      - name: Verify provider lease acquisition diagnostics
+        run: |
+          set -euo pipefail
+          python3 -B port/harness/test_daemon_state_key_ownership.py
+          python3 -B port/harness/test_startup_key_paths.py
+          python3 -B port/harness/test_daemon_state_key_replay.py
+          python3 -B port/harness/test_daemon_registry_replay.py
+
+      - name: Build the Rust CLI
+        run: |
+          set -euo pipefail
+          cargo build -p symbrowse-cli --bin symbrowse --release --locked
+          cargo build -p symbrowse-core --example state_key_store_probe --example startup_key_source_probe --release --locked
+
+      - name: Verify native daemon and workspace lint
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Verify daemon platform and lifecycle contracts
+        run: |
+          set -euo pipefail
+          python3 port/harness/key_test_environment.py -- cargo test -p symbrowse-daemon --locked 2>&1 | tee "$RUNNER_TEMP/browse-daemon-unit.log"
+          # Native startup-provider discovery.
+          cargo test -p symbrowse-core --lib --locked key_sources::startup_discovery 2>&1 | tee -a "$RUNNER_TEMP/browse-daemon-unit.log"
+
+      - name: Exercise native daemon lifecycle and races
+        env:
+          SYMBROWSE_RUST_BINARY: ${{ github.workspace }}/browse/target/release/symbrowse
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          python3 port/harness/test_run.py DaemonExitTests 2>&1 | tee "$RUNNER_TEMP/browse-daemon-harness.log"
+          python3 port/harness/test_registry_progress.py 2>&1 | tee "$RUNNER_TEMP/browse-daemon-registry-progress-tests.log"
+          python3 port/harness/test_registry_cli_process.py 2>&1 | tee "$RUNNER_TEMP/browse-daemon-cli-capture-tests.log"
+          python3 port/harness/test_registry_daemon_lifetime.py 2>&1 | tee "$RUNNER_TEMP/browse-daemon-owner-tests.log"
+          python3 port/harness/test_raw_path_admission.py 2>&1 | tee "$RUNNER_TEMP/browse-daemon-raw-path-tests.log"
+          python3 port/harness/run.py --suite daemon 2>&1 | tee "$RUNNER_TEMP/browse-daemon-lifecycle.log"
+          python3 port/harness/run.py --suite daemon-races --repeat 50 2>&1 | tee "$RUNNER_TEMP/browse-daemon-races.log"
+
+      - name: Verify native state-key ownership
+        run: |
+          set -euo pipefail
+          rust_binary="$GITHUB_WORKSPACE/browse/target/release/symbrowse"
+          source_probe="$GITHUB_WORKSPACE/browse/target/release/examples/startup_key_source_probe"
+          python3 port/harness/daemon_state_key_ownership.py --rust "$rust_binary" \
+            --rust-source-probe "$source_probe" \
+            --out "$RUNNER_TEMP/browse-daemon-state-key-ownership.json" \
+            2>&1 | tee "$RUNNER_TEMP/browse-daemon-state-key-ownership.log"
+
+      - name: Replay sealed Go state-key recording
+        run: |
+          set -euo pipefail
+          python3 port/harness/daemon_state_key_replay.py \
+            --rust "$GITHUB_WORKSPACE/browse/target/release/symbrowse" \
+            --rust-store-probe "$GITHUB_WORKSPACE/browse/target/release/examples/state_key_store_probe" \
+            --out "$RUNNER_TEMP/browse-daemon-state-key-replay.json" \
+            2>&1 | tee "$RUNNER_TEMP/browse-daemon-state-key-replay.log"
+
+      - name: Replay sealed Go registry and process recordings
+        run: |
+          set -euo pipefail
+          rust_binary="$GITHUB_WORKSPACE/browse/target/release/symbrowse"
+          python3 port/harness/daemon_registry_replay.py --rust "$rust_binary" \
+            --out "$RUNNER_TEMP/browse-daemon-registry-replay.json" \
+            2>&1 | tee "$RUNNER_TEMP/browse-daemon-registry-replay.log"
+          python3 port/harness/daemon_process_replay.py --rust "$rust_binary" \
+            --out "$RUNNER_TEMP/browse-daemon-process-replay.json" \
+            2>&1 | tee "$RUNNER_TEMP/browse-daemon-process-replay.log"
+
+      - name: Retain exact-head daemon receipt
+        if: always()
+        env:
+          RECEIPT: ${{ runner.temp }}/browse-daemon-${{ matrix.runner }}.txt
+        run: |
+          {
+            echo "source_revision=$GITHUB_SHA"
+            echo "runner=${{ matrix.runner }}"
+            rustc -Vv
+            cargo -V
+          } > "$RECEIPT"
+      - name: Upload native daemon receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browse-daemon-${{ matrix.runner }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/browse-daemon-${{ matrix.runner }}.txt
+            ${{ runner.temp }}/browse-daemon-unit.log
+            ${{ runner.temp }}/browse-daemon-harness.log
+            ${{ runner.temp }}/browse-daemon-pipe-controls.log
+            ${{ runner.temp }}/browse-daemon-registry-progress-tests.log
+            ${{ runner.temp }}/browse-daemon-cli-capture-tests.log
+            ${{ runner.temp }}/browse-daemon-owner-tests.log
+            ${{ runner.temp }}/browse-daemon-raw-path-tests.log
+            ${{ runner.temp }}/browse-daemon-client-deadlines.log
+            ${{ runner.temp }}/browse-daemon-client-deadlines/**
+            ${{ runner.temp }}/browse-daemon-lifecycle.log
+            ${{ runner.temp }}/browse-daemon-races.log
+            ${{ runner.temp }}/browse-daemon-state-key-ownership.json
+            ${{ runner.temp }}/browse-daemon-state-key-ownership.log
+            ${{ runner.temp }}/browse-daemon-state-key-replay.json
+            ${{ runner.temp }}/browse-daemon-state-key-replay.log
+            ${{ runner.temp }}/browse-daemon-registry-replay.json
+            ${{ runner.temp }}/browse-daemon-registry-replay.log
+            ${{ runner.temp }}/browse-daemon-process-replay.json
+            ${{ runner.temp }}/browse-daemon-process-replay.log
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,48 @@
+# Local working docs — NOT published (design notes, research, diagrams).
+# Anchored to the repo root so nested modules (e.g. guard/) can keep their own
+# published docs/ directories.
+# Exception: ADRs are deliberately public (root AGENTS.md "Deliberately public").
+# Excluding /docs/* rather than /docs/ is required — git cannot re-include a
+# path whose parent directory is itself excluded.
+/docs/*
+!/docs/adr/
+# Public continuation instructions; all other local handoffs remain private.
+!/docs/handoffs/
+/docs/handoffs/*
+!/docs/handoffs/end-work-cloud.md
+.DS_Store
+/symbrain
+coverage.out
+/coverage-combined.out
+/coverage-oracles.json
+.worktrees/
+/dist/
+/target
+/fuzz/target/
+/fuzz/artifacts/
+__pycache__/
+*.pyc
+.claude/
+.omo/
+.github/audit/
+.github/review/
+.github/coverage/
+.github/prerelease/
+.build/
+
+# --- Symaira internal working artifacts (never published; see root AGENTS.md) ---
+.github/app-test/
+.github/admin/
+.github/branch-protection/
+**/docs/adopt/
+**/docs/teardown/
+**/docs/planned/
+**/docs/intern/
+**/docs/roadmap.md
+PLANUNG.md
+ARCHITEKTUR.md
+.app-test-build/
+
+# --- Generated tooling artifacts (written by sync/oracle runs; never published) ---
+.cursor/
+.phase0-evidence/

@@ -1,0 +1,6 @@
+pub const ORACLE_REVISION: &str = "a92385d2deecc08d1fd96869908b81b7abd355fe";
+pub const GO_TOOLCHAIN: &str = "go1.26.7";
+pub const CURRENT_FIXTURE_SHA256: &str =
+    "0c5826ae84f597c0b5a047661b32b4e3dde236c7d3a6ba9d68cda972ba370293";
+pub const HISTORICAL_FIXTURE_SHA256: &str =
+    "9a2547e73b1c660048b66b6f98736b019483c8df4d321bbbc3c8a506b1d06fdf";

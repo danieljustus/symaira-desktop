@@ -1,0 +1,38 @@
+[package]
+name = "symbrain-skills"
+description = "Skill bundle models, validation, and harness variants for Symaira Brain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+toml_edit.workspace = true
+cap-std = "=4.0.3"
+cap-fs-ext = "=4.0.3"
+chrono.workspace = true
+fs2 = "=0.4.3"
+libc.workspace = true
+ambient-authority = "=0.0.2"
+sha2.workspace = true
+symbrain-core.workspace = true
+symbrain-harness.workspace = true
+tar = { version = "=0.4.46", default-features = false }
+tempfile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs", "process"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }

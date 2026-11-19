@@ -1,0 +1,1200 @@
+{
+  "schema_version": 1,
+  "oracle_commit": "652453d1595fc302bd69c328e7da8a21dbee28b9",
+  "contracts": [
+    {
+      "id": "CLI-001",
+      "seam": "CLI command tree",
+      "fixture": "root and every nested --help; crates/symbrowse-cli/tests/help_oracle.rs: --help and help <cmd> for all 143 nodes of testdata/port/cli/tree.json byte-equal (tree also re-verified against the Go oracle binary); compat-sidecar listing retired on purpose; completion/__complete scenarios in cli_oracle.rs",
+      "go_oracle": "./symbrowse --help; recursively invoke child --help",
+      "expected": "command groups, names, order, usage, defaults and trailing newlines match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CLI-002",
+      "seam": "CLI aliases",
+      "fixture": "goto/open and every documented compatibility alias; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), alias-*/goto.* scenarios",
+      "go_oracle": "./symbrowse goto https://fixture.invalid --json",
+      "expected": "alias resolution, output and exit status match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CLI-003",
+      "seam": "CLI argument validation",
+      "fixture": "missing, extra, repeated and -- terminated arguments; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), args-*/unknown-*/bad-* scenarios",
+      "go_oracle": "./symbrowse state save; ./symbrowse version extra",
+      "expected": "Cobra-compatible acceptance, stderr and exit code",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CLI-004",
+      "seam": "inherited output flags",
+      "fixture": "--json/--output before root child, between nested commands, after final subcommand/positional, = syntax and repeats; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), flags-* scenarios",
+      "go_oracle": "./symbrowse --json config show; ./symbrowse config --json show; ./symbrowse config show --json",
+      "expected": "each accepted/rejected permutation and actual format match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CLI-005",
+      "seam": "eval input resolution",
+      "fixture": "argv expression, --stdin, --base64 and conflicting inputs; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), eval-* scenarios",
+      "go_oracle": "printf '1+1' | ./symbrowse eval --stdin --json",
+      "expected": "input precedence, validation and payload match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CLI-006",
+      "seam": "batch command execution",
+      "fixture": "mixed successful/failing commands, JSON-producing version, MCP --list-profiles, --bail and dry-run; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), batch-*/mcp-list-profiles scenarios; crates/symbrowse-cli/tests/cli_oracle_rows.rs pins the per-row scenario counts",
+      "go_oracle": "go test ./cmd/symbrowse -run 'TestBatch'; ./symbrowse mcp --list-profiles",
+      "expected": "per-item results preserve input order; nested JSON is decoded as data; --bail stops at first failure; dry-run executes no side effect",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "OUT-001",
+      "seam": "version handshake",
+      "fixture": "text, --json and --output=json",
+      "go_oracle": "./symbrowse version; ./symbrowse version --json",
+      "expected": "JSON is exactly {tool,version,schema_version} in field order and bypasses envelope",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "OUT-002",
+      "seam": "success envelope",
+      "fixture": "representative scalar, object, array and warning outputs",
+      "go_oracle": "go test ./internal/output ./cmd/symbrowse -run 'Structured|Envelope'",
+      "expected": "success/data/warnings omission, order and newline match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "OUT-003",
+      "seam": "human/YAML rendering",
+      "fixture": "all dedicated human renderers and --output yaml; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), human-*/yaml-* scenarios; crates/symbrowse-core/tests/human_output_contract.rs",
+      "go_oracle": "go test ./internal/output ./cmd/symbrowse -run 'Human|YAML|Output'",
+      "expected": "text tables, YAML, ordering and newline match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "OUT-004",
+      "seam": "error envelope and exits",
+      "fixture": "every documented error code, including flow_failed, plus unclassified fallback",
+      "go_oracle": "go test ./internal/output ./cmd/symbrowse -run 'Error|Exit'",
+      "expected": "code/message/hint/details/retry fields and mapped process exit match; flow_failed maps to software/internal",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "OUT-005",
+      "seam": "truncate-and-store",
+      "fixture": "UTF-8 text at, below and above token/character boundaries",
+      "go_oracle": "go test ./internal/budget ./internal/daemon -run 'Budget|Cache'",
+      "expected": "rune-safe head/foot marker, out_ handle, range retrieval and fail-closed behavior match",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "OUT-006",
+      "seam": "warning transport",
+      "fixture": "prompt injection and blocked-request warnings",
+      "go_oracle": "go test ./internal/output ./internal/daemon -run 'Warning|Injection|Policy'",
+      "expected": "kind/severity/message/ref/excerpt and omission rules match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "MCP-001",
+      "seam": "MCP initialize",
+      "fixture": "protocol 2024-11-05 initialize request and initialized notification",
+      "go_oracle": "printf '%s\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"fixture\",\"version\":\"0\"}}}' | ./symbrowse mcp",
+      "expected": "negotiated version, server info, capabilities and frame bytes match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "MCP-002",
+      "seam": "MCP profile registry",
+      "fixture": "core, nav, combined, all, invalid and list-profiles",
+      "go_oracle": "./symbrowse mcp --list-profiles; go test ./internal/mcp -run Profile",
+      "expected": "profile order/counts and selected tools match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "MCP-003",
+      "seam": "MCP tool metadata",
+      "fixture": "tools/list for all profiles",
+      "go_oracle": "printf initialize-and-tools-list frames | ./symbrowse mcp --tools all",
+      "expected": "tool names, aliases, descriptions, JSON Schemas and ordering match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "MCP-004",
+      "seam": "MCP daemon proxy",
+      "fixture": "one call for every registered canonical tool and alias",
+      "go_oracle": "go test ./internal/mcp -run 'Contract|Proxy|Alias'",
+      "expected": "daemon cmd/args/session mapping and transformed result match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "MCP-005",
+      "seam": "MCP tool errors",
+      "fixture": "typed fetch, daemon and generic failures",
+      "go_oracle": "go test ./internal/mcp -run 'ToolError|ErrorReachesClient'",
+      "expected": "isError tool result, text and symaira.dev/tool_error _meta fields match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "MCP-006",
+      "seam": "MCP stdio purity",
+      "fixture": "crates/symbrowse-mcp/src/proxy.rs + verified Rust MCP autostart/status/stop integration",
+      "go_oracle": "go test ./internal/mcp -run 'Stdio|Pollution|Handshake'",
+      "expected": "stdout contains only complete JSON-RPC frames; diagnostics only on stderr",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity",
+      "supplemental_process_gate": "port/harness/daemon_mcp.py: thirteen real Go/Rust MCP processes, Go MCP source hashes exactly equal the historical manifest, byte-exact existing input frames through the actual daemon, actual missing/changed-output and missing-daemon rejection controls; six native candidate receipts pending"
+    },
+    {
+      "id": "MCP-007",
+      "seam": "MCP budgets",
+      "fixture": "default 4000, override, zero, overlong snapshot/read/fetch",
+      "go_oracle": "go test ./internal/mcp -run Budget",
+      "expected": "budgeted command set, truncation and MCP cache hint match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "MCP-008",
+      "seam": "MCP protocol failures",
+      "fixture": "malformed JSON, unknown method, notification, cancellation and EOF",
+      "go_oracle": "feed raw fixture frames to ./symbrowse mcp",
+      "expected": "JSON-RPC error codes/IDs, notification silence and shutdown match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "DMN-001",
+      "seam": "daemon frame schema",
+      "fixture": "all Frame fields and success/error/warnings responses",
+      "go_oracle": "go test ./internal/daemon -run 'Protocol|Frame'",
+      "expected": "newline-delimited JSON field names, omission and response shape match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity",
+      "supplemental_process_gate": "port/harness/daemon_process_replay.py replays the sha256-pinned Go recordings migration/evidence/browse-daemon-772/linux-process-report.json (9 cases, 63 daemon requests) and original-linux-process-report.json (3 cases, 21 requests) against Rust without running Go; PID/timestamps validated, only owned roots, documented Rust mode/session extensions and the macOS directory layout projected; 3 rejecting controls per recording; 2026-11-13 macOS arm64 6/9 and 3/3 cases match (three Linux-only cases are platform-unavailable, not parity), Linux arm64 9/9 and 3/3 match (migration/evidence/browse-daemon-772/rust-only-replay-receipt-20261113.json); the browse-daemon-native workflow runs it on ubuntu-24.04, ubuntu-24.04-arm and macos-15"
+    },
+    {
+      "id": "DMN-002",
+      "seam": "daemon frame limits",
+      "fixture": "empty cmd, malformed JSON, 1MiB boundary and oversized line",
+      "go_oracle": "go test ./internal/daemon -run 'Malformed|Frame|Large'",
+      "expected": "malformed_request vs connection close and max-size behavior match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity",
+      "rust_test": "crates/symbrowse-daemon/tests/frame_limits.rs",
+      "evidence": "Go sources at 57c26c76e (protocol.go DecodeFrame, server.go serveConn/handleLine, bufio.Scanner with maxFrameBytes = 1<<20) read statically; Go is not run. Rust tests: empty cmd, malformed JSON and non-object frames get malformed_request on a still-usable connection; a 1 MiB-1 line is served; a 1 MiB line and an unterminated oversized line close the connection without a response. Two Rust divergences fixed (JSON array accepted as a frame; whitespace-only cmd rejected).",
+      "known_gap": "Go encoding/json message texts for syntax and field-type errors inside objects, and its case-insensitive key matching, are not reproduced; codes, the missing cmd text, the Go text for non-object frames and the connection behavior match."
+    },
+    {
+      "id": "DMN-003",
+      "seam": "daemon socket security",
+      "fixture": "socket directory, mode, same/different peer UID",
+      "go_oracle": "go test ./internal/daemon -run 'Peer|Socket|Permission'",
+      "expected": "0600 socket and peer rejection behavior match",
+      "comparison": "filesystem",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64"
+      ],
+      "status": "parity",
+      "rust_test": "crates/symbrowse-daemon/tests/lifecycle.rs",
+      "evidence": "Go expectations from static server_test.go TestSocketPathValidationAndMode and peer_uid_linux.go validatePeerUID (same effective UID only); Go is not run. Rust: socket mode 0600 and owned directory 0700, caller-parent mode preserved, wrong-owner stop leaves the live server, peer_uid_is_current unit table. A foreign-UID peer cannot be created without a second account, so rejection is covered by the pure UID comparison only."
+    },
+    {
+      "id": "DMN-004",
+      "seam": "daemon startup race",
+      "fixture": "dead socket, live socket and concurrent starters",
+      "go_oracle": "go test ./internal/daemon -run 'Startup|Stale|Concurrent'",
+      "expected": "lock ownership, no live unlink, stale cleanup and one winner match",
+      "comparison": "process",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64"
+      ],
+      "status": "parity",
+      "rust_test": "crates/symbrowse-daemon/tests/lifecycle.rs",
+      "evidence": "Go expectations from static server_test.go TestConcurrentStartupYieldsOneOwner and TestStaleSocketIsReplaced; Go is not run. Rust: stale_socket_is_recovered_but_live_socket_is_not_unlinked, concurrent_unix_starts_have_one_owner_and_recover_after_stop (run.py --suite daemon-races --repeat 50 = 50 rounds x 50 starters)."
+    },
+    {
+      "id": "DMN-005",
+      "seam": "daemon status/lifecycle",
+      "fixture": "start, status, idle expiry and stop",
+      "go_oracle": "go test ./internal/daemon ./cmd/symbrowse -run 'Status|Idle|Stop'",
+      "expected": "status fields, timestamps, engine/policy and socket cleanup match",
+      "comparison": "process",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64"
+      ],
+      "status": "parity",
+      "supplemental_process_gate": "port/harness/daemon_process_replay.py replays the sha256-pinned Go recordings migration/evidence/browse-daemon-772/linux-process-report.json (9 cases, 63 daemon requests) and original-linux-process-report.json (3 cases, 21 requests) against Rust without running Go; PID/timestamps validated, only owned roots, documented Rust mode/session extensions and the macOS directory layout projected; 3 rejecting controls per recording; 2026-11-13 macOS arm64 6/9 and 3/3 cases match (three Linux-only cases are platform-unavailable, not parity), Linux arm64 9/9 and 3/3 match (migration/evidence/browse-daemon-772/rust-only-replay-receipt-20261113.json); the browse-daemon-native workflow runs it on ubuntu-24.04, ubuntu-24.04-arm and macos-15"
+    },
+    {
+      "id": "DMN-006",
+      "seam": "daemon deadlines",
+      "fixture": "read timeout, operation timeout, blocked handler and disconnect",
+      "go_oracle": "go test ./internal/daemon -run 'Timeout|Deadline|Cancel'",
+      "expected": "timeout code, cancellation and connection reuse/close match",
+      "comparison": "process",
+      "platforms": [
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-15 macOS arm64 (rustc 1.98.0). Oracle: the Go sources at 57c26c76e read statically (internal/daemon/server.go serveConn/handleLine, client.go requestOnce; tests TestOperationTimeoutKeepsConnectionUsable, TestClientReadTimeoutOperationTimeout) plus the sealed capture crates/symbrowse-daemon/tests/fixtures/daemon_oracle/go_timeout.json (already replayed byte-for-byte by lifecycle.rs); Go is not run. Go semantics pinned: the read deadline is re-armed before every frame and covers the whole frame, expiry closes the connection with no response; the operation deadline answers operation_timeout 'daemon operation exceeded its timeout' and the connection stays usable; the handler is never waited for; a vanished client is only noticed on the response write. New process-level tests over a real Unix socket, crates/symbrowse-daemon/tests/deadlines.rs: 12 passed, 0 failed (idle close, deadline re-armed per frame on a reused connection, one-byte-per-100ms trickled frame cut at the read deadline, frame split inside the deadline served, read deadline does not cut a running operation, handler deaf to cancellation answered at the operation deadline with the same and a second connection still served and no second frame on late completion, cooperative handler sees is_cancelled at the deadline, 40 abandoned operations (more than the 32 workers) recover and all 40 handlers see cancellation, pipelined disconnect dispatches exactly once, shutdown cancels a blocked handler and a deaf 10 s handler without waiting, response envelope shape). Existing coverage kept: client timeout code/hint/details and no autostart retry (cancellation.rs, client_contract.rs), late completion emits no second response, production runtime cancellation and same-process restart. Fix: server read_limited_line had only the per-read socket timeout, so a peer trickling one byte per interval held a connection worker forever; it now enforces the absolute per-frame deadline of Go's SetReadDeadline (connection.rs). Rust extension kept: shutdown sets the OperationContext cancelled flag (Go's Close lets handlers finish). Commands: cargo test -p symbrowse-daemon --locked --test deadlines (12/12); cargo test --workspace --locked 452 passed, 0 failed, 3 ignored child fixtures. Platforms: the tests use only std Unix sockets and threads; ci.yml browse-native runs cargo test --workspace on ubuntu-latest and browse-daemon-native runs cargo test -p symbrowse-daemon on ubuntu-24.04, ubuntu-24.04-arm and macos-15; Linux execution was not observed locally."
+    },
+    {
+      "id": "DMN-007",
+      "seam": "session registry",
+      "fixture": "valid/invalid IDs, lexical/default roots without construction writes, ensure/list/info/touch/clear, copied refs, session isolation and restart preserving profiles",
+      "go_oracle": "go test ./internal/daemon ./internal/sessionid -run 'Session|Registry'",
+      "expected": "defaulting, order, timestamps and stable errors match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity",
+      "supplemental_process_gate": "port/harness/daemon_registry_replay.py replays the sealed Go recording symaira-state-key-final-registry.json (retention.json-pinned): 510 CLI observations (108 original including 48 invalid-session, 392 literal edge cases, 4 selected invalid-output, 6 help pairs), 20 raw frames, 8 concurrent autostart clients and 3 Go-produced persisted v3 files against a fresh Rust run; raw argv/output pairs literal, full help compared (session id is implemented), only validated owned paths/PIDs/timestamps and the macOS directory layout projected; 10 rejecting controls; also 12/12 sealed Go root-prefix --session observations; 2026-11-13 macOS arm64 and Linux arm64 match (migration/evidence/browse-daemon-772/rust-only-replay-receipt-20261113.json)"
+    },
+    {
+      "id": "DMN-008",
+      "seam": "client autostart",
+      "fixture": "missing daemon, concurrent clients, SYMBROWSE_NO_AUTOSTART, resolved config timeout/logs, bounded owned-child cleanup and pre-dispatch wrong engine/policy rejection",
+      "go_oracle": "go test ./internal/daemon ./cmd/symbrowse -run 'Autostart|Client|Engine'",
+      "expected": "spawn argv, retry window, warnings and failure classification match",
+      "comparison": "process",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "parity",
+      "supplemental_process_gate": "port/harness/daemon_registry_replay.py replays the sealed Go recording symaira-state-key-final-registry.json (retention.json-pinned): 510 CLI observations (108 original including 48 invalid-session, 392 literal edge cases, 4 selected invalid-output, 6 help pairs), 20 raw frames, 8 concurrent autostart clients and 3 Go-produced persisted v3 files against a fresh Rust run; raw argv/output pairs literal, full help compared (session id is implemented), only validated owned paths/PIDs/timestamps and the macOS directory layout projected; 10 rejecting controls; also 12/12 sealed Go root-prefix --session observations; 2026-11-13 macOS arm64 and Linux arm64 match (migration/evidence/browse-daemon-772/rust-only-replay-receipt-20261113.json)"
+    },
+    {
+      "id": "CFG-001",
+      "seam": "config precedence",
+      "fixture": "defaults, global TOML, project TOML, env and flags with conflicts; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), cfgm-* scenarios (every setting across default/global/project/env/flag)",
+      "go_oracle": "go test ./internal/config -run 'Contract|Precedence|Override'",
+      "expected": "flag > env > project > global > default for every setting",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CFG-002",
+      "seam": "XDG paths",
+      "fixture": "HOME and each XDG variable present/absent/relative; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), xdg-*/home-*/socket-* scenarios (darwin-tagged socket cases run on macOS only); crates/symbrowse-core/tests/xdg_paths.rs",
+      "go_oracle": "go test ./internal/config ./internal/daemon -run 'XDG|Path|Socket'",
+      "expected": "config/cache/state/socket defaults and path normalization match",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CFG-003",
+      "seam": "TOML parsing",
+      "fixture": "unknown keys, invalid types, arrays, empty and corrupt files",
+      "go_oracle": "go test ./internal/config -run 'TOML|Invalid|Unknown'",
+      "expected": "accepted syntax, defaults and config error text/code match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CFG-004",
+      "seam": "config show/redaction",
+      "fixture": "all sources plus secret env/key material",
+      "go_oracle": "./symbrowse config show --json",
+      "expected": "26 effective settings and sources appear; secrets never appear",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CFG-005",
+      "seam": "engine selection",
+      "fixture": "flag/env/TOML/default and unknown engine; crates/symbrowse-cli/tests/cli_oracle.rs replays crates/symbrowse-cli/tests/fixtures/cli/cli_oracle.json (1334 Go observations, recorder record_oracle.py, byte-identical re-record from the Go oracle binary; provenance in cli_oracle.provenance.json), engine-*/cfgm-engine-* scenarios; crates/symbrowse-daemon/tests/engine_propagation.rs for daemon SessionSpec propagation",
+      "go_oracle": "go test ./cmd/symbrowse ./internal/config -run 'Engine'",
+      "expected": "precedence, validation and daemon propagation match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "CFG-006",
+      "seam": "transport mode and browser-engine selection",
+      "fixture": "TOML, environment and CLI selection for static/browser and chrome/safari/firefox; omitted, conflicting, unknown and retired (compat) values; testdata/port/core/transport-selection.json, crates/symbrowse-core/tests/config_contract.rs and crates/symbrowse-cli/tests/compat_retired.rs",
+      "go_oracle": "new target contract; CFG-001 and CFG-005 remain precedence/daemon-propagation compatibility oracles",
+      "expected": "precedence and validation select one explicit transport mode and, in browser mode, one explicit engine; machine-readable config/status identifies the selected mode and engine without exposing browser profile data; unknown, conflicting or unavailable selections return typed errors and never trigger fallback; a selection of the retired `compat` mode from TOML, SYMBROWSE_MODE or --mode returns the typed `transport_retired` error (config error envelope, exit 9, details.code=transport_retired) and is never mapped to static or browser",
+      "comparison": "json-semantic",
+      "platforms": [
+        "darwin-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-15 macOS 27.2.1 arm64. Every case of testdata/port/core/transport-selection.json (9) resolves exactly or fails typed: symbrowse-core config_contract (transport_selection_fixture_resolves_exactly_or_fails_typed; transport_selection_is_explicit_and_typed_from_every_source: global TOML, project TOML, SYMBROWSE_MODE/ENGINE and flags; transport_selection_precedence_is_flag_env_project_global), symbrowse-cli transport_selection (process level via env, --mode/--engine and TOML: success reports the selected engine without profile keys; failures exit 9 with error.details.code invalid_transport_mode, engine_not_allowed or transport_retired, and a Go-oracle `invalid engine` without code for an unknown engine; daemon --mode wat refuses before binding; engine_not_advertised for an engine without its native gate is covered by the legacy.rs and runtime.rs unit tests) and compat_retired (6: retired compat from TOML, SYMBROWSE_MODE, --mode, daemon and MCP -> transport_retired, never static/browser), symbrowse-daemon transport_status (daemon.status reports mode+engine for static/chrome/firefox/safari-bidi, no profile path, no browser launched). Mode is reported by daemon.status; config show keeps its 26 Go-oracle fields (CFG-004), where engine=static is the static mode. port/harness/run.py --suite browser-transport exits 0. Linux (linux-amd64, linux-arm64) is pending its first CI run: .github/workflows/browse-firefox-native.yml and browse-chrome-native-e2e.yml now run the same cases there, so those platforms are not claimed yet. darwin-amd64 and windows-* are out of product scope (#990)."
+    },
+    {
+      "id": "STATE-001",
+      "seam": "state file versions",
+      "fixture": "Go-generated plaintext v1/v2/v3 and encrypted v1/v2/v3 fixtures",
+      "go_oracle": "go test ./internal/state -run 'Version|Migration|RoundTrip'",
+      "expected": "all old versions read; save upgrades to v3 without data loss",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "STATE-002",
+      "seam": "AES-256-GCM layout",
+      "fixture": "fixed key/nonce test vectors and tampered header/body",
+      "go_oracle": "go test ./internal/state -run 'Crypto|AAD|Tamper'",
+      "expected": "magic, header newline, nonce+ciphertext, AAD and authentication failures match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "STATE-003",
+      "seam": "state key resolution",
+      "fixture": "symvault present/absent/error, macOS security 44/other, env valid/invalid",
+      "go_oracle": "go test ./internal/state -run 'Key|Resolver'",
+      "expected": "symvault > keychain > env > none and fail-vs-absent semantics match",
+      "comparison": "process",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity",
+      "supplemental_runtime_gate": "port/harness/daemon_state_key.py: original17 startup pairs retained;31 Linux/Windows or38 Darwin pairs, six immutable v1/v2/v3 persisted fixtures with repeated read-only metadata access and exact file hashes, actual keyed cleanup/forged-selector/corrupt-later/authenticated-nonJSON observations, real Go/Core same-name overwrite warning API proof, three real executable input-mutator rejection controls. Original missing-key bridge, initial keyed cleanup and YAML failures retained. Six exact-head native receipts and independent review remain required; historical Core parity does not approve a runtime cutover. Scoped startup ownership: port/harness/daemon_state_key_ownership.py adds eight actual lifetime/normal/denial/deadline/daemon-termination/client5s cases, exited-provider stdout-holding descendants, separate same-name sibling survival, held-writer control, absence and pre-spawn selector/timeouts refusals. Original4cd orphan observations and executable archives remain failures; all six native lanes and independent review remain required."
+    },
+    {
+      "id": "STATE-004",
+      "seam": "state plaintext fallback",
+      "fixture": "no key, existing encrypted state and resolver failure",
+      "go_oracle": "go test ./internal/state ./internal/daemon -run 'Plaintext|Fallback|Downgrade'",
+      "expected": "visible key_source, warning and no silent downgrade on resolver failure match",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity",
+      "supplemental_runtime_gate": "port/harness/daemon_state_key.py: original17 startup pairs retained;31 Linux/Windows or38 Darwin pairs, six immutable v1/v2/v3 persisted fixtures with repeated read-only metadata access and exact file hashes, actual keyed cleanup/forged-selector/corrupt-later/authenticated-nonJSON observations, real Go/Core same-name overwrite warning API proof, three real executable input-mutator rejection controls. Original missing-key bridge, initial keyed cleanup and YAML failures retained. Six exact-head native receipts and independent review remain required; historical Core parity does not approve a runtime cutover. Scoped startup ownership: port/harness/daemon_state_key_ownership.py adds eight actual lifetime/normal/denial/deadline/daemon-termination/client5s cases, exited-provider stdout-holding descendants, separate same-name sibling survival, held-writer control, absence and pre-spawn selector/timeouts refusals. Original4cd orphan observations and executable archives remain failures; all six native lanes and independent review remain required."
+    },
+    {
+      "id": "STATE-005",
+      "seam": "atomic persistence",
+      "fixture": "read-only dir, symlink, interrupted write, concurrent save/load",
+      "go_oracle": "go test ./internal/state -run 'Atomic|Concurrent|Permission|Symlink'",
+      "expected": "temp/write/sync/rename behavior, permissions and original preservation match",
+      "comparison": "filesystem",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "STATE-006",
+      "seam": "state CLI lifecycle",
+      "fixture": "save/load/list/show/clear/clean/key init with isolated browser data",
+      "go_oracle": "go test ./cmd/symbrowse ./internal/daemon -run 'State|KeyInit'",
+      "expected": "JSON/text outputs, age/expiry, counts and side effects match",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SEC-001",
+      "seam": "SSRF address policy",
+      "fixture": "IPv4/IPv6 loopback, RFC1918, link-local, ULA, .local, DNS rebinding and redirects",
+      "go_oracle": "go test ./internal/policy ./internal/fetch/... -run 'SSRF|Private|Redirect|DNS'",
+      "expected": "deny/allow decisions and peer_denied details match",
+      "comparison": "network",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SEC-002",
+      "seam": "domain allowlist",
+      "fixture": "exact, subdomain, port, IDN, case, trailing dot and redirects",
+      "go_oracle": "go test ./internal/policy ./internal/engine/... -run Allowlist",
+      "expected": "normalization and deny warnings match",
+      "comparison": "network",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SEC-003",
+      "seam": "upload path guard",
+      "fixture": "allowed roots, traversal, symlink escape, relative paths and missing file",
+      "go_oracle": "go test ./internal/daemon ./cmd/symbrowse -run Upload",
+      "expected": "canonical containment, denial code and no file disclosure match",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SEC-004",
+      "seam": "download path/integrity",
+      "fixture": "testdata/port/engine/file-guards.json + docs/rust-port/file-guards.md + issue #402",
+      "go_oracle": "go test ./internal/daemon ./cmd/symbrowse -run Download",
+      "expected": "Oracle behavior is preserved for migration parity: checksum `<download-dir>/<guid>`, suggested filename is metadata only, and checksum/size mismatch is not fail-closed. Strong collision/integrity enforcement is tracked in #402.",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "accepted-difference"
+    },
+    {
+      "id": "SEC-005",
+      "seam": "prompt injection",
+      "fixture": "default/custom patterns, hidden DOM, opt-out and 100KB corpus",
+      "go_oracle": "go test ./internal/injection ./internal/daemon -run 'Injection|Boundary'",
+      "expected": "detections, excerpts, content preservation and boundary markers match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SEC-006",
+      "seam": "risk policy/guard",
+      "fixture": "every action class, confirmation, missing/slow/malformed symbrain guard",
+      "go_oracle": "go test ./internal/policy ./internal/daemon -run 'Risk|Guard|Approval'",
+      "expected": "risk class, fallback, timeout, journal and confirmation semantics match",
+      "comparison": "process",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SEC-007",
+      "seam": "secret redaction",
+      "fixture": "credentials in argv/env/config/daemon/MCP errors and logs",
+      "go_oracle": "run redaction corpus through CLI, daemon and MCP",
+      "expected": "no secret bytes appear on stdout/stderr/files; error classes remain useful",
+      "comparison": "bytes",
+      "platforms": [
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-15 macOS arm64 (rustc 1.98.0). One synthetic corpus of 15 credential vectors (URL userinfo password; URL query token and api_key; argv password=... assignment; argv URL with password; CDP endpoint password via env and via config.toml; secret and adjacent secret line in a syntactically broken config.toml; invalid encryption key; valid 64-hex encryption key; proxy URL password in HTTP(S)_PROXY/ALL_PROXY; MCP method name, tool name and tool argument) is driven through the real symbrowse binary: 16 process runs covering CLI parse errors, read/open/goto and --json against an autostarted static-engine daemon, journal tail, config show (env, TOML, broken TOML, typed TOML), daemon startup with a bad key, `symbrowse mcp --tools all` over stdio with 9 JSON-RPC requests (open/read/fetch_url/fetch_batch/fill errors, unknown tool, unknown method) and daemon stop. Every captured stdout/stderr and every regular file under the isolated HOME/XDG roots (journal, daemon.log, cache, state) is scanned for each secret byte sequence; crates/symbrowse-cli/tests/secret_redaction.rs, 2 passed (the second plants each secret in stdout, stderr and a file to prove the scanner sees all 15). Run against the unfixed tree the corpus test fails, so it is not vacuous. Leaks found and fixed at the root: (1) the action journal wrote URL userinfo passwords and ?token=/&api_key= values verbatim (url_before, url_after, args strings) -> journal.rs scrubs them; (2) config show printed the CDP endpoint userinfo password from env and TOML -> masked in show_fields; (3) TOML parse errors quoted the offending source lines and rejected values -> one-line 'TOML parse error at line L, column C: <class>' without source or value; (4) CLI errors echoed argv (unknown command \"password=...\", URLs with passwords) -> main.rs scrubs stderr and the stdout of failed runs with the new narrow symbrowse_core::secret_text::scrub (URL userinfo and secret-named name=value pairs only, so 'auth login: ...' and 'unknown flag: --token' stay intact); (5) MCP 'Unknown tool' / 'Method not found' echoed the name -> redact_str; (6) fetch_batch failed items echoed the target URL -> scrubbed. Error classes stay asserted: exit codes 2/1/9, 'unknown command \"password=[REDACTED]\" for \"symbrowse\"', 'request failed' with the host and path, tool_error code operation_failed, JSON-RPC -32601 with the 'Unknown tool:'/'Method not found:' prefix, 'TOML parse error at line 2, column N', 'key must be a 64-character hex string', cdp_endpoint=http://dev:[REDACTED]@127.0.0.1:9. Accepted scope: a successful result that echoes the URL the caller itself supplied (read/open final_url, frontmatter url) is data, not a diagnostic, and is unchanged; arbitrary non-credential-shaped text pasted into a flag value is not detectable. Commands: cargo test -p symbrowse-cli --locked --test secret_redaction (2/2); cargo test -p symbrowse-core --lib secret_text (2/2); cargo test --workspace --locked 452 passed, 0 failed, 3 ignored. Platforms: process tests use only the built binary, temp dirs and the static engine; ci.yml browse-native runs cargo test --workspace on ubuntu-latest; Linux execution was not observed locally."
+    },
+    {
+      "id": "FETCH-001",
+      "seam": "HTTP profile selection",
+      "fixture": "chrome/firefox/opera/safari/edge/ios/honest/random/unknown; Rust slice: crates/symbrowse-fetch/tests/{http,retry,robots}.rs; #773 real frozen-Go/native process corpus and original controls; partial slice only, native six-target CI and complete pipeline parity pending (adr-honest-fetch-control-773.md) ; #773 macOS arm64 fetch p95 value gate vs fixed 6.4834 ms Go-baseline ceiling: Rust release p95 0.568/0.628/0.689 ms over three 30-sample runs (port/evidence/fetch-control-773/macos-fetch-p95; local only, Linux/native CI rows pending)",
+      "go_oracle": "go test ./internal/fetch/fetch -run Profile",
+      "expected": "Accepted difference (maintainer decision 2026-11-16, #779): profile parsing and the unknown->chrome warning match Go (11 cases, frozen-Go vs Rust). The random domain resolution and the non-honest presets depend on the retired impersonation transport (FETCH-002) and are absent by design.",
+      "comparison": "network",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "accepted-difference"
+    },
+    {
+      "id": "FETCH-002",
+      "seam": "legacy Go compatibility transport (retired)",
+      "fixture": "TLS ClientHello plus HTTP/2 settings/header order capture for six profiles",
+      "go_oracle": "run Go oracle against hermetic packet-signature fixture",
+      "expected": "Retired 2026-11-03 (Daniel-approved): the Go/AzureTLS compat transport and its NDJSON sidecar are removed from the Rust product. The pinned six-profile AzureTLS wire fingerprint is no longer a product contract; the row is kept as an accepted difference. Historical evidence stays under port/evidence and docs/rust-port/rust009-tls-results.json.",
+      "comparison": "network",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "accepted-difference"
+    },
+    {
+      "id": "FETCH-009",
+      "seam": "transport-mode selection",
+      "fixture": "static, browser and (retired) compat selections; omitted/unknown mode; unavailable requested engine; #773 real frozen-Go/native process corpus and original controls; partial slice only, native six-target CI and complete pipeline parity pending (adr-honest-fetch-control-773.md) ; #773 macOS arm64 fetch p95 value gate vs fixed 6.4834 ms Go-baseline ceiling: Rust release p95 0.568/0.628/0.689 ms over three 30-sample runs (port/evidence/fetch-control-773/macos-fetch-p95; local only, Linux/native CI rows pending); 2026-11-16 macOS arm64: port/evidence/fetch-control-773/rows-779-macos-arm64 (fresh run of the frozen-Go dcddcef0 process corpus against the current Rust tree: 251/251 matched, mutants rejected) plus cargo test -p symbrowse-fetch --all-targets (control_contract.rs static-selection and typed-unavailable cases; crates/symbrowse-cli/tests/transport_selection.rs, compat_retired.rs)",
+      "go_oracle": "new target contract; retain FETCH-001/FETCH-002 as compatibility oracles where applicable",
+      "expected": "each request selects exactly one declared mode: static uses the Rust HTTP stack, browser uses the requested real local engine; the retired compat mode returns the typed `transport_retired` error; selection is reported in machine-readable metadata and never silently falls back between modes or engines",
+      "comparison": "json-semantic",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FETCH-010",
+      "seam": "static transport honesty",
+      "fixture": "hermetic HTTP/DNS/proxy corpus with static-mode metadata; #773 real frozen-Go/native process corpus and original controls; partial slice only, native six-target CI and complete pipeline parity pending (adr-honest-fetch-control-773.md); raw HTTP-proxy absolute-form URI/TLS/auth/body ownership supplementary gate fetch_control_raw_proxy.py; byte-preserving proxy Basic and caller append order verified by fetch_control_proxy_auth.py (HTTP/HTTPS owned peers, env routing, enforcing credentials; origin/CONNECT/SOCKS auth remains outside this correction); E011 separately asserts automatic Referer fragment removal and unchanged explicit caller Referer ; #773 macOS arm64 fetch p95 value gate vs fixed 6.4834 ms Go-baseline ceiling: Rust release p95 0.568/0.628/0.689 ms over three 30-sample runs (port/evidence/fetch-control-773/macos-fetch-p95; local only, Linux/native CI rows pending); 2026-11-16 macOS arm64: port/evidence/fetch-control-773/rows-779-macos-arm64 (fresh run of the frozen-Go dcddcef0 process corpus against the current Rust tree: 251/251 matched, mutants rejected) plus cargo test -p symbrowse-fetch --all-targets (static_controls.rs, raw-proxy and proxy-auth comparisons in the same directory)",
+      "go_oracle": "new target contract; FETCH-003 through FETCH-008 remain the semantic oracle",
+      "expected": "static mode makes no browser-identity or TLS/HTTP2 impersonation claim; it preserves declared HTTP semantics, redirect policy, cookie-session behavior and typed errors without fabricating browser-only state",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FETCH-011",
+      "seam": "compat sidecar protocol and lifecycle (retired)",
+      "fixture": "retired: the Rust compat sidecar client (symbrowse-compat) was removed; port/harness/cases/compat-sidecar.json is retained as historical evidence only",
+      "go_oracle": "pinned Go browser-profile transport plus a hermetic sidecar fixture server",
+      "expected": "Retired 2026-11-03 (Daniel-approved): the Go/AzureTLS compat transport and its NDJSON sidecar are removed from the Rust product. The Rust product never spawns or references the Go sidecar; selecting compat returns the typed `transport_retired` error (see CFG-006) and does not select another transport.",
+      "comparison": "process",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "accepted-difference"
+    },
+    {
+      "id": "FETCH-003",
+      "seam": "HTTP semantics",
+      "fixture": "methods, headers, body, gzip/br/zstd, charset, limits and content types; Rust slice: crates/symbrowse-fetch/tests/{http,retry,robots}.rs; #773 real frozen-Go/native process corpus and original controls; partial slice only, native six-target CI and complete pipeline parity pending (adr-honest-fetch-control-773.md); raw HTTP-proxy absolute-form URI/TLS/auth/body ownership supplementary gate fetch_control_raw_proxy.py; byte-preserving proxy Basic and caller append order verified by fetch_control_proxy_auth.py (HTTP/HTTPS owned peers, env routing, enforcing credentials; origin/CONNECT/SOCKS auth remains outside this correction); E011 separately asserts automatic Referer fragment removal and unchanged explicit caller Referer ; #773 macOS arm64 fetch p95 value gate vs fixed 6.4834 ms Go-baseline ceiling: Rust release p95 0.568/0.628/0.689 ms over three 30-sample runs (port/evidence/fetch-control-773/macos-fetch-p95; local only, Linux/native CI rows pending); 2026-11-16 macOS arm64: port/evidence/fetch-control-773/rows-779-macos-arm64 (fresh run of the frozen-Go dcddcef0 process corpus against the current Rust tree: 251/251 matched, mutants rejected) plus cargo test -p symbrowse-fetch --all-targets (http.rs)",
+      "go_oracle": "go test ./internal/fetch/fetch -run 'Fetch|Decode|Charset|Body'",
+      "expected": "status, headers, decoded UTF-8 body, protocol and size errors match",
+      "comparison": "network",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FETCH-004",
+      "seam": "redirect/proxy/cookies",
+      "fixture": "redirect chain/loop, cross-host policy, HTTP/SOCKS proxy and named cookie jar; Rust slice: crates/symbrowse-fetch/tests/{http,retry,robots}.rs; #773 real frozen-Go/native process corpus and original controls; partial slice only, native six-target CI and complete pipeline parity pending (adr-honest-fetch-control-773.md); raw HTTP-proxy absolute-form URI/TLS/auth/body ownership supplementary gate fetch_control_raw_proxy.py; byte-preserving proxy Basic and caller append order verified by fetch_control_proxy_auth.py (HTTP/HTTPS owned peers, env routing, enforcing credentials; origin/CONNECT/SOCKS auth remains outside this correction); E011 separately asserts automatic Referer fragment removal and unchanged explicit caller Referer ; #773 macOS arm64 fetch p95 value gate vs fixed 6.4834 ms Go-baseline ceiling: Rust release p95 0.568/0.628/0.689 ms over three 30-sample runs (port/evidence/fetch-control-773/macos-fetch-p95; local only, Linux/native CI rows pending); 2026-11-16 macOS arm64: port/evidence/fetch-control-773/rows-779-macos-arm64 (fresh run of the frozen-Go dcddcef0 process corpus against the current Rust tree: 251/251 matched, mutants rejected) plus cargo test -p symbrowse-fetch --all-targets (http.rs redirects, proxy, named cookie jar; SOCKS5 and named jars are Rust behaviour tests only, the Go honest client has neither)",
+      "go_oracle": "go test ./internal/fetch/fetch -run 'Redirect|Proxy|Cookie|Session'",
+      "expected": "hop policy, final URL, cookie persistence and proxy behavior match; intentional E011 automatic Referer fragment sanitization is separately asserted against actual Go bytes, never accepted as ordinary equality",
+      "comparison": "network",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FETCH-005",
+      "seam": "robots/retry/rate limit",
+      "fixture": "allow/disallow, matching UA, 408/429/5xx, Retry-After and circuit breaker; Rust slice: crates/symbrowse-fetch/tests/{http,retry,robots}.rs; #773 real frozen-Go/native process corpus and original controls; partial slice only, native six-target CI and complete pipeline parity pending (adr-honest-fetch-control-773.md) ; #773 macOS arm64 fetch p95 value gate vs fixed 6.4834 ms Go-baseline ceiling: Rust release p95 0.568/0.628/0.689 ms over three 30-sample runs (port/evidence/fetch-control-773/macos-fetch-p95; local only, Linux/native CI rows pending); 2026-11-16 macOS arm64: port/evidence/fetch-control-773/rows-779-macos-arm64 (fresh run of the frozen-Go dcddcef0 process corpus against the current Rust tree: 251/251 matched, mutants rejected) plus cargo test -p symbrowse-fetch --all-targets (retry.rs, robots.rs) and the pinned Go retry/backoff/robots cases of port/fixtures/fetch/control.json replayed by control_contract.rs",
+      "go_oracle": "go test ./internal/fetch/... -run 'Robots|Retry|Backoff|Circuit|Rate'",
+      "expected": "request order, deterministic delays and retryable classification match",
+      "comparison": "network",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FETCH-006",
+      "seam": "HTML to document",
+      "fixture": "full static corpus including malformed HTML, shadow-like markup, JSON-LD and languages",
+      "go_oracle": "go test ./internal/fetch/... -run 'Render|DOM|Semantic|JSONLD|Conformance'",
+      "expected": "title/lang/schema, cleanup, links, markdown and metadata match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FETCH-007",
+      "seam": "relevance/truncation/cache",
+      "fixture": "BM25 query/top_k, selectors, raw, frontmatter, no-cache and store_full_text",
+      "go_oracle": "go test ./internal/fetch/... ./internal/daemon -run 'Relevance|Selector|Cache|Frontmatter|Truncat'",
+      "expected": "section order, budgets, cache IDs, metadata and output bytes match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FETCH-008",
+      "seam": "batch/Wayback/recovery",
+      "fixture": "1/20/21 URLs, concurrency/failures/order, snapshots, 404/410 recovery and fallback",
+      "go_oracle": "go test ./internal/fetch/... ./internal/mcp -run 'Batch|Wayback|Recovery'",
+      "expected": "bounded concurrency, input order, partial failures and candidate schema match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "ENG-001",
+      "seam": "engine capabilities",
+      "fixture": "chrome/static/safari-attach/safari-bidi before and after launch",
+      "go_oracle": "go test ./internal/engine/... ./cmd/symbrowse -run 'Capabilities|EngineInfo'",
+      "expected": "kind/launch_mode/interfaces/unsupported sorted partition match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "ENG-002",
+      "seam": "Chrome launch/attach",
+      "fixture": "docs/rust-port/rust011-cdp-probe.json + docs/rust-port/rust011-cdp-feasibility.md",
+      "go_oracle": "go test ./internal/engine/chrome ./internal/engine/doctor -run 'Launch|Attach|Discover|Timeout'",
+      "expected": "Accepted difference (maintainer decision 2026-11-16, #779): the Rust launcher passes every privacy and security switch of the Go chromeArgs (no-first-run, no-default-browser-check, disable-background-networking, disable-component-update, disable-domain-reliability, disable-features=OptimizationHints,MediaRouter, disable-sync, disable-webrtc under an active allowlist, disable-dev-shm-usage always, no-sandbox and disable-gpu as root) and retries a failed launch up to three times like the Go endpoint loop. The remaining argv differs because chromiumoxide adds its own defaults and discovers the endpoint itself; exact argv parity would need a launch redesign and is not a product contract. Evidence: crates/symbrowse-engine-chrome/tests/launch_args.rs reads the switches back from the running browser (Browser.getBrowserCommandLine).",
+      "comparison": "process",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "accepted-difference"
+    },
+    {
+      "id": "ENG-003",
+      "seam": "navigation/runtime/AX",
+      "fixture": "testdata/port/engine/engine-neutral.json + issue #401",
+      "go_oracle": "go test ./internal/engine/chrome ./e2e -run 'Navigate|Evaluate|AX|Smoke'",
+      "expected": "frame/loader/error fields, JSON values and AX payload semantics match Rust applies ref replacement atomically; the pinned Go oracle can chain colliding replacements nondeterministically (#401).",
+      "comparison": "json-semantic",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "accepted-difference"
+    },
+    {
+      "id": "ENG-004",
+      "seam": "stable refs/snapshots",
+      "fixture": "17 registered fixture routes, diff, subtree/depth/interactive/compact/urls",
+      "go_oracle": "go test ./internal/engine -run 'StableRefsAndSnapshotDiffBenchmark|Snapshot|Ref'",
+      "expected": "stable @refs, tombstones, rendering, ref retention and diff classification match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "ENG-005",
+      "seam": "interaction and inspection",
+      "fixture": "click/dblclick/fill/type/press/focus/hover/select/check/scroll/find/get/is; Rust slice: crates/symbrowse-engine-chrome/tests/full.rs plus opt-in native Chrome smoke",
+      "go_oracle": "go test ./internal/engine/... ./cmd/symbrowse -run 'Interaction|Inspection|Find|Wait'",
+      "expected": "selector/@ref resolution, events, waits, result fields and errors match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "ENG-006",
+      "seam": "tabs/frames/dialogs",
+      "fixture": "nested frames, multiple tabs, popups and manual/auto JS dialogs; Rust slice: crates/symbrowse-engine-chrome/tests/full.rs plus opt-in native Chrome smoke",
+      "go_oracle": "go test ./internal/engine/... ./internal/flows -run 'Tab|Frame|Dialog'",
+      "expected": "IDs, active selection, event order and unsupported failures match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "ENG-007",
+      "seam": "network/file/screenshot/a11y",
+      "fixture": "requests/HAR/mock/offline, uploads/downloads, PNG/JPEG/full/selector, axe; Rust slice: crates/symbrowse-engine-chrome/tests/full.rs plus opt-in native Chrome smoke",
+      "go_oracle": "go test ./internal/engine/... ./cmd/symbrowse -run 'Network|Upload|Download|Screenshot|A11y'",
+      "expected": "events, artifacts, image bytes/metadata and audit schema match",
+      "comparison": "filesystem",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "ENG-008",
+      "seam": "Safari engines",
+      "fixture": "attach via Apple Events and isolated safaridriver BiDi lifecycle/capabilities",
+      "go_oracle": "go test ./internal/engine/safari ./internal/engine/safaribidi",
+      "expected": "requested Safari uses local Safari only; launch/attach, navigation, errors, cleanup and capability truth match, while unavailable Remote Automation prerequisites return typed errors without Chrome, Firefox, static or compat substitution",
+      "comparison": "process",
+      "platforms": [
+        "darwin-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-15 macOS 27.2.1 arm64, Safari 27.2: native gate passed (target/native-evidence/safari.json status=passed, test_exit_code=0); sealed Go-oracle recording 652453d1 replays (contract_fixture 3/3). darwin-amd64 is out of product scope (#990)."
+    },
+    {
+      "id": "ENG-009",
+      "seam": "real-browser transport class",
+      "fixture": "local Chrome, Safari and Firefox navigation fixture with redirect, JavaScript, cookies, storage, response capture, timeout and cleanup probes",
+      "go_oracle": "new target contract; existing engine fixtures remain capability oracles",
+      "expected": "browser mode starts or attaches only to the explicitly requested installed engine and uses that engine's own network stack and browser state; it reports the selected engine and detected version, preserves browser-specific capability truth and returns a typed unavailable/precondition error rather than substituting a different engine or compat mode",
+      "comparison": "process",
+      "platforms": [
+        "darwin-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-15 macOS 27.2.1 arm64, Chrome 156.0.8078.80 and Firefox 160.0: python3 port/harness/run.py --suite browser-transport --native-targets exit 0, 30 verified cases (8 Firefox adapter, 9 Chrome and 9 Firefox daemon corpus, 2 typed-unavailable, Safari bundle-version info, Safari corpus recorded as skipped; target/native-evidence/browser-transport.json). One shared corpus (crates/symbrowse-daemon/tests/engine_native_corpus.rs + tests/common/corpus_fixture.rs) runs through the production daemon against each explicitly requested engine: selected engine and detected version (engine.info; Chrome Browser.getVersion, Firefox BiDi session.new browserVersion, both cross-checked against the executable's --version), redirect, JavaScript (policy-approved eval), cookies (HTTP Set-Cookie, script cookie, daemon-set cookie sent by the engine's own network stack with its own User-Agent), storage, response capture, capability truth (Chrome FileTransfer/NetworkEvents; Firefox NetworkEvents only, download/upload/downloads.list/network.har typed `unsupported`), timeout (typed operation_timeout) and cleanup (no process of the corpus survives). An uninstalled/unusable explicit executable returns the typed engine_unavailable error for chrome and firefox, the daemon keeps reporting the requested engine and nothing is launched or substituted. Safari: corpus_safari_guarded was SKIPPED with reason 'normal Safari is running; refusing to automate the user's session' (the user's Safari was never quit, killed or automated); engine.info reads the installed Safari bundle version without launching it (safari_info_reports_the_installed_version_without_touching_safari); Safari's own native gate is recorded under ENG-008. Linux (linux-amd64, linux-arm64) is pending its first CI run: .github/workflows/browse-firefox-native.yml and browse-chrome-native-e2e.yml now run the same cases there, so those platforms are not claimed yet. darwin-amd64 and windows-* are out of product scope (#990)."
+    },
+    {
+      "id": "ENG-010",
+      "seam": "Firefox launch/attach and BiDi",
+      "fixture": "Firefox WebDriver/BiDi lifecycle, navigation, cookies/storage, JavaScript, downloads/response capture, timeout and cleanup corpus",
+      "go_oracle": "new target contract with browser-mode fixture server and Firefox-native evidence",
+      "expected": "Firefox is a first-class requested browser engine, using local Firefox through its native automation surface; supported capabilities pass executable native cases and unsupported capabilities fail explicitly without Chrome, Safari or compat substitution",
+      "comparison": "process",
+      "platforms": [
+        "darwin-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-15 macOS 27.2.1 arm64, Firefox 160.0 (BiDi launched directly, no geckodriver): crates/symbrowse-engine-firefox/tests/native.rs passes 8 PARITY_CASEs under SYMBROWSE_E2E=1 (lifecycle-version, navigation-javascript incl. exception text, cookies via BiDi storage incl. a cookie sent by Firefox's own stack, storage, response-capture via network.responseCompleted, typed-unsupported, timeout -> FirefoxError::Timeout, cleanup with no surviving Firefox process); the production-daemon corpus (ENG-009) passes the same loopback fixture for Firefox. Supported: lifecycle, navigation, cookies, storage, JavaScript, response capture (NetworkEvents advertised only after this native case), screenshot, tabs/frames. Unsupported and explicit (typed `unsupported`, no Chrome/Safari/compat substitution): downloads/file transfer, uploads, HAR, dialogs, press. A missing Firefox is the typed Unavailable/engine_unavailable error. Linux (linux-amd64, linux-arm64) is pending its first CI run: .github/workflows/browse-firefox-native.yml and browse-chrome-native-e2e.yml now run the same cases there, so those platforms are not claimed yet. darwin-amd64 and windows-* are out of product scope (#990)."
+    },
+    {
+      "id": "FLOW-001",
+      "seam": "flow schema/parser",
+      "fixture": "valid/minimal/full/unknown/malformed YAML and variable inputs",
+      "go_oracle": "go test ./internal/flows ./cmd/symbrowse -run 'Schema|Discovery|Validate|Input'",
+      "expected": "accepted grammar, defaults, line-accurate errors and discovery order match",
+      "comparison": "bytes",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FLOW-002",
+      "seam": "flow execution",
+      "fixture": "dry-run and real deterministic multi-step flows with assertions",
+      "go_oracle": "go test ./internal/flows ./cmd/symbrowse -run 'Runner|E2E|DryRun'",
+      "expected": "risk plan, step order, aborts, outputs and side effects match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FLOW-003",
+      "seam": "flow record/replay",
+      "fixture": "start/status/stop draft, trace export/replay and mutation",
+      "go_oracle": "go test ./internal/flows ./internal/trace ./cmd/symbrowse -run 'Record|Trace|Replay'",
+      "expected": "canonical artifacts, mutation detection and replay results match",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "FLOW-004",
+      "seam": "public Go formflow API and form automation runtime",
+      "fixture": "normal, hostile, captcha, confirmation and field fallback corpus",
+      "go_oracle": "go test ./formflow -count=1",
+      "expected": "exported Go API shape remains available until consumers migrate; pacing, risk classes, outcome codes, evidence and hard stops match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SES-001",
+      "seam": "session control lifecycle",
+      "fixture": "agent->human handoff, resume confirmation, timeout, inactive and completion",
+      "go_oracle": "go test ./internal/session ./cmd/symbrowse -run 'Lifecycle|Handoff|Resume'",
+      "expected": "state transitions, hard-stop metadata and no implicit takeover match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity",
+      "rust_test": "crates/symbrowse-core/tests/session_lifecycle.rs"
+    },
+    {
+      "id": "SES-002",
+      "seam": "cookies/storage",
+      "fixture": "origin-scoped cookies/local/session storage list/get/set/clear",
+      "go_oracle": "go test ./internal/daemon ./cmd/symbrowse -run 'Cookie|Storage'",
+      "expected": "origin scope, ordering, values, validation and mutation match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SES-003",
+      "seam": "journal/watch",
+      "fixture": "mixed-risk actions, tail/show/live watch, truncation and cancellation",
+      "go_oracle": "go test ./internal/journal ./internal/daemon ./cmd/symbrowse -run 'Journal|Watch'",
+      "expected": "JSONL bytes, sequence/order, redaction and stream shutdown match",
+      "comparison": "filesystem",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SES-004",
+      "seam": "OOB channel",
+      "fixture": "no notifier, delivered/failed/timeout messages and status",
+      "go_oracle": "go test ./internal/oob ./internal/daemon ./cmd/symbrowse -run OOB",
+      "expected": "fallback, status fields, timeout and errors match",
+      "comparison": "process",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SES-005",
+      "seam": "auth login",
+      "fixture": "symvault absent/error/success and varied login-form fixtures",
+      "go_oracle": "go test ./internal/daemon ./cmd/symbrowse -run Auth",
+      "expected": "runtime discovery, no plaintext persistence, field detection and errors match",
+      "comparison": "process",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "SES-006",
+      "seam": "settings/profiles",
+      "fixture": "device list and each viewport/device/geo/offline/header/media/UA mutation",
+      "go_oracle": "go test ./internal/engine/... ./cmd/symbrowse -run 'Settings|Profiles|Viewport|Device|Geo|Headers'",
+      "expected": "validation, forbidden headers, persistent session effect and output match",
+      "comparison": "json-semantic",
+      "platforms": [
+        "all"
+      ],
+      "status": "parity"
+    },
+    {
+      "id": "REL-001",
+      "seam": "native targets",
+      "fixture": "release builds and smoke tests on six target tuples",
+      "go_oracle": "native CI builds then symbrowse version --json and help smoke",
+      "expected": "all configured targets run natively with no dynamic project runtime dependency",
+      "comparison": "process",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-16, release.yml run 43943112828 (tag v0.15.0): `build (linux/amd64)`, `build (linux/arm64)` and `build (darwin/arm64)` each built symbrowse natively and passed `Package and smoke-test the archives` (scripts/rust-release/smoke.py --product symbrowse: version, help, native flag validation) on its own runner. The published darwin_arm64 binary runs here and prints `symbrowse 0.15.0`. Current Rust-only release contract: docs/rust-port/rust016-release-gates.md (three targets per #990, no Go fallback per #1003/#782); the six-target and Go-v0.8.0 wording above is historical."
+    },
+    {
+      "id": "REL-002",
+      "seam": "archive layout",
+      "fixture": "v0.8.0 release assets as oracle",
+      "go_oracle": "gh release download v0.8.0; inspect archives",
+      "expected": "names, tar.gz/zip formats and LICENSE/README/AGENTS/binary layout match",
+      "comparison": "filesystem",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-16, published v0.15.0 assets read back: symbrowse_0.15.0_{darwin_arm64,linux_amd64,linux_arm64}.tar.gz, each holding exactly AGENTS.md, LICENSE, README.md and symbrowse (tar -tzf). Current Rust-only release contract: docs/rust-port/rust016-release-gates.md (three targets per #990, no Go fallback per #1003/#782); the six-target and Go-v0.8.0 wording above is historical."
+    },
+    {
+      "id": "REL-003",
+      "seam": "checksums/signatures/SBOM",
+      "fixture": "checksums.txt, cosign sig/pem and per-archive SPDX SBOM",
+      "go_oracle": "download v0.8.0 assets and verify",
+      "expected": "asset naming, SHA-256 lines, keyless signatures and SBOM attachment match",
+      "comparison": "filesystem",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-16, v0.15.0 read back locally: the three archive sha256 values equal their lines in the signed checksums.txt; `cosign verify-blob` with identity https://github.com/danieljustus/symaira-brain/.github/workflows/release.yml@refs/tags/v0.15.0 and issuer https://token.actions.githubusercontent.com: Verified OK for all three archives and for checksums.txt; each archive has a CycloneDX `<archive>.sbom.json` with its own .sig/.pem (CycloneDX replaces the Go-era SPDX per the current contract). Current Rust-only release contract: docs/rust-port/rust016-release-gates.md (three targets per #990, no Go fallback per #1003/#782); the six-target and Go-v0.8.0 wording above is historical."
+    },
+    {
+      "id": "REL-004",
+      "seam": "macOS signing/notarization",
+      "fixture": "amd64 and arm64 release binaries",
+      "go_oracle": "codesign --verify --deep --strict; spctl; xcrun stapler validate where applicable",
+      "expected": "Developer ID hardened-runtime signature and notarization pass",
+      "comparison": "manual-gate",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64"
+      ],
+      "status": "parity",
+      "evidence": "2026-11-16, published v0.15.0 darwin_arm64 binary: codesign Identifier com.symaira.browse.cli, flags 0x10000(runtime), Authority Developer ID Application: Daniel Justus (M4744F3TAA); `spctl -a -t install`: accepted, source=Notarized Developer ID (bare Mach-O, so no stapled ticket). release.yml run 43943112828 (tag v0.15.0) step `Sign, notarize and repackage the darwin binaries` succeeded. amd64 is out of scope (#990). Current Rust-only release contract: docs/rust-port/rust016-release-gates.md (three targets per #990, no Go fallback per #1003/#782); the six-target and Go-v0.8.0 wording above is historical."
+    },
+    {
+      "id": "REL-005",
+      "seam": "Homebrew and runtime upgrade",
+      "fixture": "generated Formula plus upgrade check/apply success, signature failure, wrong asset and rollback",
+      "go_oracle": "go test ./cmd/symbrowse -run 'Upgrade'; brew install/test/upgrade in clean prefixes",
+      "expected": "Accepted difference (coordinator decision 2026-11-17, run gcc-20261116-215106, following the #1062 release design): symbrowse ships in the symaira-brain release and has no Homebrew formula of its own (Formula/symbrowse.rb in danieljustus/homebrew-tap stays the deprecated Go v0.8.0 formula whose deprecation notice points to symaira-brain); `symbrain setup` installs it from the pinned, cosign-verified managed manifest. `symbrowse upgrade` keeps Go's release selection (latest stable non-draft release, major-zero guard, 24 h cache), checksum verification against checksums.txt, atomic swap with backup and rollback and Homebrew guidance, with three deliberate differences: it reads the symaira-brain release and selects only `symbrowse_<version>_<os>_<arch>.tar.gz`; it installs the archive's `symbrowse` member (Go swapped the asset in unextracted); and installs under ~/.symaira/bin get `symbrain setup` guidance instead of a self-update.",
+      "comparison": "process",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64"
+      ],
+      "status": "accepted-difference",
+      "evidence": "2026-11-17: crates/symbrowse-cli/tests/upgrade_check_native.rs covers check from cache, apply of a bare asset, apply from a brain-release archive listed after a same-platform symbrain archive and a .sig decoy (no staging leftovers), checksum mismatch leaving the binary untouched, and the symbrain-managed deferral; src/upgrade/archive.rs unit tests cover the ustar reader (release layout, ./ prefix, directories, GNU long names, missing member, size limit, truncation). Live on macOS 27.2.1 arm64: a dev build copied to an isolated HOME/bin ran `upgrade --check` (found v0.15.0 at https://github.com/danieljustus/symaira-brain/releases/tag/v0.15.0) and `upgrade`, which installed a binary byte-identical to the symbrowse member of symbrowse_0.15.0_darwin_arm64.tar.gz (sha256 5ee9eaae...52c1, Identifier com.symaira.browse.cli) that reports version 0.15.0. Before this change every macOS check failed: the client demanded TLS 1.3, which native-tls (Secure Transport) cannot negotiate; the floor is now TLS 1.2 on macOS and stays TLS 1.3 elsewhere."
+    },
+    {
+      "id": "REL-006",
+      "seam": "dual implementation rollback",
+      "fixture": "Go-default, Rust opt-in, Rust-default, forced Go and missing sibling binary",
+      "go_oracle": "run launcher matrix with isolated PATH and SYMBROWSE_IMPL",
+      "expected": "Accepted difference (maintainer decision 2026-10-30 in #782, Go removed in #1003): there is no Go implementation to select or fall back to, so the SYMBROWSE_IMPL selection and the last-known-good Go path do not exist. Rollback means the previous Rust release (docs/rust-port/rust016-release-gates.md).",
+      "comparison": "process",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "accepted-difference"
+    },
+    {
+      "id": "PERF-001",
+      "seam": "CLI startup/RSS",
+      "fixture": "paired 30-run release-mode version/help/config distributions",
+      "go_oracle": "run neutral benchmark harness against symbrowse-go and symbrowse-rs",
+      "expected": "Rust p95 latency <=110% Go and median RSS <=80% Go if RSS is claimed",
+      "comparison": "manual-gate",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "todo",
+      "evidence": "2026-11-15 measured, NOT met (row stays todo): docs/rust-port/perf-2026-11-15.json. Rust release binary f16376bb (10,430,256 B) at 509deacd1 on macOS 27.2.1 arm64 (Apple M4 Pro), 2 sessions x 8 rounds x 30 runs (+5 warmup) per workload, vs frozen baseline.json p95 x 1.10 (Go not run). Median RSS passes (8.7-9.4 MB vs 25.4-26.7 MB Go, -64..-66%). p95 median-of-rounds vs limit: config-show-json 12.9/18.3 ms vs 42.4 pass, mcp-initialize-list 15.1/27.9 vs 38.2 pass, root-help 11.1/16.4 vs 14.3 (pass in session 1, fail in session 2), version-json 14.6/35.5 vs 9.92 FAIL; quietest rounds 8.3-11.5 ms, at the limit within noise. Host was shared with parallel cargo builds (load 7.6-26; /bin/echo control median varied 2.6-13.2 ms), so the p95 gate is not demonstrable here; needs an idle host or native CI. Linux: no workflow measures this row. 2026-11-16 native CI, row stays todo: docs/rust-port/perf-2026-11-16-ci.json (raw: port/evidence/perf-2026-11-16-ci/, run 43970380636 at 8e1898c82). linux-amd64 / linux-arm64 (idle GitHub runners, load 2.8-3.6, /bin/echo p95 0.4-0.9 ms): all four CLI workloads pass p95 in 8/8 rounds, median-of-rounds 1.9-2.2 ms / 3.2-3.6 ms vs 9.92-42.4 ms limits (ratio 0.05-0.37); this is indicative only, because the Go baseline is darwin-arm64. darwin-arm64 (GitHub macos runner, load 22-33, /bin/echo control p95 6.9-13.6 ms, i.e. spawning /bin/echo alone is at the 9.92 ms version-json limit): version-json 17.96 ms (0/8 rounds), root-help 19.08 ms (1/8) fail, config-show-json 18.83 ms and mcp-initialize-list 19.34 ms pass; median RSS 0.21-0.23 of Go passes. The hosted macOS runner is not the idle host the 2026-11-16 decision asks for, so the darwin p95 gate is still undemonstrated. Remaining: run port/bench/perf_evidence.py + perf_verdict.py on an idle Apple Silicon host."
+    },
+    {
+      "id": "PERF-002",
+      "seam": "MCP/daemon steady state",
+      "fixture": "paired initialize/list/call and 100-frame daemon workload",
+      "go_oracle": "run neutral benchmark harness with isolated sockets/HOME",
+      "expected": "Accepted difference (maintainer decision 2026-11-16, #780): no Go reference exists after Go removal, so the measured Rust numbers are the new baseline: docs/rust-port/perf-2026-11-15.json `perf_002_mcp_daemon_steady_state` (darwin-arm64, 2 sessions x 8 rounds x 100 frames): semantic checks all passed, bounded_no_unbounded_growth=true (RSS growth over 200 frames 49-197 KB mcp/spawned daemon, about 2 MB static daemon, limit 4 MB; thread and fd growth 0), mcp initialize+list p95 at 0.43/0.80 of the frozen Go p95. Linux numbers come from the PERF step of .github/workflows/browse-chrome-native-e2e.yml.",
+      "comparison": "manual-gate",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "accepted-difference",
+      "evidence": "2026-11-15 partial, row stays todo: docs/rust-port/perf-2026-11-15.json. mcp initialize+tools/list p95 is within 110% of the frozen Go p95 (34.76 ms) in median-of-rounds in both sessions (15.1 and 27.9 ms). 100-frame steady state (mcp ping + tools/call fetch_batch through its auto-spawned daemon; static daemon ping + fetch.url), 16 rounds: all 3200 semantic checks passed; RSS growth <= 2.0 MiB over 200 frames, threads and fds unchanged. Missing: baseline.json has no Go reference for the daemon/tools-call frame workload, so the p95 ratio cannot be formed for it; no task/channel counters are exposed. Same host-contention caveat as PERF-001. 2026-11-16 native CI: docs/rust-port/perf-2026-11-16-ci.json (raw: port/evidence/perf-2026-11-16-ci/, run 43970380636 at 8e1898c82). darwin-arm64: semantic checks pass, RSS growth over 200 frames <= 2.0 MB, threads/fds 0. linux-amd64 / linux-arm64: semantic checks pass, threads/fds 0, mcp-spawned daemon <= 1.8 MB, but the static daemon grows 8.7-9.2 MB over the 200-frame sample (above the harness's 4 MB heuristic). A 4000-frame probe of the v0.15.0 linux_arm64 binary (port/evidence/perf-2026-11-16-ci/linux-static-daemon-growth-probe.json) shows that peak is glibc warm-up: RSS drops back to +3.0 MB by 500 frames and stays at +3.0-3.1 MB to 4000 frames, so growth is bounded. These numbers are the Linux baseline."
+    },
+    {
+      "id": "PERF-003",
+      "seam": "fetch/engine representative latency",
+      "fixture": "hermetic static corpus and real-Chrome fixture flow",
+      "go_oracle": "run paired fetch and Chrome benchmark suites",
+      "expected": "Accepted difference (maintainer decision 2026-11-16, #780): the static-fetch half keeps its #773 ceiling (p95 <= 6.4834 ms); the real-Chrome half has no Go reference after Go removal, so the measured Rust numbers are the new baseline: docs/rust-port/perf-2026-11-16-ci.json `perf_003_chrome_flow` (port/bench/chrome_flow.py, CLI open + read of the local fixture, 30 runs, nearest-rank p95, Chrome 157.0.8103.78, all 30 samples complete per platform): linux-amd64 p95 453 ms / median 402 ms, linux-arm64 599 / 568 ms, darwin-arm64 2746 / 1630 ms (GitHub macos runner at load 22-33).",
+      "comparison": "manual-gate",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "accepted-difference",
+      "evidence": "2026-11-16 (#780): the real-Chrome half has no Go reference after Go removal; per the maintainer decision of 2026-11-16 it is recorded as a new Rust baseline instead of a paired ratio. port/bench/chrome_flow.py measures the historical PERF-003 flow (local fixture, CLI open + read, isolated root, 30 runs, nearest-rank p95) and runs on all three native runners in .github/workflows/browse-chrome-native-e2e.yml. Its first run showed that every CLI `open` in Chrome mode hung until the 25 s operation timeout and that `read` rendered an empty page; both are fixed and covered by crates/symbrowse-cli/tests/chrome_cli_flow.rs. The static-fetch half is met on darwin-arm64 (docs/rust-port/perf-2026-11-15.json: 0.82-1.28 ms p95 vs the 6.4834 ms ceiling). Row stays todo until the CI Chrome-flow numbers are recorded. 2026-11-16 native CI: docs/rust-port/perf-2026-11-16-ci.json (raw: port/evidence/perf-2026-11-16-ci/, run 43970380636 at 8e1898c82). Static fetch p95 median-of-rounds 1.59 ms darwin-arm64, 0.78 ms linux-amd64, 1.68 ms linux-arm64 vs the 6.4834 ms ceiling: pass on all three. Real-Chrome flow recorded as the new baseline (see expected); deterministic content token checked on every sample. Row set to accepted-difference."
+    },
+    {
+      "id": "PERF-004",
+      "seam": "binary/value gate",
+      "fixture": "paired stripped release artifacts and process benchmark set",
+      "go_oracle": "measure uncompressed assets and paired RSS distributions",
+      "expected": "at least 20% smaller binary OR 20% lower median RSS, with all no-regression gates passing",
+      "comparison": "manual-gate",
+      "platforms": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "status": "todo",
+      "evidence": "2026-11-15 value criterion met, row stays todo: docs/rust-port/perf-2026-11-15.json. Stripped release binary 10,430,256 B vs Go v0.8.0 darwin-arm64 18,330,466 B = 43.1% smaller; median RSS 64-66% lower across the four process workloads. The clause 'all no-regression gates passing' is not satisfied because PERF-001/002/003 are todo. 2026-11-16 native CI: docs/rust-port/perf-2026-11-16-ci.json (raw: port/evidence/perf-2026-11-16-ci/, run 43970380636 at 8e1898c82). Value criterion met again: darwin-arm64 binary 10,463,680 B = 42.9% smaller than Go v0.8.0 darwin-arm64, median RSS 77-79% lower; Linux binaries 29.5% (amd64) and 37.7% (arm64) smaller than that darwin Go binary (cross-platform, indicative). Row stays todo only because PERF-001 is not demonstrated on darwin-arm64; PERF-002 and PERF-003 are accepted-difference."
+    }
+  ]
+}

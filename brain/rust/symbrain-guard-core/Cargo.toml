@@ -1,0 +1,29 @@
+[package]
+name = "symbrain-guard-core"
+description = "Pure deterministic model and static policy kernel for Symaira Guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+symbrain-core.workspace = true
+base64 = "=0.23.1"
+hkdf = "=0.13.0"
+hmac = "=0.13.0"
+sha2 = "=0.11.1"
+getrandom = "=0.4.3"
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }

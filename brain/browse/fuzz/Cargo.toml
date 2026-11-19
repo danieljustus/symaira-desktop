@@ -1,0 +1,94 @@
+[package]
+name = "symbrowse-fetch-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+h2 = "=0.4.20"
+http = "=1.5.0"
+httparse = "=1.10.1"
+tokio = { version = "=1.54.1", features = ["io-util", "macros", "rt", "time"] }
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+symbrowse-core = { path = "../crates/symbrowse-core", version = "=0.0.0" }
+symbrowse-daemon = { path = "../crates/symbrowse-daemon", version = "=0.0.0" }
+symbrowse-fetch = { path = "../crates/symbrowse-fetch", version = "=0.0.0" }
+symbrowse-mcp = { path = "../crates/symbrowse-mcp", version = "=0.0.0" }
+
+[[bin]]
+name = "dom-input"
+path = "fuzz_targets/dom_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "daemon-mcp-frames"
+path = "fuzz_targets/daemon_mcp_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fetch-text"
+path = "fuzz_targets/fetch_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "flow-yaml"
+path = "fuzz_targets/flow_yaml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "state-headers"
+path = "fuzz_targets/state_headers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "urls"
+path = "fuzz_targets/urls.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http-body-decode"
+path = "fuzz_targets/http_body_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "httparse-response"
+path = "fuzz_targets/httparse_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tungstenite-frames"
+path = "fuzz_targets/tungstenite_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "h2-client"
+path = "fuzz_targets/h2_client.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

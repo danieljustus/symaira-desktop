@@ -1,0 +1,61 @@
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directories:
+      - "/"
+      - "/browse"
+      - "/fuzz"
+      - "/browse/fuzz"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # The pinned CoreKit requires serde_json =1.0.151, so any newer version
+      # fails to resolve. Remove after danieljustus/symaira-corekit#475.
+      - dependency-name: "serde_json"
+    # Own library: report a CoreKit release at once instead of after the
+    # default 3-day cooldown; third-party crates keep the cooldown.
+    cooldown:
+      exclude:
+        - "symaira-core-*"
+    groups:
+      # CoreKit crates share one Git tag; bump them together. Dependabot only
+      # bumps CoreKit pins written as `tag = "vX.Y.Z"`, never `rev = "<sha>"`.
+      symaira-corekit:
+        patterns:
+          - "symaira-core-*"
+      cargo-minor-patch:
+        # Without this exclusion Dependabot ranks this group as more specific
+        # and swallows the CoreKit crates, whose Git tag bump it then drops.
+        exclude-patterns:
+          - "symaira-core-*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # CoreKit Swift pins. "/" covers SymBrain.xcodeproj (project.pbxproj +
+  # Package.resolved); Dependabot never edits project.yml, so a bump PR must
+  # also update its exactVersion (scripts/check-corekit-pins.sh enforces it).
+  - package-ecosystem: "swift"
+    directories:
+      - "/"
+      - "/operate"
+      - "/scope"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      exclude:
+        - "*symaira-corekit*"
+    groups:
+      symaira-corekit:
+        patterns:
+          - "*symaira-corekit*"

@@ -1,0 +1,201 @@
+{
+  "manifest": {
+    "schema_version": 1,
+    "cores": {
+      "symbrowse": {
+        "version": "v0.8.0",
+        "repo": "danieljustus/symaira-browse",
+        "binary_name": "symbrowse",
+        "asset_prefix": "symbrowse",
+        "has_cosign": true,
+        "sha256": {
+          "symbrowse_0.8.0_darwin_amd64.tar.gz": "2606f1779ce671b93e64e6d70e2a821aad26f1ec8f48e80f22959466a8efd7da",
+          "symbrowse_0.8.0_darwin_arm64.tar.gz": "ce682ff06e2f9e74c02a5662498f04580065554ab67822a65a786e15b487c36b",
+          "symbrowse_0.8.0_linux_amd64.tar.gz": "580037291caab834738d28db8b803adf3d92b9bebfee937ce9c9055e888e5aa1",
+          "symbrowse_0.8.0_linux_arm64.tar.gz": "725e7d0ee18cc67a715f540ea5cbe25d17d7e0a9351158b8a8ec084d10165c62"
+        },
+        "optional": true
+      },
+      "symcockpit": {
+        "version": "0.6.2",
+        "repo": "danieljustus/symaira-cockpit",
+        "binary_name": "symcockpit",
+        "asset_prefix": "symcockpit",
+        "has_cosign": false,
+        "sha256": {
+          "symcockpit_0.6.2_darwin_universal.tar.gz": "da58e74be5a249d82193eacae814c8ee5aeae121d85c7596828c5fc8a4f75344"
+        },
+        "platforms": [
+          "darwin"
+        ],
+        "asset_arch": "universal"
+      },
+      "symdesk": {
+        "version": "v0.12.2",
+        "repo": "danieljustus/symaira-desktop",
+        "binary_name": "symdesk",
+        "asset_prefix": "symaira-desktop",
+        "has_cosign": true,
+        "sha256": {
+          "symaira-desktop_0.12.2_darwin_amd64.tar.gz": "4897e8a4de91b09a699650338860c3485940d6c1d875e4ed580291722d7df02f",
+          "symaira-desktop_0.12.2_darwin_arm64.tar.gz": "00d9bab214e3e54f0578821622578ce489498cd6dabce810c6257bcf79d0fcc2",
+          "symaira-desktop_0.12.2_linux_amd64.tar.gz": "2655779e3846f19a22e6a8258f699b6af6d1e2721026cf871a9f6b6e1431b1fe",
+          "symaira-desktop_0.12.2_linux_arm64.tar.gz": "cc7d1dc37e22182b7dc7fbe72d9aa0c9adff490882b2121133e6f12fa35bb359",
+          "symaira-desktop_0.12.2_windows_amd64.zip": "1252192f3d82bf860b049d1a9c04fac082687155e24b0e39f074bcbead8807aa",
+          "symaira-desktop_0.12.2_windows_arm64.zip": "e2bedd1d58bfbbdc3eba4be590852f40c39489919c24786547fd8a56baa57485"
+        }
+      },
+      "symvault": {
+        "version": "v0.22.1",
+        "repo": "danieljustus/symaira-vault",
+        "binary_name": "symvault",
+        "asset_prefix": "symaira-vault",
+        "has_cosign": true,
+        "sha256": {
+          "symaira-vault_0.22.1_darwin_amd64.tar.gz": "df1db62da2f3a0b4e6cf130f466e2f21d3616e64ab9bab77578323afa11d4d77",
+          "symaira-vault_0.22.1_darwin_arm64.tar.gz": "9cddbf1ad159cfc9b432ee8b30992b9795be6e15915509bf08597379d44a4b77",
+          "symaira-vault_0.22.1_linux_amd64.tar.gz": "fa54a4c16ac13389614475f91c71d7e6bd6f91de0f30e320bf0dd25727c17d46",
+          "symaira-vault_0.22.1_linux_arm64.tar.gz": "49165bcb129bcfbc6535aed8e75ddf8e6c51c6670e29ee6e5b1381bc193c6aa3"
+        }
+      }
+    }
+  },
+  "core_cases": [
+    {
+      "id": "normal-linux",
+      "core": {
+        "version": "v1.2.3",
+        "repo": "example/tool",
+        "binary_name": "symtool",
+        "asset_prefix": "symaira-tool",
+        "has_cosign": false,
+        "sha256": {}
+      },
+      "goos": "linux",
+      "goarch": "amd64",
+      "asset_name": "symaira-tool_1.2.3_linux_amd64.tar.gz",
+      "asset_name_alt": "symtool_linux_amd64.tar.gz",
+      "checksum_asset_name": "symaira-tool_1.2.3_checksums.txt",
+      "tag": "v1.2.3",
+      "certificate_identity": "https://github.com/example/tool/.github/workflows/release.yml@refs/tags/v1.2.3",
+      "binary_path": "symtool",
+      "supports_platform": true
+    },
+    {
+      "id": "vault-darwin",
+      "core": {
+        "version": "v0.21.1",
+        "repo": "danieljustus/symaira-vault",
+        "binary_name": "symvault",
+        "asset_prefix": "symaira-vault",
+        "has_cosign": true,
+        "sha256": {}
+      },
+      "goos": "darwin",
+      "goarch": "arm64",
+      "asset_name": "symaira-vault_0.21.1_darwin_arm64.tar.gz",
+      "asset_name_alt": "symvault_darwin_arm64.tar.gz",
+      "checksum_asset_name": "symaira-vault_0.21.1_checksums.txt",
+      "tag": "v0.21.1",
+      "certificate_identity": "https://github.com/danieljustus/symaira-vault/.github/workflows/release.yml@refs/tags/v0.21.1",
+      "binary_path": "symaira-vault_0.21.1_darwin_arm64/symvault",
+      "supports_platform": true
+    },
+    {
+      "id": "cockpit-universal",
+      "core": {
+        "version": "0.5.3",
+        "repo": "danieljustus/symaira-cockpit",
+        "binary_name": "symcockpit",
+        "asset_prefix": "symcockpit",
+        "has_cosign": false,
+        "sha256": {},
+        "platforms": [
+          "darwin"
+        ],
+        "asset_arch": "universal"
+      },
+      "goos": "darwin",
+      "goarch": "amd64",
+      "asset_name": "symcockpit_0.5.3_darwin_universal.tar.gz",
+      "asset_name_alt": "symcockpit_darwin_universal.tar.gz",
+      "checksum_asset_name": "symcockpit_0.5.3_checksums.txt",
+      "tag": "v0.5.3",
+      "certificate_identity": "https://github.com/danieljustus/symaira-cockpit/.github/workflows/release.yml@refs/tags/v0.5.3",
+      "binary_path": "symcockpit",
+      "supports_platform": true
+    },
+    {
+      "id": "cockpit-unsupported",
+      "core": {
+        "version": "0.5.3",
+        "repo": "danieljustus/symaira-cockpit",
+        "binary_name": "symcockpit",
+        "asset_prefix": "symcockpit",
+        "has_cosign": false,
+        "sha256": {},
+        "platforms": [
+          "darwin"
+        ],
+        "asset_arch": "universal"
+      },
+      "goos": "linux",
+      "goarch": "amd64",
+      "asset_name": "symcockpit_0.5.3_linux_universal.tar.gz",
+      "asset_name_alt": "symcockpit_linux_universal.tar.gz",
+      "checksum_asset_name": "symcockpit_0.5.3_checksums.txt",
+      "tag": "v0.5.3",
+      "certificate_identity": "https://github.com/danieljustus/symaira-cockpit/.github/workflows/release.yml@refs/tags/v0.5.3",
+      "binary_path": "symcockpit",
+      "supports_platform": false
+    }
+  ],
+  "checksum_data": "hello world\n",
+  "checksum": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447",
+  "checksum_text": "# release\na948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447  symtool.tar.gz\n",
+  "checksum_asset": "symtool.tar.gz",
+  "archive_cases": [
+    {
+      "id": "tar-valid",
+      "format": "tar.gz",
+      "archive_hex": "1f8b08000000000000ffca4b2d2e494dd12faecc2dc9cfcf61a009303030303037356530800074dac0c010890d1237343234346250308019404b505a5c9258c46040b15d70c7436998f82007698939394989c9d930fe28185980a6199fd8fc6f608a96ff0dcc8c4d46f33f3df27f6a456272098c330a46c1281805a360c400c0001333ab25000c0000",
+      "expected_hex": "6578616374"
+    },
+    {
+      "id": "tar-traversal",
+      "format": "tar.gz",
+      "archive_hex": "1f8b08000000000000ffd2d3d32faecc2dc9cfcf61a019303030303037356530800074dac0c0c018896dc0606068686062caa06000338096a0b4b824b188c18062bbe08e87d230f1410e92125360cc51300a46c128180523080006006dd0cd4b00080000",
+      "error_contains": "unsafe"
+    },
+    {
+      "id": "tar-symlink",
+      "format": "tar.gz",
+      "archive_hex": "1f8b08000000000000ff2aaecc2dc9cfcf61a0253030303030373565308000741a936d6864686acea060a45f925ba09f949802338816a0b4b824b188c1c000c62717c01d0fa561e2a360148c825130480160003152a45c00060000",
+      "error_contains": "unsafe"
+    },
+    {
+      "id": "tar-ambiguous",
+      "format": "tar.gz",
+      "archive_hex": "1f8b08000000000000ffcacf4bd52faecc2dc9cfcf61a015303030303037356530800074dac0c0c018896dc0606068686268cca06000338096a0b4b824b188c18062bbe08e87d230f1410ef2f35261cc513002414979fea0ccff26a3f99f2ef9bfa43c1fc61c05a360148c82513082006000edd4e23e000c0000",
+      "error_contains": "ambiguous"
+    },
+    {
+      "id": "zip-valid",
+      "format": "zip",
+      "archive_hex": "504b0304140008000000000000000000000000000000000000000e0000006e65737465642f73796d746f6f6c66616c6c6261636b504b0708427a19310800000008000000504b0304140008000000000000000000000000000000000000000700000073796d746f6f6c6578616374504b070805abd6690500000005000000504b0102140314000800000000000000427a193108000000080000000e0000000000000000000000ed81000000006e65737465642f73796d746f6f6c504b010214031400080000000000000005abd6690500000005000000070000000000000000000000ed814400000073796d746f6f6c504b05060000000002000200710000007e0000000000",
+      "expected_hex": "6578616374"
+    },
+    {
+      "id": "zip-traversal",
+      "format": "zip",
+      "archive_hex": "504b0304140008080000000000000000000000000000000000000e0000006469725c2e2e5c73796d746f6f6c626164504b0708fb392b820300000003000000504b0102140314000808000000000000fb392b8203000000030000000e0000000000000000000000ed81000000006469725c2e2e5c73796d746f6f6c504b050600000000010001003c0000003f0000000000",
+      "error_contains": "unsafe"
+    },
+    {
+      "id": "zip-symlink",
+      "format": "zip",
+      "archive_hex": "504b0304140008000000000000000000000000000000000000000700000073796d746f6f6c746172676574504b0708fc2f6f460600000006000000504b0102140314000800000000000000fc2f6f460600000006000000070000000000000000000000ffa10000000073796d746f6f6c504b05060000000001000100350000003b0000000000",
+      "error_contains": "unsafe"
+    }
+  ]
+}

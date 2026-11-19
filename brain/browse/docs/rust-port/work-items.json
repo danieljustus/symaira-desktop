@@ -1,0 +1,482 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "RUST-001",
+      "title": "Neutral Go-oracle harness and paired baseline",
+      "depends_on": [],
+      "contracts": [
+        "CLI-001",
+        "CLI-002",
+        "CLI-003",
+        "CLI-004",
+        "CLI-005",
+        "CLI-006",
+        "OUT-001",
+        "OUT-002",
+        "OUT-003",
+        "OUT-004",
+        "OUT-005",
+        "OUT-006",
+        "PERF-001",
+        "PERF-002",
+        "PERF-003",
+        "PERF-004"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "python3 docs/rust-port/validate.py",
+        "make differential-go-selftest",
+        "make port-benchmark"
+      ],
+      "stop_rule": "No Rust production crate until self-equality and reproducible process/file metrics pass."
+    },
+    {
+      "id": "RUST-002",
+      "title": "Pinned Rust workspace and protocol/version slice",
+      "depends_on": [
+        "RUST-001"
+      ],
+      "contracts": [
+        "OUT-001"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "make rust-lint",
+        "make rust-test",
+        "make rust-version-contract"
+      ],
+      "stop_rule": "Stop if exact version JSON requires changing the public handshake."
+    },
+    {
+      "id": "RUST-003",
+      "title": "Configuration, output and error core",
+      "depends_on": [
+        "RUST-002"
+      ],
+      "contracts": [
+        "CFG-001",
+        "CFG-002",
+        "CFG-003",
+        "CFG-004",
+        "CFG-005",
+        "OUT-002",
+        "OUT-003",
+        "OUT-004",
+        "OUT-005",
+        "OUT-006"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "make port-fixture-source-check",
+        "make rust-core-contract",
+        "make rust-lint",
+        "make rust-test"
+      ],
+      "stop_rule": "No schema bump or accepted difference merely because framework defaults differ."
+    },
+    {
+      "id": "RUST-004",
+      "title": "State store and deterministic policy/security core",
+      "depends_on": [
+        "RUST-002",
+        "RUST-003"
+      ],
+      "contracts": [
+        "STATE-001",
+        "STATE-002",
+        "STATE-003",
+        "STATE-004",
+        "STATE-005",
+        "SEC-001",
+        "SEC-002",
+        "SEC-005",
+        "SEC-006"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "make rust-policy-contract",
+        "make rust-state-contract",
+        "make rust-lint",
+        "make rust-security",
+        "cargo clippy -p symbrowse-core --all-targets --all-features --target x86_64-pc-windows-msvc --locked -- -D warnings"
+      ],
+      "stop_rule": "Stop on state incompatibility, secret disclosure, policy weakening or non-atomic destructive writes.",
+      "acceptance": [
+        "make rust-state-contract",
+        "make rust-policy-contract",
+        "make rust-injection-contract",
+        "make rust-lint",
+        "make rust-security"
+      ]
+    },
+    {
+      "id": "RUST-005",
+      "title": "MCP stdio vertical slice",
+      "depends_on": [
+        "RUST-002",
+        "RUST-003"
+      ],
+      "contracts": [
+        "MCP-001",
+        "MCP-002",
+        "MCP-003",
+        "MCP-004",
+        "MCP-005",
+        "MCP-007",
+        "MCP-008"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "make rust-mcp-contract",
+        "make rust-lint",
+        "cargo clippy -p symbrowse-mcp --all-targets --all-features --target x86_64-pc-windows-msvc --locked -- -D warnings"
+      ],
+      "stop_rule": "Use an owned raw adapter if rmcp cannot preserve negotiation, tool errors or stdout purity; do not alter wire behavior.",
+      "acceptance": [
+        "make rust-mcp-contract",
+        "make rust-lint",
+        "make rust-test"
+      ]
+    },
+    {
+      "id": "RUST-006",
+      "title": "Daemon IPC, lifecycle, state CLI and redaction",
+      "depends_on": [
+        "RUST-002",
+        "RUST-003",
+        "RUST-004"
+      ],
+      "contracts": [
+        "DMN-001",
+        "DMN-002",
+        "DMN-003",
+        "DMN-004",
+        "DMN-005",
+        "DMN-007",
+        "DMN-008",
+        "MCP-006",
+        "STATE-003",
+        "STATE-004"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo test -p symbrowse-daemon --locked",
+        "python3 port/harness/run.py --suite daemon",
+        "python3 port/harness/run.py --suite daemon-races --repeat 50",
+        "python3 port/harness/daemon_state_key_replay.py --rust NATIVE_RUST --rust-store-probe NATIVE_CORE_PROBE --out OWNED_RECEIPT",
+        "python3 port/harness/daemon_registry_replay.py --rust NATIVE_RUST --out OWNED_RECEIPT",
+        "python3 port/harness/daemon_process_replay.py --rust NATIVE_RUST --out OWNED_RECEIPT"
+      ],
+      "stop_rule": "Do not proceed while a concurrent starter can unlink a live socket or peer validation is weaker than Go.",
+      "acceptance": [
+        "cargo test -p symbrowse-daemon --locked",
+        "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+        "cargo test --workspace --locked",
+        "Superseded, not run: cargo clippy ... --target x86_64-pc-windows-msvc. Native Windows is outside the supported platform scope (AGENTS.md, 2026-10-29, #990)."
+      ],
+      "native_evidence_gate": ".github/workflows/browse-daemon-native.yml on ubuntu-24.04, ubuntu-24.04-arm and macos-15 (Windows and macOS Intel left the platform scope, #990): the daemon unit and integration tests, the 50x50 competing-start race, the lifecycle suite, the sealed state-key replay (31 startup cases) and, since 2026-11-13, the sealed registry replay (510 CLI observations, 20 raw frames, 8 concurrent clients, 12 root-prefix --session observations) and process replay (84 daemon requests) run against the release binary; raw logs and receipts are uploaded. Go is not run anywhere: the Go side is read from recordings pinned by retention.json or by sha256, and a changed, missing or unregistered recording fails before any case runs.",
+      "remaining_scope": "Complete; no blocking scope. Rust-only evidence replaces the removed live Go oracle (maintainer decision 2026-11-09). (1) Native state-key replay: workflow run 42919403688 on main 5cfb54c46 is green on ubuntu-24.04, ubuntu-24.04-arm and macos-15 (31/31 startup pairs, 3/3 controls, store probe); independent full review of that replay was done and its four findings fixed. (2) 2026-11-13 local receipts (base 3c9c4ff9c plus this change; migration/evidence/browse-daemon-772/rust-only-replay-receipt-20261113.json): macOS arm64 and Linux arm64 (rust:1.98.0-bookworm container) match the sealed registry recording (510/510 CLI observations, 20 frames, 8 clients, 10 controls rejected), the 12 root-prefix --session observations (12/12, 3 controls rejected) and the process recordings (macOS 42+21 requests, Linux 63+21, 3 controls each; on macOS three Linux-only cases are platform-unavailable and are not counted as parity). (3) Rust fixes found by the replays, each with a regression test: non-UTF-8 argv was lossy-converted (session_argv.rs), state clean --output yaml printed null instead of [] (registry replay), the daemon accepted a JSON array as a frame and rejected a whitespace-only cmd (frame_limits.rs, protocol.rs). The root-prefix --session spelling gap is closed. (4) Acceptance on macOS arm64: cargo test -p symbrowse-daemon --locked 82 passed, 0 failed, 3 ignored; run.py --suite daemon and --suite daemon-races --repeat 50 pass; cargo clippy --workspace --all-targets --all-features --locked -D warnings clean; cargo test --workspace --locked 430 passed, 0 failed, 3 ignored over 77 summaries; validate.py ok. Linux arm64 container: symbrowse-daemon tests (frame_limits 5/5, lifecycle 7/7), session_argv 4/4. Not covered: the new registry/process replay steps have not yet run on GitHub Actions (x86_64 Linux in particular), DMN-002 keeps the documented known_gap (Go encoding/json message texts, case-insensitive keys), DMN-003 cannot exercise a foreign-UID peer without a second account, and Windows is out of scope. Unix-socket tests need a short TMPDIR (macOS sun_path limit); launchers with a long TMPDIR fail them for environmental reasons only."
+    },
+    {
+      "id": "RUST-007",
+      "title": "Honest HTTP and fetch-control slice",
+      "depends_on": [
+        "RUST-003",
+        "RUST-004",
+        "RUST-006"
+      ],
+      "contracts": [
+        "FETCH-001",
+        "FETCH-003",
+        "FETCH-004",
+        "FETCH-005",
+        "FETCH-009",
+        "FETCH-010"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo nextest run -p symbrowse-fetch",
+        "python3 port/harness/run.py --suite fetch-control"
+      ],
+      "stop_rule": "No public-Internet oracle; every redirect hop remains policy checked.",
+      "value_gate": {
+        "issue": "#773",
+        "threshold_ms": 6.4834,
+        "basis": "recorded Go fetch p95 5.894 ms x 1.10 (Go removed; fixed threshold)",
+        "workload_fixture": "rust016-static-fetch-html-v1",
+        "previous_rust_p95_ms": 30.326,
+        "macos_arm64_local": {
+          "p95_ms": [
+            0.6887,
+            0.5681,
+            0.6284
+          ],
+          "median_ms": [
+            0.4045,
+            0.4126,
+            0.3733
+          ],
+          "samples_per_run": 30,
+          "evidence": "port/evidence/fetch-control-773/macos-fetch-p95",
+          "gate": "pass locally on macOS arm64; Linux p95 rows were never captured and are not part of the acceptance commands"
+        },
+        "root_cause": "journal append used File::sync_all (F_FULLFSYNC on macOS) on every gated fetch.url"
+      },
+      "acceptance": [
+        "2026-11-13 macOS arm64 (base de2989174): cargo nextest run -p symbrowse-fetch --locked = 91/91 passed.",
+        "2026-11-10 native receipt: workflow 'Browse honest fetch native contracts' run 42919403496 on main 5cfb54c46 is green on ubuntu-24.04, ubuntu-24.04-arm and macos-15 (cargo test -p symbrowse-fetch --all-targets --locked, which is exactly what `run.py --suite fetch-control` executes, plus deadline/owner-lifetime negative controls, clippy -D warnings, fmt). Earlier green runs: 42890874964 (dc7210533), 42878092125 (d7446af68). browse/ differs between 5cfb54c46 and de2989174 only by Cargo.toml/Cargo.lock dependency bumps."
+      ],
+      "remaining_scope": "Complete. RUST-006 is complete, which was the only blocker; all acceptance commands have green native macOS + Linux receipts (browse-daemon-native run 42919403688 and honest-fetch run 42919403496 on main 5cfb54c46). Not done and not required by the acceptance commands: native Linux p95 rows for the fetch value gate."
+    },
+    {
+      "id": "RUST-008",
+      "title": "Static DOM, rendering, relevance, cache and recovery",
+      "depends_on": [
+        "RUST-007"
+      ],
+      "contracts": [
+        "FETCH-006",
+        "FETCH-007",
+        "FETCH-008"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo nextest run -p symbrowse-fetch",
+        "python3 port/harness/run.py --suite fetch-render --comparison bytes"
+      ],
+      "stop_rule": "Do not select a renderer until the complete corpus passes; unexplained byte differences are not normalizable.",
+      "acceptance": [
+        "2026-11-13 macOS arm64 (base de2989174): python3 port/harness/run.py --suite fetch-render --comparison bytes passes (render_corpus 1/1 over 28 vectors, static_controls 5/5, pipeline_controls 8/8); cargo nextest run -p symbrowse-fetch --locked = 91/91 passed. No byte difference exists: no Rust renderer change was needed.",
+        "Corpus provenance re-proven 2026-11-13: the pre-removal Go generator scripts/rust-port/fetch_fixture_gen.go and internal/fetch tree from dde8cced1^ were rebuilt (go 1.27.4) and re-run; the regenerated static.json has identical oracle_commit, source_digest 4924c029...50ac1, vector_count 28 and value-identical JSON for every field of all 28 vectors. Raw bytes differ only in how Go spells U+FFFD in JSON strings (the committed file mixes escaped and literal forms); the Rust test compares parsed values, so no normalization of rendered output is involved.",
+        "Native receipt: 'Browse honest fetch native contracts' run 42919403496 on main 5cfb54c46 runs cargo test -p symbrowse-fetch --all-targets --locked (includes render_corpus, static_controls, pipeline_controls) green on ubuntu-24.04, ubuntu-24.04-arm and macos-15."
+      ],
+      "remaining_scope": "Complete; the ledger dependency (RUST-007) is satisfied. Non-gating maintainer decision: browse/port/fixtures/fetch/static.json (sha256 0f9bb489...efc36, unchanged since intake f27c09780) is outside the oracle-freeze coverage_roots (rust/*/tests/fixtures/**) and is not registered in scripts/oracle-freeze/registry.json or migration/evidence/oracle-freeze-781/manifest.json, so freeze.py verify does not seal it. Decide whether to register it as a go-generator/pinned-go-recorded group (record: generator at dde8cced1^, sealed_at_commit 652453d1595fc302bd69c328e7da8a21dbee28b9) and re-seal with `make oracle-freeze-seal`; the file itself must not change. Selector, cache, HTTP-backed batch, partial-failure, Wayback and 404/410 families have no Go-recorded fixture and are covered by Rust behavior tests only; FETCH-008 stays json-semantic."
+    },
+    {
+      "id": "RUST-009",
+      "title": "Legacy browser-profile transport decision (compat retired)",
+      "depends_on": [
+        "RUST-007"
+      ],
+      "contracts": [
+        "FETCH-002"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo test -p symbrowse-core retired_compat",
+        "cargo test -p symbrowse-cli --test compat_retired"
+      ],
+      "stop_rule": "The compat transport is retired by decision: do not reintroduce the Go sidecar or silently map compat to static or browser; selecting compat must keep returning the typed `transport_retired` error.",
+      "decision": "retired 2026-11-03 (Daniel-approved): the Go/AzureTLS compat transport is not replaced; FETCH-002 is an accepted difference and the Rust sidecar client was removed. Completed together with RUST-007 now that RUST-006 is complete: selecting compat keeps returning the typed `transport_retired` error.",
+      "acceptance": [
+        "2026-11-13 macOS arm64 (base de2989174): cargo test -p symbrowse-core retired_compat --locked passes (selection_tests retired_compat_is_a_typed_error_for_every_engine_shape + retired_compat_is_a_typed_config_error_from_toml_env_and_flag + retired_compat_is_never_absorbed_by_the_static_engine); cargo test -p symbrowse-cli --test compat_retired --locked = 6/6 passed.",
+        "Native: browse-daemon-native run 42919403688 on 5cfb54c46 (ubuntu-24.04, ubuntu-24.04-arm, macos-15) runs symbrowse-daemon spec::tests::retired_compat_mode_is_rejected_even_with_the_static_engine green; the two acceptance commands themselves have no dedicated native workflow step."
+      ]
+    },
+    {
+      "id": "RUST-010",
+      "title": "Protocol-neutral engine, stable refs and file guards",
+      "depends_on": [
+        "RUST-002",
+        "RUST-003"
+      ],
+      "contracts": [
+        "ENG-001",
+        "ENG-003",
+        "ENG-004",
+        "SEC-003",
+        "SEC-004"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo nextest run -p symbrowse-engine",
+        "python3 port/harness/run.py --suite engine-neutral",
+        "cargo +nightly miri test -p symbrowse-engine"
+      ],
+      "stop_rule": "Stable refs, tombstones and snapshot diffs must match before trusting browser adapters.",
+      "acceptance": [
+        "make rust-engine-contract",
+        "cargo clippy -p symbrowse-engine --all-targets --all-features --locked -- -D warnings"
+      ]
+    },
+    {
+      "id": "RUST-011",
+      "title": "Chrome CDP feasibility spike and launch/attach",
+      "depends_on": [
+        "RUST-010"
+      ],
+      "contracts": [
+        "ENG-002"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo nextest run -p symbrowse-engine-chrome",
+        "SYMBROWSE_E2E=1 SYMBROWSE_HEADLESS=1 python3 port/harness/run.py --suite chrome-spike"
+      ],
+      "stop_rule": "Stop if launch/attach and raw commands/events require a broad permanent fork; compare direct generated CDP first.",
+      "acceptance": [
+        "make rust-cdp-spike",
+        "cargo check -p symbrowse-engine-chrome --all-targets --target x86_64-pc-windows-msvc --locked"
+      ]
+    },
+    {
+      "id": "RUST-012",
+      "title": "Chrome interactions, frames, network and artifacts",
+      "depends_on": [
+        "RUST-011"
+      ],
+      "contracts": [
+        "ENG-005",
+        "ENG-006",
+        "ENG-007"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo nextest run -p symbrowse-engine-chrome --all-features",
+        "SYMBROWSE_E2E=1 SYMBROWSE_HEADLESS=1 python3 port/harness/run.py --suite chrome-full"
+      ],
+      "stop_rule": "No reported capability without an executable parity case; unsupported operations fail explicitly.",
+      "remaining_scope": "2026-11-08 macOS arm64: SYMBROWSE_E2E=1 SYMBROWSE_HEADLESS=1 cargo test -p symbrowse-engine-chrome --all-features --locked passes against installed Chrome with isolated temp profiles (test server idle-timeout flake fixed). 2026-11-09: browser_fixture_gen.py --check now verifies the sealed Go recordings (fixture bound to a manifest whose sha256 is pinned) without Go sources, so port/harness/run.py --suite chrome-full runs on a Rust-only checkout; the browse-chrome-native-e2e workflow runs it before the real-Chrome E2E. 2026-11-10 macOS arm64: the production daemon path (SYMBROWSE_E2E=1 cargo test -p symbrowse-daemon --test chrome_native, real Chrome 156, isolated HOME/profile) passes all 17 PARITY_CASE sections (navigate, tabs, network capture/offline/blocking/HAR, frames, a11y, interactions, dialogs, forms, screenshot, pdf, upload, download, explicit unsupported) and port/harness/run.py --suite chrome-daemon requires each of them; Page.navigate network failures are a typed operation_failed instead of success on chrome-error://, while net::ERR_ABORTED and net::ERR_HTTP_RESPONSE_CODE_FAILURE (Chrome 156 for an empty-body HTTP error page) stay server responses. 2026-11-10 native receipt: browse-chrome-native-e2e run 42876259725 on main 55a9f3290 is green on darwin-arm64, linux-amd64 and linux-arm64 (chrome-full suite, real-Chrome engine E2E, production-daemon Chrome suite with all 17 PARITY_CASE sections, daemon oracle replay). Complete; Windows is out of scope per #990."
+    },
+    {
+      "id": "RUST-013",
+      "title": "Safari attach and BiDi adapters",
+      "depends_on": [
+        "RUST-010"
+      ],
+      "contracts": [
+        "ENG-008"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo nextest run -p symbrowse-engine-safari --target aarch64-apple-darwin",
+        "python3 port/harness/run.py --suite safari --native macos"
+      ],
+      "stop_rule": "Keep Safari cfg-gated; stop if the port adds a privilege or installation contract.",
+      "remaining_scope": "2026-11-08 macOS arm64: Safari attach/BiDi and Firefox unit and contract tests pass. Safari needs Remote Automation on the user's real Safari, which an agent must not drive (maintainer gate). 2026-11-09 Firefox native gate (no geckodriver; the adapter launches Firefox with BiDi directly): the adapter now owns a fresh browsingContext.create tab because Firefox 159 rejects evaluation in the first context of a new profile (\"System access is required\"); the symbrowse-firefox-spike gate passes on macOS arm64 against Firefox 159.0.1 for a fresh blank tab and a loopback http navigation. .github/workflows/browse-firefox-native.yml runs the same gate on Linux amd64 and macOS; its receipt is pending. Firefox native gate receipt: browse-firefox-native.yml green on linux-amd64 and darwin-arm64; local re-run 2026-11-10 on macOS arm64 against Firefox 159.0.1 passes (unit tests 2/2, blank-tab and loopback-navigation spike, production-daemon firefox_native test 1/1). Firefox BiDi is therefore advertised on macOS and Linux only (symbrowse-core advertise module: --engine validation, daemon capabilities handshake; typed engine_not_advertised elsewhere). Safari is NOT advertised and stays cfg-gated: its native gate needs Remote Automation on the user's real Safari, a maintainer step. 2026-11-15 Safari native gate passed on macOS 27.2.1 arm64 with Safari 27.2 after Remote Automation was enabled (safaridriver --enable): python3 port/harness/run.py --suite safari --native macos exit 0, native=passed (isolated safaridriver BiDi launch, session, document.title evaluation, bounded cleanup; owned automation Safari terminated, foreign safaridriver --mcp processes preserved), contract_fixture 3/3. Safari is now advertised on macOS only (symbrowse-core advertise::SAFARI_NATIVE_GATE_PASSED); Linux and Windows stay unadvertised. Complete."
+    },
+    {
+      "id": "RUST-014",
+      "title": "Flows, sessions, OOB, auth and settings",
+      "depends_on": [
+        "RUST-004",
+        "RUST-006",
+        "RUST-008",
+        "RUST-012",
+        "RUST-013"
+      ],
+      "contracts": [
+        "FLOW-001",
+        "FLOW-002",
+        "FLOW-003",
+        "FLOW-004",
+        "SES-001",
+        "SES-002",
+        "SES-003",
+        "SES-004",
+        "SES-005",
+        "SES-006",
+        "STATE-006"
+      ],
+      "status": "complete",
+      "acceptance_commands": [
+        "cargo nextest run --workspace",
+        "python3 port/harness/run.py --suite workflows"
+      ],
+      "stop_rule": "Human-control stops, confirmations, risks and secret handling may not be weakened; do not remove public Go formflow while any released consumer depends on it.",
+      "remaining_scope": "2026-11-15: all dependencies complete after the RUST-013 Safari gate. Acceptance re-run on macOS arm64: cargo nextest/test --workspace 436 passed, 0 failed; python3 port/harness/run.py --suite workflows passed (bytes). All eleven contracts (FLOW-001..004, SES-001..006, STATE-006) are parity. Complete."
+    },
+    {
+      "id": "RUST-017",
+      "title": "Explicit multi-browser transport boundary (compat retired)",
+      "depends_on": [
+        "RUST-007",
+        "RUST-009",
+        "RUST-011",
+        "RUST-012",
+        "RUST-013"
+      ],
+      "contracts": [
+        "CFG-006",
+        "FETCH-011",
+        "ENG-009",
+        "ENG-010"
+      ],
+      "status": "complete",
+      "remaining_scope": "2026-11-14 macOS arm64, evidence in docs/rust-port/hardening.md. cargo nextest run -p symbrowse-engine-chrome -p symbrowse-engine-safari -p symbrowse-engine-firefox: 45 passed, 0 failed (Safari tests use fake osascript scripts; no Safari was launched or automated). python3 port/harness/run.py --suite browser-transport --native-targets: exit 0; the suite only runs cargo tests (selection_is_exhaustive, retired_compat, compat_retired) and ignores --native-targets, so it starts no browser. cargo test -p symbrowse-cli --test compat_retired: 6 passed; retired compat returns the typed transport_retired error from config file, environment, flag, daemon and MCP, and static/browser selection is unaffected (no silent engine substitution). Chrome and Firefox native receipts are recorded under RUST-011/RUST-012/RUST-013. Still open: status stays blocked until RUST-013's Safari native gate (Remote Automation on the user's real Safari, a maintainer step) passes; Safari must not be advertised before then. 2026-11-15: RUST-013 is complete, so the item is unblocked (in_progress). Remaining to close: CFG-006, ENG-009 and ENG-010 contract rows from todo to parity with executable evidence. 2026-11-15 macOS 27.2.1 arm64 (Chrome 156.0.8078.80, Firefox 160.0): CFG-006, ENG-009 and ENG-010 are parity with executable evidence recorded on their matrix rows. python3 port/harness/run.py --suite browser-transport --native-targets now runs the CFG-006 selection tests and, under --native-targets, the shared native engine corpus against real Chrome and Firefox (30 verified cases, target/native-evidence/browser-transport.json); Safari's guarded case was skipped because the user's normal Safari was running (never quit or automated), with Safari's own native gate recorded under RUST-013/ENG-008. New typed surfaces: error.details.code on every transport selection failure (config show, daemon, MCP), the engine_unavailable daemon error for an explicit engine that cannot run, and the engine.info daemon command (selected engine, detected version, capability partition, no profile data). Firefox now answers the CLI's engine-neutral eval, cookies, storage, get.* and network.requests commands over BiDi and advertises NetworkEvents; downloads, uploads and HAR stay typed unsupported. Linux (linux-amd64, linux-arm64) is pending its first CI run: browse-firefox-native.yml and browse-chrome-native-e2e.yml run the same corpus (workflow_dispatch) and the rows list darwin-arm64 only until that receipt exists. Complete on macOS arm64; stop rule unchanged (no engine advertised before its native gate, no silent substitution).",
+      "acceptance_commands": [
+        "cargo nextest run -p symbrowse-engine-chrome -p symbrowse-engine-safari -p symbrowse-engine-firefox",
+        "python3 port/harness/run.py --suite browser-transport --native-targets",
+        "cargo test -p symbrowse-cli --test compat_retired"
+      ],
+      "stop_rule": "Do not advertise Chrome, Safari or Firefox until its own native gate passes; do not silently substitute another engine or static mode. The retired compat mode returns the typed `transport_retired` error and is never substituted."
+    },
+    {
+      "id": "RUST-015",
+      "title": "Fuzzing, mutation, dependency and unsafe hardening",
+      "depends_on": [
+        "RUST-005",
+        "RUST-008",
+        "RUST-009",
+        "RUST-012",
+        "RUST-013",
+        "RUST-014",
+        "RUST-017"
+      ],
+      "contracts": [
+        "SEC-001",
+        "SEC-003",
+        "SEC-005",
+        "MCP-006",
+        "MCP-008",
+        "DMN-002",
+        "STATE-002",
+        "DMN-006",
+        "SEC-007"
+      ],
+      "status": "complete",
+      "remaining_scope": "2026-11-14 macOS arm64 (rustc 1.98.0, nightly 1.101.0-nightly 2026-10-29), evidence in docs/rust-port/hardening.md. All acceptance commands exit 0 after fixes: fmt, check, clippy -D warnings, cargo nextest run --workspace --all-features (435 passed, 0 failed, 3 ignored child fixtures; needs a short TMPDIR, see hardening.md), doc tests, cargo hack --each-feature (10/10), scoped Miri via scripts/rust_miri.sh (5/5 properties, 3/3 daemon protocol), cargo audit and --file fuzz/Cargo.lock (no vulnerabilities), cargo deny check and the fuzz manifest (ok, no ignores; the fuzz run needs --config ../deny.toml), scripts/rust_geiger.sh (239 packages, owned unsafe 0, 145 third-party packages with unsafe triaged by category), scripts/fuzz_smoke.sh (7 targets x 4096 runs, seed digests unchanged), fuzz_corpus_hashes.py --check (85 seeds), rust_hardening_inventory.py --write/--check (295 production packages, 0 owned unsafe). Findings fixed: owned unsafe (std::env::set_var) in daemon chrome_native/oracle_replay tests replaced by a re-executed isolated child process plus deny(unsafe_code); only dom-input was fuzzed, so daemon-mcp-frames, flow-yaml, state-headers, urls, fetch-text and http-body-decode targets with seeds, digest manifest and stable replays were added; the referenced scripts and security/rust-hardening-inventory.json did not exist and were created; fuzz/Cargo.toml path dependencies lacked versions (cargo-deny wildcard) and now pin =0.0.0. Reviewed and unchanged: validate_name accepts C1 control characters. Still open: status stays blocked because RUST-015 depends on RUST-013 and RUST-017, whose Safari native gate is a pending maintainer step; no rust-ci.yml/rust-hardening.yml workflow runs these gates yet; h2, httparse and tungstenite are not fuzzed directly; transitive unsafe is accepted per category, not line by line. 2026-11-15 update: contract rows DMN-006 (daemon deadlines) and SEC-007 (secret redaction) are now parity with executable evidence (hardening.md, contract-matrix.json); fixed an unbounded per-frame read in the daemon server and six credential leaks (journal URLs, config show CDP endpoint, TOML parse errors, CLI argv echoes, MCP method/tool names, fetch_batch failed items). 2026-11-15: RUST-013 and RUST-017 are complete, so the item is unblocked (in_progress). Remaining to close: a workflow that runs these gates (no rust-ci.yml/rust-hardening.yml yet), direct fuzzing of h2/httparse/tungstenite, and the per-line transitive unsafe review. 2026-11-15 close-out: all three open points are closed and the item is complete. (1) .github/workflows/browse-hardening.yml runs fmt, check, nextest (with every fuzz-seed replay), doc tests, cargo hack, audit and deny (workspace and fuzz manifest), the unsafe inventory and seed-digest checks on pull requests and main, plus Miri, geiger and the 4096-run libFuzzer smoke on main, weekly schedule and dispatch; clippy -D warnings and cargo test already run in ci.yml browse-native and browse-daemon-native.yml. The workflow is actionlint-clean but has not yet had a hosted run. (2) h2, httparse and tungstenite now have direct fuzz targets (h2-client, httparse-response, tungstenite-frames) with seeds, digest manifest entries and stable replays; upstream fuzzing (OSS-Fuzz httparse, hyperium, tungstenite-rs) is documented in hardening.md, and tungstenite 0.28.0 (linked by chromiumoxide) is covered upstream only. (3) Accepted boundary recorded: transitive third-party unsafe is accepted per category with cargo-deny, cargo-audit and cargo-geiger as the gates, not line by line; owned unsafe stays 0 and fails CI. Every acceptance command was re-run locally on 2026-11-15 (hardening.md, 'Evidence — 2026-11-15 (RUST-015 close-out)'): nextest 470 passed, test --workspace 474 passed, hack 10/10, Miri 5/5 and 3/3, audit and deny clean, geiger 239 packages / owned unsafe 0, fuzz smoke 10 targets x 4096 runs, 125 seed digests. Fixed in passing: a flaky 300 ms deadline in the Safari osascript descendant test (fake script only).",
+      "acceptance_commands": [
+        "cargo fmt --all --check",
+        "cargo check --workspace --all-targets --all-features",
+        "cargo clippy --workspace --all-targets --all-features -- -D warnings",
+        "cargo nextest run --workspace --all-features",
+        "cargo test --workspace --doc --all-features",
+        "cargo hack check --workspace --each-feature --no-dev-deps",
+        "cargo +nightly miri test --workspace",
+        "cargo audit",
+        "cargo deny check",
+        "cargo geiger --all-features"
+      ],
+      "stop_rule": "No owned unsafe code, untriaged advisory/license violation or unfuzzed untrusted parser reaches cutover."
+    },
+    {
+      "id": "RUST-016",
+      "title": "Native release, rollback and measured cutover",
+      "depends_on": [
+        "RUST-015"
+      ],
+      "contracts": [
+        "REL-001",
+        "REL-002",
+        "REL-003",
+        "REL-004",
+        "REL-005",
+        "REL-006",
+        "PERF-001",
+        "PERF-002",
+        "PERF-003",
+        "PERF-004"
+      ],
+      "status": "ready",
+      "acceptance_commands": [
+        "python3 port/harness/run.py --suite all --native-targets",
+        "python3 port/release/verify.py --oracle-tag v0.8.0 --candidate dist/",
+        "python3 port/bench/compare.py docs/rust-port/baseline.json port/results/rust-release.json"
+      ],
+      "stop_rule": "Cut over only with every contract green, verified rollback, native passes and 20% size-or-RSS gain with <=10% p95 regression.",
+      "remaining_scope": "2026-11-15 darwin-arm64 perf evidence (docs/rust-port/perf-2026-11-15.json, raw data in port/evidence/perf-2026-11-15/): PERF-001..004 are measured against the frozen Go baseline (Go not run) and all four rows stay todo. Binary 10,430,256 B vs 18,330,466 B Go (-43.1%) and median RSS -64..-66% meet the PERF-004 value criterion, static fetch p95 0.82-1.28 ms is under the 6.4834 ms ceiling and bounded 100-frame mcp/daemon steady state shows no growth in threads, fds or RSS beyond 2 MiB. Not demonstrated: CLI p95 <=110% Go (version-json fails, root-help is session-dependent) because the host was shared with other workers' builds (load 7.6-26); daemon/tools-call frame and real-Chrome flow have no Go reference in baseline.json. Still open for RUST-016: a quiet-host or native-CI rerun of PERF-001/002, a decision on the missing Go references for the daemon and Chrome rows, six-target release archives (now three targets, #990), signing/notarization and the REL-* rows; Linux numbers: no workflow measures these rows. 2026-11-16 native CI (docs/rust-port/perf-2026-11-16-ci.json): PERF-002 and PERF-003 are accepted-difference with Rust baselines for darwin-arm64, linux-amd64 and linux-arm64; PERF-004's value criterion is met on all three. 2026-11-17: REL-005 accepted-difference (no standalone formula by the #1062 design; `symbrowse upgrade` repaired for the brain release). Open for RUST-016: PERF-001 p95 on an idle Apple Silicon host (the hosted macOS runner's /bin/echo control alone reaches the version-json limit; Linux passes 8/8), and a release that ships the repinned managed symbrowse manifest (PR #1078, merged at bc84b307c) as the default."
+    }
+  ]
+}

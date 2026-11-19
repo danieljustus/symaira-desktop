@@ -1,0 +1,80 @@
+import SymMeetCore
+import XCTest
+
+@testable import SymDesk
+
+/// The model side of in-process transcription against a real `ModelStore` in a temporary folder
+/// (a few bytes of payload; no model, no network, no engine).
+final class RecordingTranscriptionBackendTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appending(
+            path: "backend-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func installTinyModel(into store: ModelStore) async throws -> URL {
+        let staging = try await store.prepareDownload(for: "tiny")
+        let payload = staging.appending(path: "payload", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: true)
+        try Data("weights".utf8).write(to: payload.appending(path: "weights.bin"))
+        _ = try await store.publish("tiny", from: staging)
+        return root.appending(path: "tiny", directoryHint: .isDirectory)
+    }
+
+    /// Re-review N-4: Try Again on a damaged model must be able to download it again. The
+    /// installer keeps an existing folder and verifies it, so a damaged one is removed first;
+    /// an intact or missing model is left alone.
+    func testOnlyADamagedModelIsDiscarded() async throws {
+        let store = ModelStore(root: root, catalog: .beta)
+        let backend = LocalWhisperKitBackend(modelID: "tiny", store: store)
+        let directory = try await installTinyModel(into: store)
+
+        let intact = await backend.verifyModel()
+        XCTAssertEqual(intact?.status, .installed)
+        try await backend.discardDamagedModel()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path), "an intact model stays")
+
+        try Data("tampered".utf8).write(
+            to: directory.appending(path: "payload/weights.bin"))
+        let damaged = await backend.verifyModel()
+        XCTAssertNil(damaged)
+        let present = await backend.isModelPresent()
+        XCTAssertTrue(present, "present, so the screen offers the automatic start")
+        try await backend.discardDamagedModel()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path), "a damaged model goes")
+        let presentAfter = await backend.isModelPresent()
+        XCTAssertFalse(presentAfter)
+
+        try await backend.discardDamagedModel()  // nothing there: no error
+    }
+
+    /// Re-review N-3: the engine that skips the payload hash is built only from the record a
+    /// verification returned. Only the backend may call the initializer, so a caller cannot pass
+    /// an id nobody verified. The scan covers every Swift source of the app and of the meet package.
+    func testOnlyTheBackendBuildsTheEngineFromAVerifiedRecord() throws {
+        let repo = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        var scanned = 0
+        var callers: [String] = []
+        for folder in ["Sources", "meet/Sources"] {
+            let base = repo.appending(path: folder, directoryHint: .isDirectory)
+            let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
+            while let url = walker?.nextObject() as? URL {
+                guard url.pathExtension == "swift" else { continue }
+                scanned += 1
+                let text = try String(contentsOf: url, encoding: .utf8)
+                if text.contains("WhisperKitEngine(verified:") {
+                    callers.append(url.lastPathComponent)
+                }
+            }
+        }
+        XCTAssertGreaterThan(scanned, 100, "the scan must see the sources, not an empty folder")
+        XCTAssertEqual(callers, ["RecordingTranscriptionBackend.swift"])
+    }
+}

@@ -176,14 +176,18 @@ final class MeetingProcessor: ObservableObject {
         var failure: String?
         var finished = false
         do {
-            // The one SHA-256 check of this job; the engine then loads the model without
-            // hashing it again.
-            if !(await backend.isModelVerified()) {
+            // The one SHA-256 check of this job. Its record (or the install's own, which ends in
+            // the same check) is the proof the engine is built from, so the model is not hashed
+            // again and an unverified model cannot be loaded.
+            let record: ModelRecord
+            if let verified = await backend.verifyModel() {
+                record = verified
+            } else {
                 // Reached from an automatic start only when the cached model is present but
-                // damaged; that path never downloads, the user's Transcribe does.
+                // damaged; that path never downloads, the user's Try Again does.
                 guard userInitiated else { throw JobStop.needsUserAction }
                 activity = .downloadingModel(id, fraction: nil)
-                try await backend.installModel { [weak self] fraction in
+                record = try await backend.installModel { [weak self] fraction in
                     Task { @MainActor in self?.applyDownload(id, fraction) }
                 }
                 modelInstalled = true
@@ -194,7 +198,7 @@ final class MeetingProcessor: ObservableObject {
             // An earlier run that died leaves its job active; make it restartable. This only
             // touches jobs whose lock owner is gone.
             _ = try? await JobRecovery(dataRoot: dataRoot).recoverAbandonedJobs()
-            let prepared = try await backend.makeEngine()
+            let prepared = try await backend.makeEngine(verified: record)
             try stopIfRequested()
 
             let pipeline = TranscriptionPipeline(dataRoot: dataRoot)
@@ -250,7 +254,10 @@ final class MeetingProcessor: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .requested: "The job was stopped."
-            case .needsUserAction: "The speech model is not installed. Press Transcribe to download it."
+            // Reached only by an automatic start, where the model is present but damaged. The row
+            // then offers Try Again, which downloads it again (review N-4: say what happened and
+            // name the button the user presses).
+            case .needsUserAction: "The speech model on this Mac is incomplete. Press Try Again to download it again."
             }
         }
     }
@@ -288,6 +295,12 @@ final class MeetingProcessor: ObservableObject {
     }
 
     private func apply(_ progress: PipelineProgress, id: UUID) {
+        // Forwards before the job-id guard below on purpose: the guard only keeps a late event
+        // of an earlier job from changing the shown activity. These hops are unstructured, so
+        // such an event can arrive after the next job started, but forwarding it is harmless:
+        // `forwardCancellation` sends to `self.pipeline`, the pipeline of the job running now,
+        // and only while `cancelRequested` is set, which `start` resets and only the user's
+        // Cancel or the quit flow sets, for the job that was running at that moment.
         if cancelRequested { forwardCancellation() }
         guard case .running(let current, let phase, let fraction) = activity, current == id else { return }
         switch progress {

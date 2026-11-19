@@ -231,3 +231,46 @@ final class WhisperKitEngineTests: XCTestCase {
     return events
   }
 }
+
+/// Re-review N-3: the engine that skips the payload hash takes the proof of the check, the
+/// `ModelRecord` that `ModelStore.verify` returns, instead of a bare id. These tests use records
+/// that are refused before any model is loaded, so nothing is downloaded or read.
+final class WhisperKitEngineVerifiedInitTests: XCTestCase {
+  private func record(
+    status: ModelStatus, engineID: String = "whisperkit"
+  ) -> ModelRecord {
+    ModelRecord(
+      descriptor: ModelDescriptor(
+        id: "tiny", engineID: engineID, displayName: "Tiny", source: "test", license: "MIT",
+        expectedSizeBytes: 1, upstreamRevision: "openai_whisper-tiny",
+        supportedArchitectures: ["arm64"]),
+      status: status)
+  }
+
+  func testARecordThatIsNotInstalledIsRefused() async {
+    for status in [ModelStatus.available, .downloading, .corrupt, .incompatible] {
+      do {
+        _ = try await WhisperKitEngine(
+          verified: record(status: status),
+          modelStore: ModelStore(root: FileManager.default.temporaryDirectory))
+        XCTFail("a \(status) record must not load")
+      } catch WhisperKitEngineError.modelUnavailable {
+      } catch {
+        XCTFail("expected modelUnavailable for \(status), got \(error)")
+      }
+    }
+  }
+
+  func testARecordOfAnotherEngineIsRefused() async {
+    do {
+      _ = try await WhisperKitEngine(
+        verified: record(status: .installed, engineID: "parakeet"),
+        modelStore: ModelStore(root: FileManager.default.temporaryDirectory))
+      XCTFail("a model of another engine must not load")
+    } catch WhisperKitEngineError.unsupportedModel {
+    } catch {
+      XCTFail("expected unsupportedModel, got \(error)")
+    }
+  }
+}
+

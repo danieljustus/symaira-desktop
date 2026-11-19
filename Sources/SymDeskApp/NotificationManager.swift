@@ -27,10 +27,20 @@ final class NotificationManager: NSObject, ObservableObject {
 
     private let scheduler = NotificationScheduler(leadTimeDays: 1)
     let center: NotificationCenterProviding
+    /// The Dock badge has one owner: the review count goes through it, so a running transcription
+    /// job's badge is neither overwritten by a refresh nor wiped when the job ends.
+    private let badge: DockBadgeArbiter
 
-    init(center: NotificationCenterProviding = UserNotificationCenterAdapter()) {
+    init(
+        center: NotificationCenterProviding = UserNotificationCenterAdapter(),
+        badge: DockBadgeArbiter = .shared
+    ) {
         self.center = center
+        self.badge = badge
         super.init()
+        badge.countWriter = { [center] count in
+            Task { try? await center.setBadgeCount(count) }
+        }
         UNUserNotificationCenter.current().delegate = self
     }
 
@@ -91,17 +101,12 @@ final class NotificationManager: NSObject, ObservableObject {
             center.add(request)
         }
 
-        let badgeCount = reviewCount
-        Task {
-            try? await center.setBadgeCount(badgeCount)
-        }
+        badge.setReviewCount(reviewCount)
     }
 
     func cancelAll() {
         center.removeAllPendingNotificationRequests()
-        Task {
-            try? await center.setBadgeCount(0)
-        }
+        badge.setReviewCount(0)
     }
 }
 

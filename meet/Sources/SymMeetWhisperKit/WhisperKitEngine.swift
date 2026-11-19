@@ -69,17 +69,17 @@ public actor WhisperKitEngine: TranscriptionEngine {
     self.modelID = modelID
   }
 
-  /// Loads a model the caller has verified just before (`ModelStore.verify`), without hashing
-  /// the payload a second time. A job that already checked the model at its start uses this so
-  /// the check runs once per job. A model that is missing or changed after that check still
-  /// fails to load and surfaces as ``WhisperKitEngineError/modelUnavailable``.
-  public init(verifiedModelID modelID: String, modelStore: ModelStore = ModelStore()) async throws {
-    guard let descriptor = await modelStore.catalog.descriptor(for: modelID) else {
-      throw WhisperKitEngineError.modelUnavailable
-    }
+  /// Loads a model without hashing the payload again. The parameter is the proof of the check:
+  /// the ``ModelRecord`` that `ModelStore.verify` (or an install, which ends in a verify)
+  /// returned, so an id nobody verified cannot be passed. A job that checked the model at its
+  /// start uses this so the check runs once per job. A record that is not `installed`, or a
+  /// model that is missing or changed after the check, fails as
+  /// ``WhisperKitEngineError/modelUnavailable``.
+  public init(verified record: ModelRecord, modelStore: ModelStore = ModelStore()) async throws {
+    guard record.status == .installed else { throw WhisperKitEngineError.modelUnavailable }
     self.transcriber = try await Self.loadTranscriber(
-      descriptor: descriptor, modelStore: modelStore)
-    self.modelID = modelID
+      descriptor: record.descriptor, modelStore: modelStore)
+    self.modelID = record.descriptor.id
   }
 
   private static func loadTranscriber(

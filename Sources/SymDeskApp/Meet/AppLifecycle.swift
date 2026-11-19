@@ -187,7 +187,8 @@ final class RecordingHost {
     init(
         recorder: MeetingRecorder = MeetingRecorder(),
         processor: MeetingProcessor = MeetingProcessor(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        dockBadge: DockBadgeArbiter = .shared
     ) {
         self.recorder = recorder
         self.processor = processor
@@ -196,22 +197,25 @@ final class RecordingHost {
         // for the user's Transcribe (`MeetingProcessor.handleStoredRecording`).
         recorder.onRecordingStored = { [weak processor] id in processor?.handleStoredRecording(id) }
         // A job started without a window or the menu bar item stays visible as a Dock badge
-        // (`ProcessingIndicator`).
-        processingBadge = processor.$activity.sink { [weak self] activity in
-            // `activity` is only ever set on the main actor.
-            MainActor.assumeIsolated { self?.updateDockBadge(for: activity) }
-        }
+        // (`ProcessingIndicator`). The badge has one owner, `DockBadgeArbiter`, which also takes
+        // the review count from `NotificationManager`; the feed re-evaluates the job's label when
+        // the activity, a recording or one of the two menu bar preferences changes.
+        dockBadgeFeed = DockBadgeFeed(
+            activity: processor.$activity.eraseToAnyPublisher(),
+            recordingActive: recorder.$state.map(\.isActive).eraseToAnyPublisher(),
+            preferencesChanged: NotificationCenter.default
+                .publisher(for: UserDefaults.didChangeNotification, object: defaults)
+                .map { _ in () }
+                .receive(on: DispatchQueue.main)
+                .eraseToAnyPublisher(),
+            // The properties below are the readers, so each preference keeps one reader in this file
+            // (`DictationIsolationTests` lists them).
+            menuBarEnabled: { [weak self] in self?.menuBarEnabled ?? false },
+            dictationEnabled: { [weak self] in self?.dictationEnabled ?? false },
+            arbiter: dockBadge)
     }
 
-    private var processingBadge: AnyCancellable?
-
-    private func updateDockBadge(for activity: MeetingProcessor.Activity) {
-        let present = LifecyclePolicy.menuBarItemInserted(
-            recordingActive: recorder.isActive, menuBarEnabled: menuBarEnabled,
-            dictationEnabled: dictationEnabled)
-        NSApplication.shared.dockTile.badgeLabel = ProcessingIndicator.dockBadge(
-            for: activity, menuBarItemPresent: present)
-    }
+    private var dockBadgeFeed: DockBadgeFeed?
 
     var menuBarEnabled: Bool { defaults.bool(forKey: MeetPreferenceKey.menuBarEnabled) }
     var dictationEnabled: Bool { defaults.bool(forKey: DictationPreferenceKey.enabled) }

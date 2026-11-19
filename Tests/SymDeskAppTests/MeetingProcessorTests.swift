@@ -22,6 +22,7 @@ final class MeetingProcessorTests: XCTestCase {
         private var _engineCalls = 0
         private var _presenceCalls = 0
         private var _verifyCalls = 0
+        private var _engineRecords: [ModelRecord] = []
         private var _failInstall = false
         private var _verifies = true
         private var _installDelay: Duration = .zero
@@ -37,6 +38,12 @@ final class MeetingProcessorTests: XCTestCase {
         /// Cheap checks (the Meetings screen, refresh) and full SHA-256 checks (job start).
         var presenceCalls: Int { lock.withLock { _presenceCalls } }
         var verifyCalls: Int { lock.withLock { _verifyCalls } }
+        /// The records `makeEngine(verified:)` was given: the proof of the model check.
+        var engineRecords: [ModelRecord] { lock.withLock { _engineRecords } }
+
+        /// What `ModelStore.verify` / the install return for the `tiny` model.
+        static let record = ModelRecord(
+            descriptor: ModelCatalog.beta.descriptor(for: "tiny")!, status: .installed)
         func setFailInstall(_ value: Bool) { lock.withLock { _failInstall = value } }
         func setVerifies(_ value: Bool) { lock.withLock { _verifies = value } }
         func setInstallDelay(_ value: Duration) { lock.withLock { _installDelay = value } }
@@ -50,14 +57,14 @@ final class MeetingProcessorTests: XCTestCase {
             }
         }
 
-        func isModelVerified() async -> Bool {
+        func verifyModel() async -> ModelRecord? {
             lock.withLock {
                 _verifyCalls += 1
-                return _installed && _verifies
+                return _installed && _verifies ? Self.record : nil
             }
         }
 
-        func installModel(progress: @escaping @Sendable (Double) -> Void) async throws {
+        func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> ModelRecord {
             lock.withLock { _installCalls += 1 }
             progress(0.25)
             let delay = lock.withLock { _installDelay }
@@ -65,10 +72,14 @@ final class MeetingProcessorTests: XCTestCase {
             if lock.withLock({ _failInstall }) { throw InstallBoom() }
             progress(1)
             lock.withLock { _installed = true }
+            return Self.record
         }
 
-        func makeEngine() async throws -> PreparedTranscriptionEngine {
-            lock.withLock { _engineCalls += 1 }
+        func makeEngine(verified record: ModelRecord) async throws -> PreparedTranscriptionEngine {
+            lock.withLock {
+                _engineCalls += 1
+                _engineRecords.append(record)
+            }
             return PreparedTranscriptionEngine(
                 engine: engine, modelID: "tiny", modelVersion: "openai_whisper-tiny")
         }
@@ -422,6 +433,61 @@ final class MeetingProcessorTests: XCTestCase {
         XCTAssertFalse(processor.isBusy)
     }
 
+    /// Re-review N-4: the row of a failed job offers Try Again, so the text must not talk about a
+    /// missing model or a button that is not there. It says what happened (the model is damaged)
+    /// and names the action the row offers, which downloads it again.
+    func testADamagedModelFailureNamesTheButtonTheRowOffers() async throws {
+        let id = try await storeRecording()
+        let backend = FakeBackend(installed: true)
+        backend.setVerifies(false)
+        let processor = makeProcessor(backend: backend)
+        await processor.refresh()
+        processor.handleStoredRecording(id)
+        await processor.waitUntilSettled()
+
+        let message = try XCTUnwrap(processor.failures[id])
+        XCTAssertTrue(message.contains("Try Again"), message)
+        XCTAssertFalse(message.contains("Transcribe"), message)
+        XCTAssertFalse(message.contains("not installed"), message)
+        XCTAssertTrue(message.contains("incomplete") || message.contains("damaged"), message)
+        XCTAssertEqual(message.split(whereSeparator: { ".!?".contains($0) }).count, 2, message)
+
+        // The button the text names is the user's own press: it downloads the model again.
+        let model = PendingRecordingRowModel.make(
+            recording: PendingRecording(id: id, recordedAt: Date()), activity: processor.activity,
+            failure: processor.failures[id], modelInstalled: processor.modelInstalled,
+            modelDownloadBytes: processor.modelDownloadBytes)
+        XCTAssertEqual(model.action, .tryAgain)
+        backend.setVerifies(true)
+        processor.beginTranscription(id)
+        await processor.waitUntilSettled()
+        let completed = try await completedIDs()
+        XCTAssertEqual(completed, [id])
+    }
+
+    /// Re-review N-3: the engine is built from the record that the model check (or the install)
+    /// returned, never from a bare id.
+    func testTheEngineIsBuiltFromTheVerifiedRecord() async throws {
+        let id = try await storeRecording()
+        let backend = FakeBackend(installed: true)
+        let processor = makeProcessor(backend: backend)
+        await processor.refresh()
+        processor.beginTranscription(id)
+        await processor.waitUntilSettled()
+        XCTAssertEqual(backend.engineRecords, [FakeBackend.record])
+        XCTAssertEqual(backend.verifyCalls, 1)
+
+        // A model that had to be downloaded: the install's own record is the proof.
+        let second = try await storeRecording()
+        let missing = FakeBackend(installed: false)
+        let other = makeProcessor(backend: missing)
+        await other.refresh()
+        other.beginTranscription(second)
+        await other.waitUntilSettled()
+        XCTAssertEqual(missing.installCalls, 1)
+        XCTAssertEqual(missing.engineRecords, [FakeBackend.record])
+    }
+
     // MARK: A stop that lands while the job is starting (review I-1)
 
     /// Where, between "Transcribe was pressed" and "the engine is running", the stop arrives.
@@ -483,6 +549,22 @@ final class MeetingProcessorTests: XCTestCase {
             XCTAssertTrue(completed.isEmpty, "a cancelled job never looks transcribed (\(moment))")
             let lock = try await DataRootLock(dataRoot: dataRoot).currentOwner()
             XCTAssertNil(lock, "the data-root lock is released (\(moment))")
+            try await assertTheJobEndedCancelled(id, moment: moment)
+        }
+    }
+
+    /// The final job record, not only "the job ended" (re-review N-1): a stop that lands between
+    /// two job transitions used to leave it `cancelling`. A stop that arrived before the pipeline
+    /// created the job leaves none.
+    private func assertTheJobEndedCancelled(
+        _ id: UUID, moment: StopMoment, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        do {
+            let job = try await JobCoordinator(dataRoot: dataRoot).load(meetingID: id)
+            XCTAssertEqual(
+                job.status, .cancelled, "the job record must end cancelled (\(moment))",
+                file: file, line: line)
+        } catch JobError.notFound {
         }
     }
 
@@ -509,6 +591,7 @@ final class MeetingProcessorTests: XCTestCase {
             let completed = try await completedIDs()
             XCTAssertTrue(completed.isEmpty, "a stopped job never looks transcribed (\(moment))")
             if !stopped { return }
+            try await assertTheJobEndedCancelled(id, moment: moment)
         }
     }
 

@@ -40,6 +40,9 @@ final class MeetingRecorderTests: XCTestCase {
         var dropMicrophone = false
         var pauseDelay: Duration = .zero
         var stopDelay: Duration = .zero
+        /// When set, `stop()` waits for one element before it finishes. A test opens the gate, so the
+        /// timing of a stop is the test's, not the clock's (review item 5: no wall-clock race).
+        var stopGate: AsyncStream<Void>?
         /// Mirrors the real session: pausing twice throws.
         private var isPaused = false
 
@@ -50,6 +53,7 @@ final class MeetingRecorderTests: XCTestCase {
         func setDropMicrophone(_ value: Bool) { dropMicrophone = value }
         func setPauseDelay(_ value: Duration) { pauseDelay = value }
         func setStopDelay(_ value: Duration) { stopDelay = value }
+        func setStopGate(_ gate: AsyncStream<Void>?) { stopGate = gate }
 
         func start(configuration: CaptureSessionConfiguration) async throws {
             calls.append("start")
@@ -82,6 +86,7 @@ final class MeetingRecorderTests: XCTestCase {
 
         func stop() async throws -> CapturedTracks {
             calls.append("stop")
+            if let gate = stopGate { for await _ in gate { break } }
             if stopDelay > .zero { try await Task.sleep(for: stopDelay) }
             struct Boom: LocalizedError { var errorDescription: String? { "disk full" } }
             if failOnStop { throw Boom() }
@@ -494,12 +499,22 @@ final class MeetingRecorderTests: XCTestCase {
 
     func testWaitUntilSettledReturnsAfterTheSaveAndTimesOutOtherwise() async throws {
         let h = Harness()
-        await h.session.setStopDelay(.milliseconds(300))
+        // The save waits at the gate until the test opens it, so "still saving" holds for as long
+        // as the test needs, however loaded the machine is (no sleep-versus-timeout race).
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        await h.session.setStopGate(gate)
         await startRecording(h)
         let stopping = Task { await h.recorder.stop() }
-        try await Task.sleep(for: .milliseconds(30))
+        var polls = 0
+        while await !h.session.calls.contains("stop"), polls < 2000 {
+            polls += 1
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let stopStarted = await h.session.calls.contains("stop")
+        XCTAssertTrue(stopStarted, "the stop reached the session")
         let tooShort = await h.recorder.waitUntilSettled(timeout: 0.05)
         XCTAssertFalse(tooShort, "a bounded wait gives up and reports it")
+        open.yield(())
         let settled = await h.recorder.waitUntilSettled(timeout: 10)
         XCTAssertTrue(settled)
         guard case .completed = h.recorder.state else {

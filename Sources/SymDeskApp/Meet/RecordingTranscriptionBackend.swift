@@ -22,12 +22,16 @@ protocol RecordingTranscriptionBackend: Sendable {
     /// For the Meetings screen, the refresh after every job and the automatic-start decision,
     /// which all run often.
     func isModelPresent() async -> Bool
-    /// The cached model is complete (its SHA-256 matches). Hashes the whole payload, so it runs
-    /// once per job start (`MeetingProcessor.run`) and nowhere else. Never touches the network.
-    func isModelVerified() async -> Bool
-    /// Downloads and publishes the model. The one place that uses the network.
-    func installModel(progress: @escaping @Sendable (Double) -> Void) async throws
-    func makeEngine() async throws -> PreparedTranscriptionEngine
+    /// Checks that the cached model is complete (its SHA-256 matches) and returns the record that
+    /// proves it, or `nil`. Hashes the whole payload, so it runs once per job start
+    /// (`MeetingProcessor.run`) and nowhere else. Never touches the network.
+    func verifyModel() async -> ModelRecord?
+    /// Downloads and publishes the model, and returns the record of its own verification. The one
+    /// place that uses the network.
+    func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> ModelRecord
+    /// Builds the engine from the record that `verifyModel` or `installModel` returned, so the
+    /// payload is not hashed a second time and an unverified model cannot be loaded.
+    func makeEngine(verified record: ModelRecord) async throws -> PreparedTranscriptionEngine
 }
 
 /// The production backend: the WhisperKit model `symmeet transcribe` uses, from the same
@@ -56,22 +60,32 @@ struct LocalWhisperKitBackend: RecordingTranscriptionBackend {
         return records?.first { $0.descriptor.id == modelID }?.status == .installed
     }
 
-    func isModelVerified() async -> Bool {
-        (try? await store.verify(id: modelID)) != nil
+    func verifyModel() async -> ModelRecord? {
+        try? await store.verify(id: modelID)
     }
 
-    func installModel(progress: @escaping @Sendable (Double) -> Void) async throws {
-        _ = try await WhisperKitModelInstaller(store: store).install(id: modelID, progress: progress)
+    func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> ModelRecord {
+        // The installer keeps a folder that already exists and verifies it, so a damaged model
+        // has to go first or the download would end in the same "damaged" error.
+        try await discardDamagedModel()
+        return try await WhisperKitModelInstaller(store: store).install(id: modelID, progress: progress)
     }
 
-    /// Called after `isModelVerified()` of the same job: the engine loads the model without
-    /// hashing it again.
-    func makeEngine() async throws -> PreparedTranscriptionEngine {
-        guard let descriptor = await store.catalog.descriptor(for: modelID) else {
-            throw WhisperKitEngineError.modelUnavailable
+    /// Removes the cached model when it is there and its SHA-256 does not match. An intact,
+    /// missing or incompatible model is left alone. Only called from the user's own download.
+    func discardDamagedModel() async throws {
+        do {
+            _ = try await store.verify(id: modelID)
+        } catch ModelError.corruptModel {
+            try await store.remove(id: modelID)
+        } catch {
         }
-        let engine = try await WhisperKitEngine(verifiedModelID: modelID, modelStore: store)
+    }
+
+    func makeEngine(verified record: ModelRecord) async throws -> PreparedTranscriptionEngine {
+        let engine = try await WhisperKitEngine(verified: record, modelStore: store)
         return PreparedTranscriptionEngine(
-            engine: engine, modelID: descriptor.id, modelVersion: descriptor.upstreamRevision)
+            engine: engine, modelID: record.descriptor.id,
+            modelVersion: record.descriptor.upstreamRevision)
     }
 }

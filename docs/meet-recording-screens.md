@@ -160,10 +160,24 @@ Behaviour outside the card:
   cancelable) and A11Y-2 (status as text). The job is shown in the **Recordings
   row** (Meetings), in the **menu bar item's status row** while that item exists,
   and otherwise (menu bar item off, no window or another destination open) as a
-  **Dock badge**: the percent, or "…" while unknown, cleared when the job ends.
-  No window opens, no notification is posted, nothing takes focus. Cancel is in
-  the row and the menu bar item; the Dock badge is status only. The badge shows
-  whenever the menu bar item is absent, including while the Meetings window is open.
+  **Dock badge**: the percent, or "…" while unknown. No window opens, no
+  notification is posted, nothing takes focus. Cancel is in the row and the menu
+  bar item; the Dock badge is status only. The badge shows whenever the menu bar
+  item is absent, including while the Meetings window is open.
+- **Dock badge owner (re-review N-2, product decision).** The Dock tile has one
+  badge and two writers: the review count (`NotificationManager`, through
+  `setBadgeCount`) and the running job (`dockTile.badgeLabel`). Both go through
+  one owner, `DockBadgeArbiter` (`Sources/SymDeskApp/Meet/DockBadge.swift`), and
+  neither clears or overwrites the other. Priority: the review count. The job's
+  label shows only while no review count is set; a count that arrives during a
+  job takes the badge. When the job ends, the badge shows the review count again
+  if one is set; otherwise it clears the job's own label and nothing else. The
+  idle emission at launch and after every job writes nothing, so it cannot wipe a
+  count. The label is re-evaluated when the activity, the recorder's active state
+  or the two menu bar preferences change. Quit: the badge goes with the process;
+  a quit during processing asks first and stops the job (see the quit flow).
+  Tests: `DockBadgeTests` (policy and arbiter with fake writers, feed with
+  subjects).
 - **VoiceOver (M-3).** The row buttons keep their visible verb and carry a label
   naming the recording ("Transcribe recording from Nov 19, 2026 at 5:12 PM", "Try
   again to transcribe …", "Cancel transcription of …"); the menu bar button reads

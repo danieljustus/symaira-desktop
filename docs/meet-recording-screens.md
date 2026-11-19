@@ -101,7 +101,7 @@ half-written meeting folder is ever visible.
    | accessibility permission needed | Accessibility permission needed (warning) | Open Settings, Turn Off Dictation |
    | preparing the model | Preparing speech model (informative) | Turn Off Dictation |
    | ready | Ready (positive) plus "Hold Fn / Globe key to speak. Tap it twice for hands-free. Esc cancels." | Turn Off Dictation |
-   | failed | the error (critical) | Open Settings, Turn Off Dictation |
+   | failed | Speech model failed (critical) | Try Again (re-runs the model load, no prompt), Turn Off Dictation |
 
 5. **Density:** inside the 320 pt panel, title row with status label, optional
    caption, one button row.
@@ -114,8 +114,12 @@ half-written meeting folder is ever visible.
    above everything, the old-agent notice when it applies (below).
 2. **Job:** switch dictation on or off and set it up. The one primary action is
    **Allow Microphone** / **Allow Accessibility** while a permission is
-   missing; the enable switch itself opens a confirmation sheet first
-   (`SymairaSheetScaffold`, primary **Enable**).
+   missing; the enable switch itself opens a confirmation dialog first
+   (`confirmationDialog`, primary **Enable Dictation**, **Cancel**; GUIDELINES
+   ACTION-3, and ACTION-6 rules out a sheet for a single switch). After the
+   Meet agent's settings were carried over with dictation on there, a
+   dismissible `SymairaNotice` above the switch says so, with **Turn On
+   Dictation…**, which opens the same dialog.
 3. **Data:** `DictationSettings` (UserDefaults keys `dictation.enabled`,
    `dictation.hotkey`, `dictation.alwaysType`, `dictation.vaultPath`,
    `dictation.engine`, domain `com.symaira.desktop`), `DictationService.status`,
@@ -124,18 +128,23 @@ half-written meeting folder is ever visible.
    matching row below it: needs Microphone (Allow Microphone, Open System
    Settings), needs Accessibility (Allow Accessibility, Open System Settings),
    preparing (determinate progress for the speech model), ready (how to use),
-   failed (critical status label with the error text). Options below the status:
-   Key, Speech recognition, Always type instead of paste, Vocabulary vault
-   (optional override; the description names the vault actually used or says
-   there is none).
+   failed (critical status label "Speech model failed", below it a critical
+   `SymairaNotice` "Speech Model Failed" with the cause and the next step, and
+   **Try Again**; STATE-3). Options below the status: Key and Speech
+   recognition (two-option `SymairaSegmentedControl`, FORM-5), Always type
+   instead of paste, Vocabulary vault (optional override; the description names
+   the vault actually used or says there is none). The download progress uses
+   `SymairaProgressStyle` (STATE-7).
 5. **Density:** form rows, 720 pt settings window.
 6. **Platform:** macOS only. Both appearances: only `SymairaTheme` components
    and tokens.
 
-Enable flow: switch on > confirmation sheet > **Enable** > macOS asks for the
-microphone (first time only) > the speech model downloads with progress >
-Accessibility is granted in System Settings (the pane opens from the row; the
-status updates when the app becomes active again) > Ready. Nothing is requested
+Enable flow: switch on > confirmation dialog > **Enable Dictation** > macOS asks
+for the microphone (first time only) > the speech model downloads with progress
+> Accessibility is granted in System Settings (the pane opens from the row; the
+status updates when the app becomes active again, and for two minutes after the
+prompt the app also looks every 1.5 s, then stops until the app is activated
+again) > Ready. Nothing is requested
 at launch or install: at launch `resumeIfEnabled()` only re-arms dictation when
 the system already grants everything, and downloads no model before that.
 
@@ -146,9 +155,14 @@ app being dictated into) with SwiftUI content from `SymairaTheme`: a capsule
 indicator ("Listening", "Hands-free, tap the key to finish", "Transcribing", or
 a short warning notice) and a card that holds the text when it could not be
 inserted (secure input, no text field, window changed, Accessibility missing)
-with **Copy** (primary) and **Close**. Colors come from `SymairaTokens`
-(`raised`, `line`, `critical`, `warning`, `ink`). Not verified in a running app
-on the build machine (see the acceptance list in the package report).
+with **Copy** (primary; its width is reserved for the label "Copied", ACTION-2)
+and **Close**. Colors come from `SymairaTokens` (`raised`, `line`, `critical`,
+`warning`, `ink`). The panels never take focus, so VoiceOver gets an
+announcement for each change (A11Y-2): "Listening", "Hands-free dictation. Tap
+the key to finish.", "Transcribing", the notice text, the card text, and
+"Dictation inserted" when the indicator went away after transcribing with
+nothing else to say (not after Esc). Not verified in a running app on the build
+machine (see the acceptance list in the package report).
 
 ## Old agent notice (new, D3b-2)
 
@@ -164,16 +178,26 @@ old Meet agent is installed (Launch Services lookup) or running:
   Is Running", same text with the running fact first.
 - Buttons: **Open Privacy Settings** (menu: Microphone, Screen Recording,
   Accessibility) and **Show in Finder** (reveals the old app). Desktop never
-  quits, launches or deletes the old app.
+  quits, launches or deletes the old app. The privacy button is a bare `Menu`
+  in button style: CoreKit has no shared menu-button component yet (known gap,
+  no product-local component).
 
 ## Dictation settings migration
 
-At the first launch with dictation present, the five `dictation.*` keys are
-copied (never moved, never over a key already set in Desktop) from the old
-agent's defaults domain into `com.symaira.desktop`, guarded by
-`dictation.migration.v1`. `dictation.enabled` is copied as stored; because the
-permissions belong to the old identity, dictation then waits for the new grants
-instead of starting. Vocabulary: `dictation.vaultPath` now means "override";
+At the first launch with dictation present, the four preference keys
+`dictation.hotkey`, `dictation.alwaysType`, `dictation.vaultPath` and
+`dictation.engine` are copied (never moved, never over a key already set in
+Desktop) from the old agent's defaults domain into `com.symaira.desktop`,
+guarded by `dictation.migration.v1`. **`dictation.enabled` is never copied**:
+dictation listens to the keyboard and writes into other apps, so it starts in
+this app only after a deliberate act here. If it was on in the old agent (and is
+not already on here), `dictation.migration.wasEnabled` is set, which shows the
+one-time hint in Settings (above). Until the user enables dictation in this app
+nothing arms the key tap, shows the menu bar item, keeps the app running after
+its last window, downloads a model or asks for a permission. The migration runs
+from `main.swift` before `SymDeskApp.main()`, so it is finished before any
+SwiftUI `@AppStorage` can read the keys (pinned by `DictationIsolationTests`);
+`DictationHost` calls it again and the marker makes that a no-op. Vocabulary: `dictation.vaultPath` now means "override";
 empty uses the vault open in Desktop (then `SYMDESK_VAULT`). Speech models keep
 their caches (`~/Library/Application Support/FluidAudio/Models` for Parakeet,
 `~/.cache/symmeet/models` for WhisperKit), so nothing is downloaded again.
@@ -188,7 +212,11 @@ their caches (`~/Library/Application Support/FluidAudio/Models` for Parakeet,
   reading, not by running the app.
 - Quit while recording or paused: "Stop and Quit" / "Cancel". Quit while dictation
   is enabled needs no confirmation and no wait: dictation is momentary (audio only
-  while the key is held, nothing is saved).
+  while the key is held, nothing is saved). `applicationWillTerminate` abandons a
+  running dictation and puts the clipboard back synchronously, so quitting within
+  0.4 s of a paste does not leave the dictated text on the clipboard (the paste
+  that was just posted may then insert the old clipboard content: restoring wins
+  over finishing the insertion).
 - Quit while a recording is starting or being saved: the app waits (it does not
   terminate mid-save), then applies the rule above. Waiting and Stop and Quit
   are bounded by 30 s; after that the app quits and the unsaved audio stays in
@@ -198,3 +226,33 @@ their caches (`~/Library/Application Support/FluidAudio/Models` for Parakeet,
   with one rename to `<data>/meetings/<id>`; folders are `0700`.
 - Dock click with no visible window reopens the main window.
 - Dock policy stays regular; no login item; no helper process.
+
+## Dictation: what the isolation guard does and does not stop
+
+Guarded in code and tests (`DictationIsolationTests`, `DictationHotkeyOriginTests`):
+no MCP tool, CLI command (every crate is scanned), URL scheme, intent, XPC
+service, AppleScript or notification reaches the engine; the engine and the
+low-level capabilities (event tap, posted key events, pasteboard writes,
+Accessibility prompt) exist only under `Sources/SymDeskApp/Dictation/`; the
+switch, its keys and the migration are named outside that folder only at the
+listed places with exact counts; and key events that another process posted
+cannot start, extend or finish a dictation (a posted Esc may still cancel one).
+
+Residual risks, accepted and not fixable inside the app:
+
+- **`defaults write`.** `dictation.enabled` is a plain boolean in the
+  `com.symaira.desktop` preferences. A process running as the user can write it
+  (`defaults write com.symaira.desktop dictation.enabled -bool true`) and the
+  app re-arms dictation at its next launch, but only if the microphone and
+  Accessibility are already granted to Symaira Desktop; it never prompts at
+  launch and never downloads a model before both are granted. A consent record
+  that the app verifies (for example a marker written only through the enable
+  dialog) would narrow this and is not built.
+- **Forged hardware-looking events.** The origin check reads the sender's
+  process id, which is 0 for events from the keyboard. A process that holds
+  Accessibility could post an event with that field set to 0. Not granting
+  Accessibility to agent profiles is the control that holds; the check is the
+  speed bump in front of it. Remapping tools that act as a virtual HID device
+  (Karabiner-Elements) arrive as hardware events and keep working.
+- **Ambient sound.** Even a genuine start only records the microphone; an agent
+  that can play audio and press the real key would be a different problem.

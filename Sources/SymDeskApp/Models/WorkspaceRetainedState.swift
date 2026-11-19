@@ -12,6 +12,9 @@ import SwiftUI
 ///
 /// Not retained: scroll positions, and the Meetings page (its model belongs to
 /// the recording flow, `UI/MeetingsView.swift`).
+// ponytail: values are stored as `Any` behind a lock for one reason: pages of different value
+// types share one store. Replace with one typed box per key if a page ever needs observation;
+// until then this is the smallest thing that survives an area switch.
 final class WorkspaceRetainedState: @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: Any] = [:]
@@ -56,12 +59,15 @@ extension EnvironmentValues {
 
 /// `@State` that survives the page being unmounted: the value lives in the
 /// window's `WorkspaceRetainedState` under `key`. Without a store in the
-/// environment it is plain local state.
+/// environment it is plain local state. Only value types belong in it (the
+/// store keeps them as `Any` and hands out copies).
 @propertyWrapper
 struct RetainedState<Value>: DynamicProperty {
     @Environment(\.workspaceRetainedState) private var store
     @State private var local: Value
-    /// Bumped on every write so the owning view re-renders (the store is not observed).
+    /// Bumped on every write and read by the getter, so the owning view
+    /// re-renders (the store is not observed). A `@State` that the body never
+    /// reads does not invalidate it.
     @State private var revision = 0
     private let key: String
 
@@ -71,7 +77,10 @@ struct RetainedState<Value>: DynamicProperty {
     }
 
     var wrappedValue: Value {
-        get { store?.value(key, as: Value.self) ?? local }
+        get {
+            _ = revision
+            return store?.value(key, as: Value.self) ?? local
+        }
         nonmutating set {
             if let store {
                 store.set(newValue, for: key)

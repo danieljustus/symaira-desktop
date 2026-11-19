@@ -9,16 +9,16 @@
 
 import Foundation
 
-// MARK: - JSONValue
+// MARK: - BrainJSONValue
 
 /// A loosely typed JSON value, used for free-form dictionaries where the CLI
 /// does not promise a fixed value type (memory metadata, vault fields).
-public enum JSONValue: Decodable, Sendable, Equatable {
+public enum BrainJSONValue: Decodable, Sendable, Equatable {
     case string(String)
     case number(Double)
     case bool(Bool)
-    case object([String: JSONValue])
-    case array([JSONValue])
+    case object([String: BrainJSONValue])
+    case array([BrainJSONValue])
     case null
 
     public init(from decoder: Decoder) throws {
@@ -31,9 +31,9 @@ public enum JSONValue: Decodable, Sendable, Equatable {
             self = .number(value)
         } else if let value = try? container.decode(String.self) {
             self = .string(value)
-        } else if let value = try? container.decode([String: JSONValue].self) {
+        } else if let value = try? container.decode([String: BrainJSONValue].self) {
             self = .object(value)
-        } else if let value = try? container.decode([JSONValue].self) {
+        } else if let value = try? container.decode([BrainJSONValue].self) {
             self = .array(value)
         } else {
             throw DecodingError.dataCorruptedError(
@@ -109,7 +109,7 @@ public struct MemoryRecord: Decodable, Sendable, Identifiable, Equatable {
     public let id: String
     public let content: String
     public let scope: String
-    public let metadata: [String: JSONValue]?
+    public let metadata: [String: BrainJSONValue]?
     public let createdAt: String
     public let updatedAt: String?
     public let createdBy: String?
@@ -175,7 +175,7 @@ public struct MemoryRule: Decodable, Sendable, Identifiable, Equatable {
     public let id: String
     public let content: String
     public let scope: String
-    public let metadata: [String: JSONValue]?
+    public let metadata: [String: BrainJSONValue]?
     public let createdAt: String
     public let updatedAt: String?
 
@@ -297,7 +297,7 @@ public struct VaultTOTP: Decodable, Sendable, Equatable {
 public struct VaultEntryDetail: Decodable, Sendable, Equatable {
     public let path: String
     public let modified: String?
-    public let fields: [String: JSONValue]
+    public let fields: [String: BrainJSONValue]
     public let totp: VaultTOTP?
     public let type: String?
     public let usageHint: String?
@@ -322,7 +322,7 @@ public struct VaultEntryDetail: Decodable, Sendable, Equatable {
         }
         path = try value(String.self, "path", "Path") ?? ""
         modified = try value(String.self, "modified", "Modified")
-        fields = try value([String: JSONValue].self, "fields", "Fields") ?? [:]
+        fields = try value([String: BrainJSONValue].self, "fields", "Fields") ?? [:]
         totp = try value(VaultTOTP.self, "totp", "TOTP")
         type = try value(String.self, "type", "Type")
         usageHint = try value(String.self, "usage_hint", "UsageHint")
@@ -333,7 +333,7 @@ public struct VaultEntryDetail: Decodable, Sendable, Equatable {
     public init(
         path: String,
         modified: String?,
-        fields: [String: JSONValue],
+        fields: [String: BrainJSONValue],
         totp: VaultTOTP? = nil,
         type: String? = nil,
         usageHint: String? = nil,

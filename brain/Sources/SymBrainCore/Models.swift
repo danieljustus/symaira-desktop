@@ -17,7 +17,7 @@ public struct VersionInfo: Decodable, Sendable, Equatable {
 // MARK: - doctor --json
 
 /// Full result of `symbrain doctor --json`.
-public struct DoctorReport: Decodable, Sendable {
+public struct BrainDoctorReport: Decodable, Sendable {
     public let configDir: DirStatus
     public let dataDir: DirStatus
     public let cacheDir: DirStatus

@@ -21,7 +21,7 @@ extension AppUpdateStatus {
 @MainActor
 public final class DashboardViewModel: ObservableObject {
     @Published public var versionInfo: VersionInfo?
-    @Published public var doctorReport: DoctorReport?
+    @Published public var doctorReport: BrainDoctorReport?
     @Published public var isLoading = false
     @Published public var errorMessage: String?
     @Published public var errorDetail: String?

@@ -6,7 +6,7 @@ import SymBrainCore
 /// summary tiles, then detail sections, then the event log.
 extension OverviewPage {
     @ViewBuilder
-    func reportContent(_ report: DoctorReport) -> some View {
+    func reportContent(_ report: BrainDoctorReport) -> some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.large) {
             attention(report)
             tiles(report)
@@ -21,7 +21,7 @@ extension OverviewPage {
     // MARK: - Attention
 
     @ViewBuilder
-    private func attention(_ report: DoctorReport) -> some View {
+    private func attention(_ report: BrainDoctorReport) -> some View {
         if !report.config.exists {
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
                 SymairaNotice(
@@ -56,7 +56,7 @@ extension OverviewPage {
 
     // MARK: - Tiles
 
-    private func tiles(_ report: DoctorReport) -> some View {
+    private func tiles(_ report: BrainDoctorReport) -> some View {
         let installable = report.harnesses.filter(\.supportsMcpInstall)
         let folders = [report.configDir, report.dataDir, report.cacheDir]
         return LazyVGrid(
@@ -78,7 +78,7 @@ extension OverviewPage {
 
     // MARK: - Sections
 
-    private func stateCores(_ report: DoctorReport) -> some View {
+    private func stateCores(_ report: BrainDoctorReport) -> some View {
         SymairaFormSection("External Services", footer: "Memory and skills run inside the symbrain CLI; the vault stays a separate process.") {
             ForEach(Array(report.servers.enumerated()), id: \.element.name) { index, server in
                 if index > 0 { SymairaFormDivider() }
@@ -92,7 +92,7 @@ extension OverviewPage {
         }
     }
 
-    private func harnesses(_ report: DoctorReport) -> some View {
+    private func harnesses(_ report: BrainDoctorReport) -> some View {
         SymairaFormSection("Harnesses", footer: "Install Symaira Brain into a harness or change its profile on the Harnesses page.") {
             ForEach(Array(report.harnesses.enumerated()), id: \.element.name) { index, harness in
                 if index > 0 { SymairaFormDivider() }
@@ -103,7 +103,7 @@ extension OverviewPage {
         }
     }
 
-    private func modules(_ report: DoctorReport) -> some View {
+    private func modules(_ report: BrainDoctorReport) -> some View {
         SymairaFormSection(
             "Optional Modules",
             footer: "A module stays hidden from every harness until a profile names it."
@@ -129,7 +129,7 @@ extension OverviewPage {
         }
     }
 
-    private func configuration(_ report: DoctorReport) -> some View {
+    private func configuration(_ report: BrainDoctorReport) -> some View {
         SymairaFormSection("Configuration") {
             SymairaFormRow("Config File", description: report.config.path) {
                 SymairaStatusLabel(configStatus(report.config), tone: configTone(report.config))

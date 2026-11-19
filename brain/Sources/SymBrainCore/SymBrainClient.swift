@@ -12,6 +12,9 @@ import SymairaToolKit
 public struct SymBrainClient: Sendable {
     public let locator: BinaryLocator
     public let runner: CLIRunner
+    /// Directories of the host bundle that `BinaryLocator` searches first:
+    /// `Contents/Resources`, then the executable directory.
+    private let bundleDirectories: [String]
 
     public init(
         userOverride: URL? = nil,
@@ -21,11 +24,16 @@ public struct SymBrainClient: Sendable {
             "/opt/homebrew/bin",
             "/usr/local/bin",
         ],
-        runner: CLIRunner = CLIRunner()
+        runner: CLIRunner = CLIRunner(),
+        bundle: Bundle? = Bundle.main
     ) {
         self.runner = runner
+        self.bundleDirectories = [
+            bundle?.resourceURL?.path,
+            bundle?.executableURL?.deletingLastPathComponent().path,
+        ].compactMap { $0 }
         self.locator = BinaryLocator(
-            bundle: nil,
+            bundle: bundle,
             userOverride: userOverride,
             searchPATH: searchPATH,
             extraDirectories: extraDirectories
@@ -34,28 +42,18 @@ public struct SymBrainClient: Sendable {
 
     // MARK: - Binary resolution
 
-    /// Resolve the symbrain binary URL. Checks user override, PATH,
-    /// Homebrew prefixes, and a repo-local dev fallback.
+    /// Resolve the symbrain binary URL. Checks user override, the host
+    /// bundle (`Contents/Resources`, executable directory), PATH and the
+    /// Homebrew prefixes.
     public func resolveBinary() -> URL? {
-        // BinaryLocator must be allowed to finish its complete search before
-        // trying the development fallback. In particular, Finder-launched
-        // apps have an empty PATH, so the Homebrew directories are essential.
+        // BinaryLocator performs the complete search. In particular,
+        // Finder-launched apps have an empty PATH, so the Homebrew
+        // directories are essential.
         // Homebrew's user-managed prefix can be group-writable on macOS,
         // which is expected for a Homebrew installation. The locator still
         // verifies the executable when possible; allow it to return the
         // candidate so Finder-launched apps can use the documented install.
-        if let located = locator.locate("symbrain", allowUnverified: true) {
-            return located.url
-        }
-        // Dev fallback: binary sitting next to the app source
-        let devPath = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("symbrain")
-        if FileManager.default.isExecutableFile(atPath: devPath.path) {
-            return devPath
-        }
-        return nil
+        locator.locate("symbrain", allowUnverified: true)?.url
     }
 
     /// A user-facing explanation of the complete automatic search.
@@ -70,6 +68,9 @@ public struct SymBrainClient: Sendable {
             ) ? "found" : "not found"
             lines.append("- Binary Path Override (\(userOverride.path)): \(status)")
         }
+        lines += bundleDirectories.map { directory in
+            "- \(directory): \(binaryStatus(in: directory)) (app bundle)"
+        }
         let pathDirectories = locator.searchPATH
             .split(separator: ":")
             .map(String.init)
@@ -83,11 +84,6 @@ public struct SymBrainClient: Sendable {
         lines += locator.extraDirectories.map { directory in
             "- \(directory): \(binaryStatus(in: directory))"
         }
-        let devDirectory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .path
-        lines.append("- \(devDirectory): \(binaryStatus(in: devDirectory)) (development fallback)")
         lines.append("Install SymBrain with Homebrew or set a Binary Path Override in Settings.")
         return lines.joined(separator: "\\n")
     }
@@ -128,12 +124,12 @@ public struct SymBrainClient: Sendable {
     // MARK: - doctor --json
 
     /// Run `symbrain doctor --json` and decode the result.
-    public func doctor() async throws -> DoctorReport {
+    public func doctor() async throws -> BrainDoctorReport {
         guard let binary = resolveBinary() else {
             throw CLIRunnerError.binaryNotFound(tool: "symbrain")
         }
         return try await runner.runDecoding(
-            DoctorReport.self,
+            BrainDoctorReport.self,
             executable: binary,
             arguments: ["doctor", "--json"]
         )

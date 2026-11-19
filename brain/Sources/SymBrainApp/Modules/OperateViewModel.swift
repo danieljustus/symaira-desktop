@@ -144,7 +144,7 @@ enum ManagedModuleSupport {
         }
     }
 
-    static func installedModule(module: String, report: DoctorReport?) -> ManagedModuleStatus? {
+    static func installedModule(module: String, report: BrainDoctorReport?) -> ManagedModuleStatus? {
         report?.managedModules?.first { $0.module == module && $0.installed && !$0.path.isEmpty }
     }
 

@@ -12,7 +12,7 @@ import Foundation
 public struct SkillLibrary: Decodable, Sendable {
     public let skills: [SkillSummary]
     public let categoryCounts: [String: Int]?
-    public let issues: [JSONValue]?
+    public let issues: [BrainJSONValue]?
 
     enum CodingKeys: String, CodingKey {
         case skills

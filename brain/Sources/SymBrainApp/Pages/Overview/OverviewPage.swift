@@ -66,7 +66,7 @@ struct OverviewPage: View {
         return platform.isEmpty ? "symbrain CLI \(version.version)" : "symbrain CLI \(version.version) on \(platform)"
     }
 
-    private var pageState: SymairaPageLoadState<DoctorReport> {
+    private var pageState: SymairaPageLoadState<BrainDoctorReport> {
         PageLoad.state(
             hasLoaded: hasLoaded,
             error: vm.errorMessage, value: vm.doctorReport

@@ -43,7 +43,7 @@ struct DoctorReportTests {
         let data = Data(json.utf8)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let report = try decoder.decode(DoctorReport.self, from: data)
+        let report = try decoder.decode(BrainDoctorReport.self, from: data)
 
         #expect(report.configDir.exists == true)
         #expect(report.dataDir.exists == true)
@@ -100,7 +100,7 @@ struct DoctorManagedModuleReportTests {
         """
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let report = try decoder.decode(DoctorReport.self, from: Data(json.utf8))
+        let report = try decoder.decode(BrainDoctorReport.self, from: Data(json.utf8))
         let module = try #require(report.managedModules?.first)
 
         #expect(module.module == "operate")
@@ -356,6 +356,20 @@ struct BinaryResolutionTests {
         #expect(diagnostic.contains(second))
         #expect(diagnostic.contains("not found"))
         #expect(!diagnostic.contains("available on your PATH"))
+    }
+
+    @Test func missingBinaryDiagnosticListsBundleLocationBeforePath() throws {
+        let client = SymBrainClient(
+            searchPATH: "/tmp/symbrain-test-path",
+            extraDirectories: ["/tmp/symbrain-test-extra"]
+        )
+
+        let diagnostic = client.binarySearchDiagnostic
+
+        let bundleRange = try #require(diagnostic.range(of: "(app bundle)"))
+        let pathRange = try #require(diagnostic.range(of: "/tmp/symbrain-test-path"))
+        #expect(bundleRange.lowerBound < pathRange.lowerBound)
+        #expect(!diagnostic.contains("development fallback"))
     }
 }
 

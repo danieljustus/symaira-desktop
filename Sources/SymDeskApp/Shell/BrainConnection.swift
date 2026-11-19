@@ -54,6 +54,8 @@ final class BrainConnection: ObservableObject {
     private let clientFactory: (String) -> SymBrainClient
     private var activationObserver: NSObjectProtocol?
     private var statusGeneration = -1
+    /// The status check in flight, with the client generation it was started for.
+    private var statusRun: (generation: Int, task: Task<Void, Never>)?
 
     init(
         defaults: UserDefaults = .standard, probe: AgentsProbe? = nil, home: String = NSHomeDirectory(),
@@ -122,7 +124,24 @@ final class BrainConnection: ObservableObject {
     /// Checks the stored override again (the file may be gone since), shows
     /// the binary that would run, and asks it for its version. The status
     /// line shows "checking" on the first check and after a changed path only.
+    ///
+    /// Callers that ask while a check for the same path is running (the
+    /// sidebar and the Overview page both do when the page opens) share that
+    /// run: one `symbrain version`, not one that kills the other. A later call
+    /// is a new run; nothing is cached.
     func refreshStatus() async {
+        if let run = statusRun, run.generation == generation {
+            await run.task.value
+            return
+        }
+        let mine = generation
+        let task = Task { @MainActor [self] in await runStatusCheck() }
+        statusRun = (mine, task)
+        await task.value
+        if let run = statusRun, run.task == task { statusRun = nil }
+    }
+
+    private func runStatusCheck() async {
         let state = BrainBinaryOverride.validate(binaryPathOverride, home: home)
         overrideState = state
         let showsChecking = statusGeneration != generation

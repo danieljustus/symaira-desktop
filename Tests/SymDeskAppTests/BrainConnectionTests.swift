@@ -196,6 +196,65 @@ final class BrainConnectionTests: XCTestCase {
         XCTAssertEqual(connection.status.label, "CLI not responding")
     }
 
+    /// A stub that logs every `version` run (one line each) and takes a moment,
+    /// so callers overlap.
+    private func makeCountingStub() throws -> (script: URL, log: URL) {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "brain-counting-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        folders.append(folder)
+        let log = folder.appending(path: "runs.log")
+        let script = folder.appending(path: "symbrain")
+        let body = """
+            #!/bin/sh
+            case "$1" in
+            version) echo run >> '\(log.path)'; sleep 0.4; echo '{"tool":"symbrain","version":"9.9.9","schema_version":1}' ;;
+            *) exit 64 ;;
+            esac
+            """
+        try body.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        return (script, log)
+    }
+
+    private func runs(in log: URL) -> Int {
+        ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").count
+    }
+
+    /// Review M2: the sidebar and the Overview page both ask for the status
+    /// when the page opens; that is one `symbrain version` run, not two.
+    func testConcurrentStatusChecksShareOneRun() async throws {
+        let connection = makeConnection(defaults: makeDefaults())
+        let (script, log) = try makeCountingStub()
+        connection.apply(binaryPath: script.path)
+        // The second and third ask while the first run is already in flight.
+        let first = Task { await connection.refreshStatus() }
+        try await Task.sleep(for: .milliseconds(150))
+        async let second: Void = connection.refreshStatus()
+        async let third: Void = connection.refreshStatus()
+        _ = await (first.value, second, third)
+        XCTAssertEqual(runs(in: log), 1)
+        XCTAssertEqual(connection.status.state, .ready(version: "9.9.9"))
+        // A later check (⌘R, a revisit) is a new run: the result is not cached.
+        await connection.refreshStatus()
+        XCTAssertEqual(runs(in: log), 2)
+    }
+
+    /// A changed path starts its own run even while one for the old path is in flight.
+    func testAChangedPathIsNeverAnsweredByTheRunForTheOldOne() async throws {
+        let connection = makeConnection(defaults: makeDefaults())
+        let (slow, _) = try makeCountingStub()
+        let (other, otherLog) = try makeCountingStub()
+        connection.apply(binaryPath: slow.path)
+        let old = Task { await connection.refreshStatus() }
+        try await Task.sleep(for: .milliseconds(100))
+        connection.apply(binaryPath: other.path)
+        await connection.refreshStatus()
+        await old.value
+        XCTAssertEqual(runs(in: otherLog), 1)
+        XCTAssertEqual(connection.status.state, .ready(version: "9.9.9"))
+    }
+
     // MARK: - Detection through the real client
 
     func testDetectionWithAStubThatReportsAHarness() async throws {

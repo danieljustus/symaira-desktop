@@ -86,17 +86,10 @@ def run_bounded(argv: list[str], *, cwd: Path, env: dict[str, str], stdin: bytes
             except FileNotFoundError: pass
 
 
-def git_top() -> Path:
-    return Path(subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--show-toplevel"], text=True).strip())
-
-
-def git_tree(commit: str, subtree: bool = False) -> tuple[list[str], dict[str, str]]:
-    """Files of `commit`. Pinned Brain-layout commits are read from the git top
-    level; `subtree=True` reads only the directory of this checkout (Brain as a
-    subdirectory of a larger repository), with paths relative to it."""
+def git_tree(commit: str) -> tuple[list[str], dict[str, str]]:
     require_commit_sha(commit, "commit SHA")
     subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=ROOT, check=True)
-    archive = subprocess.check_output(["git", "archive", "--format=tar", commit], cwd=ROOT if subtree else git_top())
+    archive = subprocess.check_output(["git", "archive", "--format=tar", commit], cwd=ROOT)
     paths, hashes = [], {}
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tree:
         for member in tree:
@@ -109,7 +102,7 @@ def git_tree(commit: str, subtree: bool = False) -> tuple[list[str], dict[str, s
 
 
 def tracked_tree() -> tuple[list[str], dict[str, str]]:
-    paths, _ = git_tree(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), subtree=True)
+    paths, _ = git_tree(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip())
     return paths, {p: digest((ROOT / p).read_bytes()) for p in paths}
 
 
@@ -292,7 +285,7 @@ def main() -> int:
     if not GO.is_file(): raise RuntimeError(f"Go toolchain not found: {GO}")
     require_commit_sha(PINNED_COMMIT_SHA, "pinned commit SHA")
     EVIDENCE.mkdir(parents=True, exist_ok=True); extracted = EVIDENCE / "pinned-tree"; shutil.rmtree(extracted, ignore_errors=True); extracted.mkdir()
-    archive = subprocess.run(["git", "archive", "--format=tar", PINNED_COMMIT_SHA], cwd=git_top(), stdout=subprocess.PIPE, check=True)
+    archive = subprocess.run(["git", "archive", "--format=tar", PINNED_COMMIT_SHA], cwd=ROOT, stdout=subprocess.PIPE, check=True)
     subprocess.run(["tar", "-xf", "-", "-C", str(extracted)], input=archive.stdout, check=True)
     identity = provenance(extracted, expected_commit_sha=PINNED_COMMIT_SHA)
     build_dir = EVIDENCE / "build"; build_dir.mkdir(exist_ok=True); binary = build_dir / "symbrain-go"

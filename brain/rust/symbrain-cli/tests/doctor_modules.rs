@@ -128,14 +128,17 @@ fn doctor_reports_installed_optional_modules_and_exact_sidecar_provenance() {
     let modules = report["managed_modules"]
         .as_array()
         .expect("module entries");
-    assert_eq!(modules.len(), 3);
-    for (index, (module, binary)) in [
-        ("browse", "symbrowse"),
-        ("operate", "symoperate"),
-        ("scope", "symscope"),
-    ]
-    .into_iter()
-    .enumerate()
+    // `symbrowse` now ships with symbrain: a managed copy whose sidecar does not
+    // verify is a leftover and is reported once, under `superseded_cores`.
+    let leftovers = report["superseded_cores"]
+        .as_array()
+        .expect("superseded entries");
+    assert_eq!(leftovers.len(), 1);
+    assert_eq!(leftovers[0]["name"], "symbrowse");
+    assert_eq!(modules.len(), 2);
+    for (index, (module, binary)) in [("operate", "symoperate"), ("scope", "symscope")]
+        .into_iter()
+        .enumerate()
     {
         let entry = &modules[index];
         assert_eq!(entry["module"], module);
@@ -226,9 +229,12 @@ fn doctor_omits_empty_optional_module_extension_for_old_json_parity() {
 #[test]
 fn doctor_bounds_provenance_sidecar_reads() {
     let fixture = DoctorFixture::new();
-    fixture.install_binary("symbrowse");
-    fs::write(fixture.sidecar_path("symbrowse"), vec![b' '; 16 * 1024 + 1])
-        .expect("write oversized sidecar");
+    fixture.install_binary("symoperate");
+    fs::write(
+        fixture.sidecar_path("symoperate"),
+        vec![b' '; 16 * 1024 + 1],
+    )
+    .expect("write oversized sidecar");
 
     let report = fixture.report();
     let modules = report["managed_modules"]
@@ -241,17 +247,17 @@ fn doctor_bounds_provenance_sidecar_reads() {
 #[test]
 fn doctor_preserves_release_version_repo_and_hash_without_source_build_fields() {
     let fixture = DoctorFixture::new();
-    fixture.install_binary("symbrowse");
+    fixture.install_binary("symoperate");
     let sidecar = json!({
-        "binary": "symbrowse",
+        "binary": "symoperate",
         "source": "release",
         "version": "v1.2.3",
-        "repo": "owner/symbrowse",
+        "repo": "owner/symoperate",
         "built_at": "2026-10-02T10:00:00Z",
         "binary_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     });
     fs::write(
-        fixture.sidecar_path("symbrowse"),
+        fixture.sidecar_path("symoperate"),
         serde_json::to_vec_pretty(&sidecar).unwrap(),
     )
     .expect("write release provenance");
@@ -260,7 +266,7 @@ fn doctor_preserves_release_version_repo_and_hash_without_source_build_fields() 
     let module = &report["managed_modules"][0];
     assert_eq!(
         module["path"],
-        fixture.bin.join("symbrowse").display().to_string()
+        fixture.bin.join("symoperate").display().to_string()
     );
     assert_eq!(module["provenance"], sidecar);
 }

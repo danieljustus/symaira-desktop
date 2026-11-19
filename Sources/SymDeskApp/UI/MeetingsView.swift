@@ -8,6 +8,7 @@ import SymairaTheme
 struct MeetingsView: View {
     @EnvironmentObject var core: DeskCore
     @EnvironmentObject var recorder: MeetingRecorder
+    @EnvironmentObject var processor: MeetingProcessor
     @StateObject private var model: MeetingReviewModel
     /// Set by "Record Meeting"; reveals the recording panel until the user
     /// cancels or the flow is dismissed.
@@ -42,12 +43,16 @@ struct MeetingsView: View {
         }
         .task {
             recorder.refreshOrphans()
+            await processor.refresh()
             await reloadLibrary()
         }
         // No refresh after a saved recording: `meeting available` lists only
         // recordings whose transcription job has completed, so a fresh one is
-        // not in the list. Transcription and import attach to
-        // `MeetingRecorder.onRecordingStored` in a later package.
+        // not in the import list. It shows under "Recordings" until the in-app
+        // transcription has finished; then this reloads and offers it for import.
+        .onChange(of: processor.completedCount) {
+            Task { await reloadLibrary() }
+        }
     }
 
     private func reloadLibrary() async {
@@ -154,6 +159,14 @@ struct MeetingsView: View {
                 }
             }
 
+            if !processor.pending.isEmpty {
+                Section("Recordings") {
+                    ForEach(processor.pending) { recording in
+                        PendingRecordingRow(recording: recording, processor: processor)
+                    }
+                }
+            }
+
             Section("Import Existing SymMeet Meeting") {
                 if let error = model.availableMeetingsError {
                     Text(error)
@@ -182,7 +195,8 @@ struct MeetingsView: View {
             failureCount: model.libraryFailures.count,
             availableCount: model.availableMeetings.count,
             hasAvailableError: model.availableMeetingsError != nil,
-            panelVisible: showsRecordingPanel)
+            panelVisible: showsRecordingPanel,
+            untranscribedCount: processor.pending.count)
     }
 
     /// Pure so the empty state is unit-testable: it shows only after a
@@ -190,10 +204,10 @@ struct MeetingsView: View {
     /// and no open recording panel. A failed load never reads as empty (STATE-8).
     nonisolated static func libraryIsEmpty(
         loaded: Bool, importedCount: Int, failureCount: Int, availableCount: Int,
-        hasAvailableError: Bool, panelVisible: Bool
+        hasAvailableError: Bool, panelVisible: Bool, untranscribedCount: Int = 0
     ) -> Bool {
         loaded && importedCount == 0 && failureCount == 0 && availableCount == 0
-            && !hasAvailableError && !panelVisible
+            && !hasAvailableError && !panelVisible && untranscribedCount == 0
     }
 
     private var header: some View {

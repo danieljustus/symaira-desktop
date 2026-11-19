@@ -2,15 +2,16 @@ import AppKit
 import SwiftUI
 import SymairaTheme
 
-/// User-facing copy that must stay true while transcription does not run in the
-/// app. `symdesk meeting available` lists only recordings whose transcription
-/// job has completed, so a fresh recording is not in the import list yet.
+/// User-facing copy that must stay true. A stored recording is transcribed on this Mac by
+/// `MeetingProcessor`: right away when the speech model is already installed, otherwise when the
+/// user presses Transcribe. `symdesk meeting available` lists only recordings whose
+/// transcription job has completed, so a fresh recording is not in the import list yet.
 enum RecordingCopy {
     static let savedTitle = "Recording Saved"
     static let savedMessage =
-        "The recording is saved on this Mac. It is not transcribed yet: transcription is not available in the app. Once a recording has been transcribed, it is offered here for import."
+        "The recording is saved on this Mac. It is transcribed on this Mac too: right away when the speech model is already installed, otherwise when you press Transcribe in the Meetings list. A transcribed recording is then offered for import."
     static let libraryEmptyMessage =
-        "Press Record Meeting to capture one. Recordings that have been transcribed are offered here for import."
+        "Press Record Meeting to capture one. Recordings are transcribed on this Mac and then offered here for import."
 }
 
 /// The recording flow as one panel: permission gate, purpose, consent

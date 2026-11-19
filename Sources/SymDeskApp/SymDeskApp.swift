@@ -11,6 +11,7 @@ struct SymDeskApp: App {
     /// not observed here: it republishes every second while recording, which
     /// would re-evaluate this whole scene. The scene observes `activity`.
     private let recorder = RecordingHost.shared.recorder
+    private let processor = RecordingHost.shared.processor
     @StateObject private var activity = RecordingActivity(recorder: RecordingHost.shared.recorder)
     @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
     @AppStorage(MeetPreferenceKey.menuBarEnabled) private var menuBarEnabled = false
@@ -89,6 +90,7 @@ struct SymDeskApp: App {
             .environmentObject(watcher)
             .environmentObject(notificationManager)
             .environmentObject(recorder)
+            .environmentObject(processor)
             .registersAsMainWindow()
             .onAppear { appearance.apply() }
             .onChange(of: appearance) { _, value in value.apply() }
@@ -230,7 +232,7 @@ struct SymDeskApp: App {
         // app keeps running after its last window closes exactly while this item is
         // present (AppLifecycleDelegate).
         MenuBarExtra(isInserted: menuBarInserted) {
-            MeetingRecordingMenu(recorder: recorder)
+            MeetingRecordingMenu(recorder: recorder, processor: processor)
         } label: {
             MeetingMenuBarLabel(recorder: recorder)
         }

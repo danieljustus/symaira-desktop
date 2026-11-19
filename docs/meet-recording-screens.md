@@ -17,18 +17,19 @@ components that exist there are used.
    recordings are written to the Meet store (`$XDG_DATA_HOME/symmeet`, default
    `~/.local/share/symmeet`). `symdesk meeting available` lists only recordings
    whose transcription job has completed, so a freshly saved recording is
-   **not** in the import list. Transcription does not run in the app yet (next
-   package); until it does, the saved notice says so. The named hook for that
-   processing is `MeetingRecorder.onRecordingStored`. A finished recording
-   therefore does not trigger a list refresh.
+   **not** in the import list until the in-app transcription (next card) has
+   finished; it shows under **Recordings** meanwhile. The named hook is
+   `MeetingRecorder.onRecordingStored`, wired to `MeetingProcessor` by
+   `RecordingHost`. When a job finishes, the screen reloads both lists.
 4. **States:**
    - Loading: "Loading meetings…" (`SymairaLoadingState`) in the list area
      only, until both the imported list and the import list have arrived; it
      never covers the header, a notice or the recording panel.
    - Empty: "No Meetings Yet" - "Press Record Meeting to capture one.
-     Recordings that have been transcribed are offered here for import." Shown
-     only after both lists have loaded with nothing listed, no unreadable
-     file, no import error and no open panel. The next action is the primary
+     Recordings are transcribed on this Mac and then offered here for import."
+     Shown only after both lists have loaded with nothing listed, no unreadable
+     file, no import error, no recording waiting for transcription and no open
+     panel. The next action is the primary
      button in the header.
    - Error: library load failure caption in the header; unreadable meeting
      files in "Needs Attention" with Reveal and Skip; import error below the
@@ -57,7 +58,7 @@ components that exist there are used.
 | recording | red dot, "Recording", elapsed time, Pause; a warning notice when the last Pause failed (the recording keeps running) | Stop and Save |
 | paused | warning dot, "Paused", elapsed time, Resume; a warning notice when the last Resume failed (still paused) | Stop and Save |
 | failed | critical notice with the cause and, when audio was kept, its folder; Dismiss | none |
-| saved | positive notice: saved on this Mac, not transcribed yet, offered for import once it has been; Reveal in Finder, Dismiss | none |
+| saved | positive notice: saved on this Mac, transcribed on this Mac too (right away when the speech model is installed, otherwise on Transcribe in the list), then offered for import; Reveal in Finder, Dismiss | none |
 
 A pause or resume that fails never ends the capture: the item stays in the
 menu bar, quitting still asks, and Stop and Save still works. A failed save

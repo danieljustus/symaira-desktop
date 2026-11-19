@@ -90,9 +90,10 @@ final class MeetingRecorder: ObservableObject {
     /// controllable (still recording or still paused); the panel shows this.
     @Published private(set) var controlNotice: String?
 
-    /// Attach point for the later transcription/import package. Called on the
-    /// main actor after the manifest and tracks are stored and the state has
-    /// become `.completed`. Nothing is attached in this package.
+    /// Called on the main actor after the manifest and tracks are stored and the
+    /// state has become `.completed`. `RecordingHost` attaches
+    /// `MeetingProcessor.handleStoredRecording`, which transcribes the recording
+    /// when the speech model is already installed.
     var onRecordingStored: (@MainActor (UUID) -> Void)?
 
     /// True while a capture is running or paused. Drives the menu bar item,

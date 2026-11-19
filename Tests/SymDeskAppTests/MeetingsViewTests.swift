@@ -27,18 +27,34 @@ final class MeetingsViewTests: XCTestCase {
 
     /// Review I3: `symdesk meeting available` lists only recordings whose
     /// transcription job has completed, so the copy must not say a fresh
-    /// recording shows up in the import list.
+    /// recording shows up in the import list. Since D3c-app the app transcribes on this Mac,
+    /// so it must not say it cannot either.
     func testRecordingCopyDoesNotPromiseAnImmediateImportRow() {
         let copy = [RecordingCopy.savedMessage, RecordingCopy.libraryEmptyMessage]
         for text in copy {
             XCTAssertFalse(text.contains("appears under"), text)
             XCTAssertFalse(text.contains("already holds"), text)
             XCTAssertFalse(text.contains("Import Existing SymMeet Meeting"), text)
+            XCTAssertFalse(text.contains("not available in the app"), text)
+            XCTAssertFalse(text.contains("later package"), text)
         }
         XCTAssertTrue(RecordingCopy.savedMessage.contains("saved"))
-        XCTAssertTrue(RecordingCopy.savedMessage.contains("not transcribed"))
         XCTAssertTrue(RecordingCopy.savedMessage.contains("transcribed"))
+        XCTAssertTrue(RecordingCopy.savedMessage.contains("Transcribe"), "names the action")
+        XCTAssertTrue(RecordingCopy.savedMessage.contains("on this Mac"))
         XCTAssertTrue(RecordingCopy.libraryEmptyMessage.contains("transcribed"))
+    }
+
+    /// A recording that waits for transcription keeps the list from reading as empty.
+    func testAWaitingRecordingIsNotAnEmptyLibrary() {
+        XCTAssertFalse(
+            MeetingsView.libraryIsEmpty(
+                loaded: true, importedCount: 0, failureCount: 0, availableCount: 0,
+                hasAvailableError: false, panelVisible: false, untranscribedCount: 1))
+        XCTAssertTrue(
+            MeetingsView.libraryIsEmpty(
+                loaded: true, importedCount: 0, failureCount: 0, availableCount: 0,
+                hasAvailableError: false, panelVisible: false, untranscribedCount: 0))
     }
 
     func testLeftoverNoticeNamesTheCountAndPromisesNoDeletion() {

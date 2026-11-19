@@ -1,17 +1,23 @@
 import SwiftUI
 import SymairaTheme
 
-/// Content of the menu bar item: the same recording panel as the Meetings
-/// screen, the dictation status and switch, and a way back to the main window.
+/// Content of the menu bar item: the transcription status while a job exists, the same
+/// recording panel as the Meetings screen, the dictation status and switch, and a way back to
+/// the main window.
 /// Ported from the Meet agent's `RecordingMenu`; the update banner, version
 /// footer and "Quit Agent" are gone (the app has its own updater and a normal
 /// Quit).
 struct MeetingRecordingMenu: View {
     @ObservedObject var recorder: MeetingRecorder
+    @ObservedObject var processor: MeetingProcessor
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
+            if processor.isBusy {
+                ProcessingStatusRow(processor: processor)
+                Divider()
+            }
             RecordingPanel(recorder: recorder)
             Divider()
             DictationMenuSection()

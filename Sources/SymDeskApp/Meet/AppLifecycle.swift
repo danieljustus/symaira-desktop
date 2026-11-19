@@ -64,18 +64,33 @@ enum LifecyclePolicy {
         /// transition settles (bounded), then decide again.
         case waitForTransition
         case confirmStopAndQuit
+        /// No recording, but a transcription job is running: ask before stopping it.
+        case confirmStopProcessingAndQuit
     }
+
+    /// The quit confirmation for a running transcription job.
+    static let stopProcessingTitle = "Stop processing and quit?"
+    static let stopProcessingMessage =
+        "A recording is being transcribed. Quitting stops it. The recording stays on this Mac and you can transcribe it again later."
+    static let stopProcessingConfirmButton = "Stop and Quit"
+
 
     /// Upper bound for waiting on a transition and for "Stop and Quit". After
     /// it the app quits anyway and the audio stays in the staging folder.
     static let terminationTimeout: TimeInterval = 30
 
     /// Quitting while a recording starts or is being saved waits; while it
-    /// runs or is paused asks first. Dictation is momentary (audio exists only
+    /// runs or is paused asks first; with only a transcription job running it
+    /// asks whether to stop that. Dictation is momentary (audio exists only
     /// while a key is held and nothing is saved), so it never delays or asks.
-    static func quitDecision(recordingActive: Bool, transitioning: Bool = false) -> QuitDecision {
+    /// A job does not keep the menu bar item or the app alive by itself: the
+    /// two functions above take no input for it.
+    static func quitDecision(
+        recordingActive: Bool, transitioning: Bool = false, processingActive: Bool = false
+    ) -> QuitDecision {
         if transitioning { return .waitForTransition }
-        return recordingActive ? .confirmStopAndQuit : .terminateNow
+        if recordingActive { return .confirmStopAndQuit }
+        return processingActive ? .confirmStopProcessingAndQuit : .terminateNow
     }
 
     /// The user took the menu bar item away (⌘-drag): the setting follows
@@ -150,6 +165,9 @@ final class RecordingHost {
     static let shared = RecordingHost()
 
     let recorder: MeetingRecorder
+    /// Transcribes stored recordings. Created here so the recorder's stored hook can reach it
+    /// without any window being open.
+    let processor: MeetingProcessor
     private let defaults: UserDefaults
 
     /// Weak: set by the main window's registration modifier.
@@ -157,9 +175,17 @@ final class RecordingHost {
     /// Opens the main window group; set while a main window has been shown.
     var openMainWindow: (@MainActor () -> Void)?
 
-    init(recorder: MeetingRecorder = MeetingRecorder(), defaults: UserDefaults = .standard) {
+    init(
+        recorder: MeetingRecorder = MeetingRecorder(),
+        processor: MeetingProcessor = MeetingProcessor(),
+        defaults: UserDefaults = .standard
+    ) {
         self.recorder = recorder
+        self.processor = processor
         self.defaults = defaults
+        // A stored recording is transcribed when the model is already here; otherwise it waits
+        // for the user's Transcribe (`MeetingProcessor.handleStoredRecording`).
+        recorder.onRecordingStored = { [weak processor] id in processor?.handleStoredRecording(id) }
     }
 
     var menuBarEnabled: Bool { defaults.bool(forKey: MeetPreferenceKey.menuBarEnabled) }
@@ -203,14 +229,19 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if terminationInFlight { return .terminateLater }
         let recorder = host.recorder
+        let processor = host.processor
         let decision = LifecyclePolicy.quitDecision(
-            recordingActive: recorder.isActive, transitioning: recorder.isTransitioning)
+            recordingActive: recorder.isActive, transitioning: recorder.isTransitioning,
+            processingActive: processor.isBusy)
         if decision == .terminateNow { return .terminateNow }
 
         terminationInFlight = true
+        // A recording that finishes saving while the app waits to quit must not start a job.
+        processor.holdAutoStart = true
         Task { @MainActor in
             let proceed = await resolveTermination()
             terminationInFlight = false
+            if !proceed { processor.holdAutoStart = false }
             NSApplication.shared.reply(toApplicationShouldTerminate: proceed)
         }
         return .terminateLater
@@ -221,10 +252,12 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     /// except by the timeout.
     private func resolveTermination() async -> Bool {
         let recorder = host.recorder
+        let processor = host.processor
         let timeout = LifecyclePolicy.terminationTimeout
         while true {
             switch LifecyclePolicy.quitDecision(
-                recordingActive: recorder.isActive, transitioning: recorder.isTransitioning)
+                recordingActive: recorder.isActive, transitioning: recorder.isTransitioning,
+                processingActive: processor.isBusy)
             {
             case .terminateNow:
                 return true
@@ -234,8 +267,15 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
                     logTimeout(recorder, what: "the recording to finish starting or saving")
                     return true
                 }
+            case .confirmStopProcessingAndQuit:
+                guard confirmStopProcessing() else { return false }
+                let stopped = await processor.shutdownForQuit(timeout: timeout)
+                if !stopped { log.error("Quit timed out waiting for the transcription job to stop.") }
+                return true
             case .confirmStopAndQuit:
                 guard confirmStopAndQuit() else { return false }
+                // Stops a running transcription job too, and refuses new ones.
+                _ = await processor.shutdownForQuit(timeout: timeout)
                 let finished = await BoundedWait.run(timeout: timeout) {
                     await recorder.stop()
                     _ = await recorder.waitUntilSettled(timeout: timeout)
@@ -261,6 +301,15 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             recorded so far.
             """
         alert.addButton(withTitle: "Stop and Quit")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func confirmStopProcessing() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = LifecyclePolicy.stopProcessingTitle
+        alert.informativeText = LifecyclePolicy.stopProcessingMessage
+        alert.addButton(withTitle: LifecyclePolicy.stopProcessingConfirmButton)
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn
     }

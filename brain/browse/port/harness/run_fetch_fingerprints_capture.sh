@@ -5,8 +5,9 @@
 # Collection and independently approved digest verification remain separate.
 set -euo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
-BROWSE_DIR="$REPO_ROOT/browse"
+# The browse/ directory follows this script, not the git top level: Brain can be
+# a subdirectory of a larger repository.
+BROWSE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 : "${FETCH_GO_BINARY:?set an absolute installed Go binary path}"
 : "${FETCH_GO_CACHE:?set a verified external Go build-cache path}"
 : "${FETCH_GO_MODCACHE:?set a verified external Go module-cache path}"

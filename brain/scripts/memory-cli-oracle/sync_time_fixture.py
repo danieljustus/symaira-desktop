@@ -102,7 +102,9 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--revision", default=REVISION)
     args = parser.parse_args()
-    repo = Path(run(["git", "rev-parse", "--show-toplevel"], ".").stdout.decode().strip())
+    # The Brain root follows this file; `git show <rev>:<path>` is relative to
+    # the repository top level, so it works from any directory inside it.
+    repo = Path(__file__).resolve().parents[2]
     source = run(["git", "show", f"{args.revision}:internal/memory/db/sync_time.go"], repo).stdout.decode()
     match = re.search(r"(?ms)^// normalizeSyncTime.*?^}\n", source)
     assert match, "normalizeSyncTime not found at the pinned revision"

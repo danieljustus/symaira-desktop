@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root=$(git rev-parse --show-toplevel)
+# The Brain root is derived from this script's location, not from git: Brain
+# can be a subdirectory of a larger repository.
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
 action=check
 if [[ $# -gt 0 ]]; then
   action=$1

@@ -2,7 +2,10 @@
 # Prepare an immutable Go archive and invoke the actual historical-state gate.
 set -euo pipefail
 umask 022
-repo=$(git rev-parse --show-toplevel)
+# The Brain root follows this script; the pinned Go tree is read from the git
+# top level, which differs when Brain is a subdirectory of a larger repository.
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+git_top=$(git -C "$repo" rev-parse --show-toplevel)
 oracle_ref=dcddcef0df5789123c7c9a7ebe6e01f10e941f2c
 if [[ $# != 2 || $1 != --output ]]; then
   echo 'usage: run.sh --output NEW_REPORT_DIRECTORY' >&2
@@ -22,7 +25,7 @@ checker_python "$repo/scripts/memory-historical-oracle/checker.py" --output "$re
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/source"
-git -C "$repo" archive "$oracle_ref" | tar -x -C "$work/source"
+git -C "$git_top" archive "$oracle_ref" | tar -x -C "$work/source"
 suffix=
 if [[ ${OS:-} == Windows_NT ]]; then suffix=.exe; fi
 (

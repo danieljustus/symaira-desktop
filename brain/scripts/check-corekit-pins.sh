@@ -7,7 +7,10 @@
 # - for a Cargo `tag = "vX.Y.Z"` pin under [workspace.dependencies] it updates
 #   only Cargo.lock, so `cargo --locked` fails until Cargo.toml names the tag.
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
+# Run from the directory that contains this script's scripts/ folder, so the
+# check covers exactly this tree both as a standalone checkout and as a
+# subdirectory of a larger repository (git ls-files is relative to the cwd).
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 spec_version() { awk '/symaira-corekit/ && /url:/ {f=6; next} f && /exactVersion:/ {gsub(/["\047]/, "", $2); print $2; exit} f {f--}' "$1"; }
 swift_version() { grep -oE 'symaira-corekit(\.git)?"[[:space:]]*,[[:space:]]*exact:[[:space:]]*"[^"]+"' "$1" | grep -oE '"[^"]+"$' | tr -d '"' | head -1 || true; }

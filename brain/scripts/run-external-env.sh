@@ -91,7 +91,10 @@ external_env() {
     echo "SYMAIRA_EXTERNAL_BASE must resolve under $SYMAIRA_NVME_ROOT" >&2
     return 2
   fi
-  worktree_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+  # Key by the Brain root (this script's checkout location), not by the git
+  # top level: Brain also lives as a subdirectory of a larger repository, and
+  # the Makefile keys the same directory by its own $(CURDIR).
+  worktree_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
   worktree_key=$(printf '%s' "$worktree_root" | shasum -a 256 | cut -c1-16)
   runtime_root=$(cd "$runtime_root" && pwd -P)
   if [[ "$runtime_root" != "$SYMAIRA_NVME_ROOT"/* ]]; then

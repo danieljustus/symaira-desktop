@@ -1,0 +1,301 @@
+# K1 — Desktop uses the memory library instead of a process
+
+Status: design inventory (package I3, read-only). Closes the design question behind
+desktop#1403 ("Memory integration still shells out to the retired symmemory binary").
+Base: `8ef52ba83`, branch `umbau/i3-core-seams`. Paths are relative to the repository
+root. "Verified" means read in this tree or produced by a command run for this
+document; "unverified" means inferred and still needs a spike. Contract:
+`docs/product-boundaries.md` §10 step 4 ("memory access from Desktop").
+
+## 1. Recommendation (one paragraph)
+
+Link `brain/rust/symbrain-memory` into `symdesk-service` as a **second, opt-in
+implementation of the existing memory port** and keep the process adapter
+byte-for-byte as it is, because 30 compose calls, the 41-case ingest/meeting process fixture (3 cases drive
+the fake tool), the doctor fixtures and the MCP descriptions are frozen against it. Three prerequisites, in order:
+(1) additive entity API in the memory crate (`ensure_entity`, `entity_by_name`, a
+name-resolving `relate`, a public DB-path resolver) — today's `Store::relate` is unsafe
+on existing data; (2) align `rusqlite` to `=0.41.1` in the Brain workspace (CoreKit
+`symaira-core-sqlite` pins `=0.41.1` and Desktop cannot move first); (3) add
+`exclude = ["brain"]` to the Desktop root manifest. Option (c), a subprocess to
+`symbrain memory`, is **not** viable as an interim: that CLI has no `entity` command and
+its `set` has a different grammar. Flip the default to embedded only in the last package,
+with the test harness pinned to the process backend so no frozen fixture byte changes.
+
+## 2. Every call site that reaches memory (verified)
+
+### 2.1 Rust, Desktop
+
+| Site | What it does | Memory operations needed |
+|---|---|---|
+| `crates/symdesk-service/src/memory.rs` (whole file, 363 lines) | The only exec site: `run_tool` (:63-79) and `run_symmemory` (:236-259) `Command::new(resolve("symmemory"))` with 5/10/15 s deadlines (:121, :144, :270, :300, :320, :344) | `entity list --output json` (:118-134), `entity neighbors <name> --output json` (:141-191), `entity show <name> --output json` (first JSON value only, :267-281), `entity add <name> --type <t>` (:289-305), `entity relate <from> <rel> <to>` (:312-324), `set --value <v> --scope <s> --output json [--entities a,b]` (:331-363) |
+| `crates/symdesk-cli/src/meeting_cli.rs:1110-1120` | `symmemory()` gate: `ToolCache::has_tool(&resolver,"symmemory")`, else error `symmemory not found on PATH` (const :27) | availability only |
+| `meeting_cli.rs:1122-1158` (`meeting participant candidates`) | `memory::resolve_candidates` | `entity list` (exact name, then alias, case-insensitive; empty label never reaches the tool, memory.rs:199-233) |
+| `meeting_cli.rs:1161-1187` (`participant create`) | `memory::ensure_entity(name,"person")` (:1174) | `entity show`, `entity add --type person`, `entity show` |
+| `meeting_cli.rs:1204-1300` (`meeting publish`) | `ensure_entity(meeting_name,"other")` (:1219), `list_entities` (:1228), `relate_entities(name,"attended",meeting)` (:1246), `set_memory(value,"project",[meeting_name])` (:1279) | show/add, list, relate, set |
+| `crates/symdesk-cli/src/related_cli.rs:98-175` (`symdesk related`) | gate `has_tool("symmemory")` (:102) → empty result when absent; `list_entities` (:108), `get_neighbors(entity.name)` (:149) | list, neighbors |
+| `crates/symdesk-cli/src/mcp/service_tools.rs:29,91-98` | MCP tool `desk_related` calls `related_cli::related` — the only MCP tool that reaches memory (read-only and read-write catalog both list it) | list, neighbors |
+| `crates/symdesk-cli/src/doctor_cli.rs:28-30` | `SIBLING_TOOLS = [symmemory, symvault, symbrowse]`, install hint `brew install danieljustus/tap/symmemory` | PATH probe (`version --json`, 1 s: `crates/symdesk-core/src/compose_probe.rs:32-80`) |
+| `crates/symdesk-contacts/src/memorylink.rs` (+ migration `0006_memory_links.sql`) | Stores a reviewed `MemoryEntityID` per contact; "never talks to SymMemory itself" (:1-3) | none (id column only; id scheme matters, see §5.3) |
+
+No other Rust crate execs `symmemory` (`git grep -i symmemory -- crates` is exhaustive for
+the sites above; `symdesk-ingest` `list_entities` is the unrelated Paperless client,
+`paperless.rs:295-306`). `symdesk serve` does not call memory (no hit in
+`crates/symdesk-protocol`, `crates/symdesk-cli/src/serve_cli.rs`).
+
+### 2.2 Swift app (no direct memory access)
+
+The app never opens a DB or runs `symmemory`; it shells to the CLI and reads the doctor
+report: `Sources/SymDeskCore/DeskCore.swift:1527` (`meeting participant candidates`),
+`:1551` (`meeting publish`); `Sources/SymDeskCore/DeskCoreModels.swift:143` (managed tool
+`symmemory` with tap `danieljustus/tap/symmemory`) and `:148-162` (`ToolAvailability`);
+`Sources/SymDeskApp/UI/DiscoverView.swift:410-418` (card "SymMemory (RAG/Graph)", link to
+the archived `symaira-memory` repository); `DoctorReportPopoverView.swift:29`;
+`Tests/SymDeskCoreTests/DeskCoreTests.swift:287-332` (doctor JSON with
+`tools.symmemory`), `Tests/SymDeskAppTests/MeetingReviewModelTests.swift:580-583`.
+**Consequence:** switching the Rust CLI to an embedded store needs no Swift change except
+the Discover/doctor presentation; the Swift tests pin the doctor JSON shape.
+
+### 2.3 internal/compose PATH probes
+
+The Go-named compose layer lives in `crates/symdesk-core/src/compose.rs` (resolver:
+`SYMAIRA_BIN`, managed runtime, `PATH`; `from_environment` :60) and
+`compose_probe.rs` (`ToolCache`, `probe`). The probe is "read-only version probing with a
+one-second deadline" and applies to `symmemory`, `symvault`, `symbrowse` only; `docs/PLAN.md:21`
+states the PATH probe "now only holds for `symmemory`" (everything else was absorbed
+in-process).
+
+### 2.4 Docs that name the old binary (not code)
+
+`README.md:21`, `BACKUP.md:14,163`, `docs/BACKUP.md:65-87` (default path
+`~/.local/share/symmemory/symmemory.db` — the current Brain store file is `default.db`,
+see §5.1; **doc discrepancy, unverified which name the archived Go runtime used**),
+`VAULT.md:203-209` (publish semantics, PII redaction "inside symmemory"),
+`docs/PLAN.md:44,133`.
+
+## 3. Frozen Desktop fixtures that pin the process behaviour (verified)
+
+| Fixture | Replay test (replay count from `scripts/rust-port/frozen-contract.json`) | What is pinned |
+|---|---|---|
+| `testdata/port/ai/compose-memory.json` (30 calls: `assert_eq!(fixture.calls.len(), 30)`, `crates/symdesk-service/tests/compose_memory.rs:166`) | `cargo test -p symdesk-service --locked --test compose_memory` (2 tests) | the fake `symmemory` shell script, per-call **argv transcript**, values, error wording (`symmemory entity list failed: exit status 2 (stderr: …)`, `signal: killed`, JSON decode wording), 5 s deadline kill |
+| `testdata/port/cli/cli-ingest-bodies-process.json` (41 cases/565 steps, `EXPECTED_*` in `tests/cli_ingest_bodies.rs:41-48`; cases `meeting-memory`, `meeting-publish`, `meeting-no-memory`) | `--test cli_ingest_bodies` (5) | fake `symmemory` on PATH; `meeting publish` stdout `&{MeetingEntityID:… RelationsCreated:… FactsPublished:[…] FactsSkipped:…}`, the full-command-line error `failed to publish fact "…": symmemory set --value … --scope project --output json --entities M…`, `symmemory not found on PATH` |
+| `testdata/port/cli/cli-bodies-process.json` | `--test cli_bodies` (6) | `symdesk related` with fake tool; decode error `failed to unmarshal symmemory entities: json: cannot unmarshal object into Go value of type []compose.MemoryEntity` |
+| `testdata/port/cli/cli-admin-bodies-process.json` (67 cases/642 steps) | `--test cli_admin_bodies` (9) | `symdesk doctor` text and JSON: `symmemory: not found (managed: absent, PATH: absent)`, `workspace_tools[…symmemory…]`, install hint `brew install danieljustus/tap/symmemory` |
+| `testdata/port/ai/ask-agent-process.json`, `ask-cancel-process.json` | `--test ask_agent` (2), `ask_cancel` (2) | tool list text contains `desk_related … based on composition with symmemory` |
+| `testdata/port/mcp/protocol-process.json`, `tools-process.json`, `symdesk-tools.json`, `render/v2/symdesk-tools.json`, `representative-recording.json` | `mcp_protocol` (2), `mcp_surface`, `mcp_representative` (3), `corekit_mcp_compare` | the **byte-exact tools/list** including the `desk_related` description; `testdata/port/provenance.json` records `symdesk_mcp_tools: 57` |
+| `testdata/port/contacts/memorylink.json` | `symdesk-contacts --test memorylink_contracts` (2) | the contact-side link table only (no process) |
+| `testdata/port/provenance.json` | `make port-provenance` | sha256 of 234 fixtures; fixtures are never edited or regenerated (`docs/rust-port/cli-additions.md` "Rule") |
+
+Gate: `make port-contract` (= `port-provenance` + `port-contract-frozen`, `Makefile:984`).
+**Rule for K1:** none of these bytes may change. The doctor report and the MCP
+description text stay as recorded; new surface goes through the declared-additions
+mechanism (`docs/rust-port/cli-additions.md`, `crates/symdesk-cli/assets/cli-additions.json`).
+A matching `docs/rust-port/mcp-additions.md` **does not exist** in this tree (verified:
+`git ls-files | grep -i additions` lists only the CLI additions and Brain's copy), so no
+new MCP tool may be added on the Desktop side without first creating that mechanism.
+
+## 4. The Brain memory library vs the need (verified)
+
+### 4.1 `symbrain memory` CLI: no `entity`, different `set`
+
+`brain/rust/symbrain-cli/src/memory_cli.rs:91-103` dispatches only `list`, `search`,
+`set`, `delete`, `rules`, `serve`, `query-log`, `sync`; anything else is `unknown
+subcommand` (:104-112). **desktop#1403's claim is correct: there is no `entity` verb.**
+`symbrain memory set` is `set <content> --kind <kind> [--scope] [--author] [--metadata]
+[--entities] [--staged]` with `--kind` required (`memory_cli/help.rs:125-137`,
+`memory_cli/write.rs:30-100`); Desktop sends `set --value <v> --scope … --output json
+--entities …` and expects `{id,content,scope,entities}` (memory.rs:331-363) while the CLI
+prints `{"id","scope","kind","staged"}` (`memory_cli/write_output.rs:13-34`) — no `content`, no `entities`. Interim option (c) would therefore need new
+Brain CLI surface (entity verbs, `--value`, a reply shape) **and** would add a Brain CLI
+contract that sealed groups `cli-oracle`/`memory-native-oracle` do not cover. Rejected.
+
+### 4.2 The library covers most of it
+
+| Desktop need | `symbrain-memory` API (`brain/rust/symbrain-memory/src`) | Gap |
+|---|---|---|
+| `entity list` | `Store::entities()` → `Vec<Value>` ordered by `name COLLATE NOCASE, id`, keys `id,name,type,aliases,description,created_by,created_at,updated_at` (entity.rs:13-31) | none: Desktop decodes five fields and `fields()` ignores unknown keys (`crates/symdesk-service/src/gojson.rs:31-54`, which also matches keys case-insensitively — no collision with `created_by` etc.) |
+| `entity neighbors <name>` | `Store::graph_neighbors(name, depth)` → `{nodes,edges}`; edges carry `from_entity_id,to_entity_id,relation_type` (+`id,from,to`); start node matched by `name=? NOCASE OR aliases LIKE %x%` (entity.rs:202-278). MCP default depth is 1 (`symbrain-gateway/src/embedded/memory.rs:237-240`) | the legacy `entity neighbors` default depth is unknown (archived binary): **unverified**, assume 1 and pin it |
+| `entity show <name>` | `Store::resolve_entity_id(name)` (store.rs:328, name then alias, case-insensitive) returns the id only | **add** `entity_by_name` returning the row |
+| `entity add <name> --type T` | none. Entities are created implicitly as type `other`: `cli_entity::link_bytes` (UUID id, cli_entity.rs:9-49) and `Store::relate` (stable-hash id, entity.rs:163-169) | **add** `ensure_entity(name, type, author)` incl. the `entity_create` audit row (pattern at cli_entity.rs:38-40) |
+| `entity relate from rel to` | `Store::relate(from, to, relation, action)` (note argument order, entity.rs:148) | **unsafe on existing data**, see §4.3; **add** a name-resolving variant |
+| `set --value --scope --entities` | `Store::set_with_options(…, SetOptions{actor, session_id, entities, working, staged})` (model.rs, write.rs:42), CLI path `Store::set_cli(&CliSet…)`; entity linking best-effort via `cli_entity::link_bytes` | returns an id; Desktop's `MemoryRecord{id,content,scope,entities}` is rebuilt with `Store::get(id)` (store.rs:98). **`kind` is mandatory** in the CLI/MCP set paths (`write.rs` `--kind`, `memory_set` `canonical_kind`): Desktop must choose one (recommend `project`; unverified against the legacy default) |
+| path resolution | `symbrain_core::paths::memory_data_dir()` (public) and, config-aware, `memory_cli::resolve_db_path` which is **`pub(crate)`** in `symbrain-cli` (paths.rs:12-30: `--db` → `config.database` → `SYMBRAIN_MEMORY_DB_PATH` → `<data>/symbrain/memory/default.db` unless `<data>/symmemory/default.db` holds the data) | **move** the resolver into a library crate (without the `symbrain-cli` dependency) |
+
+The crate also has `entity_candidates::resolve_entity_candidates` and
+`entity_resolve::{normalize,best_match,is_pii}` (Unicode-normalised, PII-hint dropping) —
+a better basis for `meeting participant candidates` than Desktop's exact/alias loop, but
+adopting it changes candidate ranking and is **not** needed for K1 (frozen semantics:
+"never fuzzy", memory.rs:45).
+
+### 4.3 Hazard: `Store::relate` against an existing entity (derived from code; not executed)
+
+`relate` computes both endpoint ids as `stable_id(["entity", lowercase(name)])`
+(entity.rs:163), runs `INSERT OR IGNORE INTO entities(...)` (:168-169) and then inserts
+the relation with those ids (:176-177). `entities.name` is `UNIQUE COLLATE NOCASE`
+(`migration/sql/008_entities.sql`), `entity_relations` references `entities(id)`
+(`migration/sql/020_entity_relations.sql`) and `PRAGMA foreign_keys=ON` is set on every
+connection (`migration.rs:44`). If the name already exists under a different id — which
+is the normal case for entities created by `link_bytes` (UUID, cli_entity.rs:28), by sync
+(`sync_graph_apply.rs:51,95` uses the stable id, local id wins on merge per
+`MEMORY-SYNC-MIGRATION.md`), or by the legacy binary — the insert is ignored and the
+relation insert should fail the foreign key. The same bug sits behind the MCP tool
+`entity_relate`. **Add a new method instead of changing `relate`**, because
+`memory-native-oracle`/`gateway-oracle` seal the MCP behaviour.
+
+## 5. Data location, schema, concurrency
+
+### 5.1 Same file?
+
+Brain opens `<XDG data>/symbrain/memory/default.db`, or `<XDG data>/symmemory/default.db`
+when that holds the data (`memory_cli/paths.rs:32-52`, rule #1017). The gateway uses the
+same resolution (`symbrain-gateway/src/lib.rs:149-158`, `mcp_cli.rs:103-107`). Desktop
+therefore reads the same file as `symbrain mcp` and `symbrain memory …` **provided it
+uses the same resolver**; a copy of the rules inside Desktop would drift (config
+override `database`, `SYMBRAIN_MEMORY_DB_PATH`, relative XDG roots ignored).
+`docs/BACKUP.md:69` names `symmemory.db` — treat as stale until checked against a real
+legacy install (**unverified**).
+
+### 5.2 Schema and migrations
+
+34 migrations `brain/rust/symbrain-memory/src/migration/sql/001…034` (`schema_migrations`
+table, run on every `Store::open`). WAL, `busy_timeout=5000`, migrations under an
+IMMEDIATE transaction (`wal_open.rs`, test `wal_open/tests.rs:119,131`). Opening with
+Desktop's linked copy of the crate migrates the shared file forward, exactly as a newer
+`symbrain` would. **Unverified:** what an *older* linked crate does against a DB already
+migrated by a newer Brain (no downgrade/“newer schema” rejection found in
+`migration/runner.rs`; read `catalog.rs` before shipping). Mitigation: Desktop and Brain
+ship in one release (§10), so the crate version equals the binary version; keep a test
+that opens a DB created by the *previous* release.
+
+### 5.3 Two entity-id schemes
+
+CLI path → UUID (`write::new_uuid`, `cli_entity.rs:28`), MCP/sync/`relate` path → `memory-<sha256[..32]>`
+(`stable_id`, `entity.rs:269-278`; `write.rs:123`). Desktop persists ids in note frontmatter
+(`entity_id`) and in `memory_links` (contacts). Never derive ids in Desktop; always
+resolve by name through the new `entity_by_name`/`ensure_entity` and store what the store
+returns.
+
+### 5.4 Concurrency
+
+Two processes (Desktop CLI + `symbrain mcp`/`memory serve`) on one WAL file is the
+existing situation of Brain's own CLI vs gateway (same DB, #1017). Inside one process
+`Store` is a `Mutex<Connection>`. A long-lived `symdesk serve` would hold one connection
+(open lazily, not at start-up, so a server without memory pays nothing). SQLite cannot be
+interrupted by Desktop's `run_bounded` deadline model: bounding comes from
+`busy_timeout`; a hung write cannot be killed as the 5 s `signal: killed` case in
+`compose-memory.json` implies — run the embedded calls on a worker thread and map a
+timeout to the same error text only in the process adapter.
+
+## 6. Option analysis
+
+**(a) Cross-workspace path dependency now.** Blockers, each reproduced here:
+
+1. **Workspace auto-membership.** Verified in a scratch copy: adding
+   `symbrain-memory = { path = "../../brain/rust/symbrain-memory" }` to `symdesk-service`
+   without `exclude` fails with `error inheriting version from workspace root manifest's
+   workspace.package.version … was not defined` (cargo pulls path dependencies below the
+   root into the Desktop workspace). With `exclude = ["brain"]` in the root `Cargo.toml`
+   the crate keeps resolving against `brain/Cargo.toml` (precedent: `brain/browse` already
+   depends on `../../../rust/symaira-cutover`, `brain/browse/crates/symbrowse-cli/Cargo.toml:27`).
+2. **`links = "sqlite3"` conflict** (hard error): `rusqlite =0.41.1` / `libsqlite3-sys
+   0.39.1` (Desktop; also forced by CoreKit `symaira-core-sqlite` at tags v0.23.0 **and**
+   v0.23.1, `rust/symaira-core-sqlite/Cargo.toml:11`) vs `rusqlite 0.42.0` /
+   `libsqlite3-sys 0.40.0` (Brain). Error text reproduced: *package `libsqlite3-sys`
+   links to the native library `sqlite3`, but it conflicts with a previous package*.
+   Both bundle **SQLite 3.54.1** (`sqlite3/sqlite3.h` in the registry sources of
+   0.39.1 and 0.40.0), so the engine is the same; only the binding differs.
+3. **Feature unification.** Brain's `symbrain-memory` requests `rusqlite` features
+   `bundled, functions` with defaults on; Desktop uses `default-features=false, bundled`.
+   `symbrain-usage` additionally needs `hooks`. The crate needs `functions`
+   (`sync_time::register`, store.rs `configure`). In Desktop's graph `serde_json` gains
+   nothing new for `symbrain-memory` except that **`preserve_order` applies to it**
+   (Desktop's workspace dep): `Store::entities()` and `graph_neighbors()` build `json!`
+   objects whose key order then follows the literal (entity.rs:15-23) — harmless for
+   Desktop (it decodes by key) but it means the crate is compiled with a different
+   feature set than in Brain's own CI. Brain's tests only run in Brain's workspace
+   (`make -C brain rust-check`), so the Desktop build is covered by Desktop's tests
+   against the *adapter*, not by the crate's own suite.
+4. **Version pins.** Brain declares carets, Desktop exact pins; the closure of
+   `symbrain-memory` is 209 crates; against Desktop's lock only
+   `hashlink, rsqlite-vfs, sqlite-wasm-rs` (rusqlite default features),
+   `symbrain-{activity,core,memory,policy}`, `tempfile`, `toml_edit` are new, and
+   `zeroize 1.9.0→1.9.1` moves (exact pin `=1.9.1` in `symbrain-memory/Cargo.toml`).
+   Computed with `cargo metadata` on a scratch copy **after** setting the Brain workspace
+   `rusqlite` to `=0.41.1`: "Locking 10 packages", only `zeroize` changed on the
+   Desktop side. Desktop's `cargo-deny` licence list would need to accept the new crates
+   (not checked).
+
+**(b) After K2 (one workspace).** Removes blockers 1, 3, 4 but couples K1 to the largest
+and riskiest change (`preserve_order`, panic profile, see `k2-workspace.md`); do not
+wait for it.
+
+**(c) Subprocess to `symbrain memory`.** Not possible without new Brain CLI surface
+(§4.1). Even with it, the process seam is exactly what the contract wants removed.
+
+**Recommended:** (a), after the rusqlite alignment, as a second adapter.
+
+## 7. Design of the slice
+
+```
+crates/symdesk-service/src/memory.rs        (unchanged functions = process backend)
+crates/symdesk-service/src/memory_port.rs   NEW trait MemoryPort { list_entities, neighbors, show,
+                                            ensure, relate, set } + ProcessPort (wraps today's fns)
+crates/symdesk-service/src/memory_store.rs  NEW EmbeddedPort over symbrain_memory::Store
+                                            (cargo feature `embedded-memory`, default off until P5)
+```
+
+* Selection: `SYMDESK_MEMORY=process|embedded|auto` (default `process` until the flip).
+  `auto` = embedded when the DB resolves, else process, else "unavailable". The existing
+  gates (`meeting_cli.rs:1110`, `related_cli.rs:98-107`) become "port available".
+* Error texts of the **process** port are untouched (they are the fixture). The embedded
+  port gets its own, un-frozen messages.
+* Provenance (contract §4: "Define deletion/refresh behavior for derived context"):
+  the process `set` carries no source reference (args at memory.rs:337-344). The embedded
+  `set` writes `actor = "desk:meeting"`, `metadata = {source:"symdesk", source_ref:<note
+  path>, fact_sha256:<hex>}` — additive, and the same sha256 ledger the note already keeps
+  (`symmeet_published_facts`, `VAULT.md:205`). Deleting a meeting's published facts
+  and refreshing after a note edit then becomes a query on `metadata.source_ref`
+  (new, optional follow-up; not required for the seam).
+* No secret values: `meeting publish` text already passes the store's PII redaction
+  (`VAULT.md:209`, `symbrain-memory/src/pii.rs`); keep, and add a test that a
+  credential-shaped fact is redacted through the embedded path.
+* Doctor/Discover: leave the recorded doctor bytes alone. Add embedded-memory status to a
+  **new additive command** declared in `cli-additions.json` (e.g. `symdesk memory
+  status`), and let the Swift Discover card read that. Rewriting the `symmemory` line in
+  `doctor` is a fixture change and needs the decision in `plan.md` (D3).
+
+## 8. Fixture handling and acceptance
+
+* Process port + fakes: unchanged; `make port-contract` must stay green at every step.
+  The test harness `crates/test-support/process_env.rs` (`isolated_env`, `env_clear`) is
+  not a fixture; at the flip it sets `SYMDESK_MEMORY=process`, exactly like the existing
+  `SYMDESK_PRE_RUST_BACKUP=off` precedent (process_env.rs:14-17). The HOME snapshots of
+  `cli_ingest_bodies` (192) would otherwise see a created memory DB.
+* New tests (not frozen): an `EmbeddedPort` differential that replays the **same 30
+  `compose-memory.json` calls** semantically (values, not argv/error wording) against a
+  temp DB; relate-on-existing-entity regression; concurrent open from two processes;
+  open of a DB created by the previous schema.
+* Brain side: new unit tests only; `make -C brain rust-check memory-oracle-check` must
+  stay green with **no** sealed fixture touched (`git diff --name-only … -- brain/rust
+  brain/scripts/oracle-freeze` lists no fixture).
+* Closing desktop#1403: its acceptance ("no reference to the standalone binary in
+  non-test code and UI; doctor/Discover hint that works on a clean machine") conflicts
+  with the frozen doctor bytes until D3 is decided; the process adapter itself cannot
+  disappear before the flip either.
+
+## 9. Interaction with R4 (managed manifest)
+
+K1 does not touch `brain/rust/symbrain-managed/assets/manifest.json`. After K1 the
+Desktop binary no longer needs a sibling `symmemory`, but the manifest's `symdesk` entry
+is about Brain *installing* `symdesk` as a managed core, which K3 decides (see
+`k3-mcp.md` §8).
+
+## 10. Open items (labelled)
+
+* Unverified: legacy `entity neighbors` default depth; legacy `set` default kind;
+  downgrade behaviour of the migration runner;
+  whether `symbrain-memory` compiles against `rusqlite 0.41.1` (resolution verified,
+  compilation not — spike `cargo check -p symbrain-memory` in a scratch copy first);
+  `docs/BACKUP.md` file name.
+* Not run: no build, no test, no `cargo update` in the repository; scratch resolution
+  experiments lived under the Hermes scratch directory only.

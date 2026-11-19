@@ -158,6 +158,8 @@ Not run in A1: any build.
 
 ### A2.3 Read-mostly pages: Overview, Activity, Memory, Skills (+ capability sheets)
 
+**Status:** implemented on `umbau/a23-agents-pages` (local); the area is available in release builds under the A2.2 visibility rules. Details, states and the Brain-app approach are in `screens.md` sections 1, 2 and 6; row status is `parity.md` section 5.
+
 - Scope: `git mv` of `brain/Sources/SymBrainApp/{Pages/Overview,Pages/Activity,Pages/Memory,Pages/Skills,Modules,Shared}` to `Sources/SymDeskApp/Agents/…`; edits: `OverviewPage` takes
   `openActivity: () -> Void` instead of `Binding<Destination>` (`OverviewSections.swift:165`), `FlowLayout` to `BadgeFlowLayout`, `PageAction` and `pageRefresh/pagePrimaryAction` become the shared page-action helpers,
   copy "Symaira Brain" to "Agents" where it names the area; `Sources/SymDeskApp/Agents/AgentsArea.swift`.

@@ -1,8 +1,9 @@
-# One app: screen cards for the area shell (package A2.2)
+# One app: screen cards for the area shell and the Agents pages (packages A2.2, A2.3)
 
 Cards in the six-line form of `symaira-corekit/swift/GUIDELINES.md` section 2 (pin `0.23.0`),
 written before the code. They refine `navigation.md` sections 2, 3, 4.1 and 4.9 for what A2.2
-ships: the shell, not the Brain pages. The Agents area has **no pages yet** (A2.3 brings them).
+shipped (the shell) and A2.3 ships (Agents ▸ Overview, Memory, Skills, Activity). Harnesses and
+Profiles arrive with A2.4 and Credentials is its own area (A4): none of them is listed or linked.
 
 ## 1. Sidebar with the area switcher (changed: `ContentSidebarView`, new `AreaSwitcher`)
 
@@ -23,20 +24,53 @@ ships: the shell, not the Brain pages. The Agents area has **no pages yet** (A2.
    Workspace.
 5. **Density:** sidebar; the collapsed rail shows the two area icons only.
 6. **Platform:** macOS. Keys: `agents.areaMode`, `agents.detected`, `agents.detectedAt`,
-   `desk.area`. In a release build of A2.2 the Agents area is not available at all (no pages), so
-   the switcher is never drawn and nothing changes; a Debug build shows it with
-   `-agents.debugArea YES`.
+   `desk.area`, `desk.destination.agents`. **A2.3: the area is available in release builds** under
+   the rule above; the A2.2 compile-time gate and the `-agents.debugArea` flag are gone. With
+   `automatic` and no `symbrain` (or no harness config found) the area is hidden and the sidebar
+   and the Settings tabs are the ones the app always had. Behaviour table:
 
-## 2. Agents area content (A2.2 placeholder, Debug flag only)
+   | `agents.areaMode` | `symbrain` / probe result | Area | Settings ▸ Agents tab | Process at launch |
+   | --- | --- | --- | --- | --- |
+   | `automatic` (default) | not installed | hidden | hidden | none (file lookup only) |
+   | `automatic` | installed, no harness config found | hidden | hidden | `symbrain doctor --json` |
+   | `automatic` | installed, a harness config found | visible | visible | `symbrain doctor --json` |
+   | `on` | any | visible | visible | none |
+   | `off` | any | hidden | **visible** (the tab that set it is the way back) | none |
 
-1. **Destination:** Agents (area; its six destinations arrive in A2.3).
-2. **Job:** none yet. The placeholder only lets the shell be exercised.
-3. **Data:** none.
-4. **States:** "No Content Yet" empty state (title, message that pages arrive in a later update,
-   no action). No loading or error state exists because nothing loads.
-5. **Density:** prose column.
-6. **Platform:** macOS, compiled behind `#if DEBUG` and the `agents.debugArea` launch flag; a
-   release build never shows it. No keys written.
+## 2. Agents area (A2.3: sidebar, pages, unreachable state)
+
+**Sidebar.** Area switcher, header "Agents", four destination buttons (Overview, Memory, Skills,
+Activity; ids `symdesk-agents-nav-*`, icons `.dashboard`, `.productBrain`, `.library`, `.history`),
+one status line (`symdesk-agents-status`). ⌘1 to ⌘4 act on this list while Agents is selected.
+The selection is `@SceneStorage("desk.destination.agents")`; an unknown stored value opens
+Overview. Topography only behind Overview (SHELL-8).
+
+**Pages** (moved from Brain with `git mv`; their own cards live in the file headers):
+
+| Page | Job (primary action) | Data | States |
+| --- | --- | --- | --- |
+| Overview | gateway health, what needs attention; "Initialize Agents" only while not initialized | `symbrain version --json`, `doctor --json`, audit log | loading "Running health checks…", doctor error with Retry, not initialized, config unreadable; CLI missing → area-level unreachable state |
+| Memory | find, inspect, add memories; "New Memory" | `symbrain memory …` | opening the store, list loading, **list error in the list's place with Retry** (A2.3: a failed load no longer reads as "No Memories"), empty / no match; delete confirmed |
+| Skills | see library and installs; "Sync Skills" on Installs (confirmed) | `symbrain skills …` | connecting, library loading, **library error with Retry**, empty / no match / no installs |
+| Activity | find what an agent called; none | local JSONL audit log, no process | reading the log, no activity, no match; works whatever the CLI does |
+
+**Capabilities.** The module sheets (Operate, Scope) open from Overview. Opening a sheet reads the
+module switch and, only when the module is on, the doctor report, profile exposure and the audit
+log. Operate doctor, Operate version check and Scope scan run **only from their buttons**; a
+module that is off starts nothing (no doctor, no binary lookup, no audit read) and shows the
+copyable enable command.
+
+**Unreachable (STATE-4, review M5).** Where `symbrain` cannot be used, the pages that need it
+(Overview, Memory, Skills) show one error state instead of starting a process: "Symaira Brain Is
+Not Installed" (install command, searched locations), "symbrain Is Not Responding" (cause and next
+step) or "The symbrain Path Is Not Usable" (reason), each with Check Again (primary) and Open
+Settings. The decision is the status line's (`AgentsReachability`), so the sidebar and the page
+never disagree. Activity is always shown. Pages keep their own missing/error states for races.
+
+**Keys, shortcuts.** ⌘R refreshes the page in front (View ▸ Refresh, only drawn while the switcher
+is). ⌘N is the page's primary action while one is published (New Memory, Sync Skills, Initialize
+Agents); a disabled page action disables ⌘N, a page without one falls back to New Note (which
+switches to the Workspace first). No harness, profile or MCP tool is touched.
 
 ## 3. Startup gate (changed: `ContentView`, `SymDeskApp`)
 
@@ -71,49 +105,87 @@ ships: the shell, not the Brain pages. The Agents area has **no pages yet** (A2.
    runs and shows "checking" on the first load and after a changed path only. Connection shows the
    absolute path of the `symbrain` that runs. Disabled buttons say why in a caption (STATE-6); the path
    field is labelled "CLI Path" for VoiceOver. The override is an absolute path to an executable file
-   (`~` is expanded); a relative, missing, folder or non-executable entry is reported as "path not usable"
-   with the reason and is never replaced by another binary.
+   (`~/` is expanded; `~user` is not); a relative, missing, folder or non-executable entry is reported as
+   "path not usable" with the reason and is never replaced by another binary. A caption sits next to the
+   disabled Apply Path only where it is not obvious: "already applied" for a usable applied path, "applied
+   but not usable" for an unusable one; an empty field with nothing applied has none.
 5. **Density:** form sections Visibility (mode as a three-way `SymairaSegmentedControl`,
    FORM-5), Connection (CLI Status, CLI Path, Use Auto-Detect, Apply Path).
 6. **Platform:** macOS. Keys: `agents.areaMode`, `brain.binaryPathOverride`.
 
 ## 5. Commands
 
-One new command group (`AreaCommands`): View menu entries "Show Workspace" (⌥⌘1) and "Show
-Agents" (⌥⌘2, only when Agents is visible). ⌘1 to ⌘7 act on the selected area's destinations:
-the Workspace publishes its destination binding, other areas publish none, so the numbers do not
-act on a list that is not on screen. ⌘N stays `CommandGroup(replacing: .newItem)` and creates a
-note in Workspace; from another area it first switches to Workspace. File drop is scoped to the
+One command group (`AreaCommands`): View menu entries "Show Workspace" (⌥⌘1), "Show Agents"
+(⌥⌘2, only when Agents is visible) and, from A2.3, "Refresh" (⌘R, the page in front; drawn only
+while the switcher is). ⌘1 to ⌘7 act on the selected area's destinations: the Workspace publishes
+its destination binding (⌘1 to ⌘7), Agents publishes its own (⌘1 to ⌘4); never both, so the
+numbers do not act on a list that is not on screen. ⌘N stays `CommandGroup(replacing: .newItem)`:
+it runs the primary action of the page in front when one is published (Agents ▸ Memory "New
+Memory", Skills "Sync Skills" on Installs, Overview "Initialize Agents" while not initialized) and
+otherwise creates a note in the Workspace, first switching to it from another area
+(`NewItemRouting`). A published but disabled page action disables ⌘N. File drop is scoped to the
 Workspace area. ⇧⌘N is not added (the D3b lifecycle defines no second window).
 
-## 6. Implementation notes (A2.2)
+## 6. Implementation notes
+
+### A2.2 (shell)
 
 - `Sources/SymDeskApp/Shell/`: `DeskArea.swift` (areas, mode, visibility rule, startup gate, ⌘N routing),
   `AgentsProbe.swift`, `BrainConnection.swift`, `AgentsAreaState.swift` (the only type Workspace code may read),
-  `AreaSwitcher.swift` (switcher, focused value, `AreaCommands`), `AgentsAreaViews.swift`,
-  `AgentsSettingsPage.swift`, `AppStatus.swift`, `BrainSettingsKeys.swift`.
-- `AppStatus` is a **copy** of the Brain app's class, not a move: the Brain app keeps building from `brain/`
-  until A5, and A2.2 does not touch `brain/Sources/SymBrainApp`. A2.3 removes the original with the pages.
+  `AreaSwitcher.swift` (switcher, focused values, `AreaCommands`, `NewItemRouting`, `MainWindowMount`),
+  `AgentsAreaViews.swift` (area-only sidebar), `AgentsSettingsPage.swift` (page and `DeskSettingsHost`),
+  `AppStatus.swift`, `BrainSettingsKeys.swift`, `BrainBinaryOverride.swift`, `ProbeProcess.swift`.
 - Probe errors and cancellations keep the last known result; an answer ("no harness", "symbrain missing")
-  replaces it. A probe never runs at launch while the area has no pages or the mode is not automatic.
-- The probe owns its process (`ProbeProcess`, a single-purpose stand-in until CoreKit's `CLIRunner` escalates
-  SIGTERM to SIGKILL): cancelling, superseding or timing out terminates the process group (SIGTERM, grace,
-  SIGKILL) and reaps it. At most one `symbrain doctor` runs at a time; after a failure automatic probes back off
-  (60 s doubling to 10 min; reset by an answer or a changed path); a manual check is always allowed.
-- `AgentsAreaState` observes nothing while the area has no pages; otherwise only the `agents.areaMode` value
-  and the detection result, delivered on the main queue.
-- `AreaShell` is the one value `ContentView` renders its area decisions from (areas, gate, ⌘1 to ⌘7, drop, ⌘K and
-  editor menu items, ⌘N); ⌘K and the View menu's preview/inspector/AI-dock items are disabled while Agents is selected.
+  replaces it. A probe runs at launch only in mode `automatic`.
+- The probe and the status line own their process (`ProbeProcess`, a stand-in until CoreKit's `CLIRunner`
+  escalates SIGTERM to SIGKILL): cancelling, superseding or timing out terminates the process group (SIGTERM,
+  grace, SIGKILL) and reaps it. The parent pipe ends are close-on-exec; the leader is waited for with
+  `waitid(WNOWAIT)`, its group is killed and it is reaped under the lock that guards late signals (A2.2 re-review
+  N1). `symbrain version` for the status line goes through the same runner with a 10 s bound (N2). At most one
+  `symbrain doctor` runs at a time; automatic probes back off after a failure (60 s doubling to 10 min; reset by an
+  answer or a changed path); a manual check is always allowed.
+- `AgentsAreaState` observes only the `agents.areaMode` value and the detection result, delivered on the main queue.
+- `AreaShell` is the one value `ContentView` renders its area decisions from (areas, gate, ⌘1 to ⌘7 for the
+  selected area, drop, ⌘K and editor menu items, ⌘N); ⌘K and the View menu's preview/inspector/AI-dock items are
+  disabled while Agents is selected.
 
-### Known items carried to A2.3 (review of A2.2, M5 and the remount)
+### A2.3 (pages)
 
-- The Agents content has no unreachable state: it shows "No Content Yet" even when `symbrain` is missing. STATE-4
-  wants the error state where content starts; the pages of A2.3 bring it.
-- Switching areas remounts the Workspace content, so view-local state (grid filters, search text, scroll position,
-  the Meetings model) is lost; editor text survives in `ContentViewModel`. Do not hide the Workspace with opacity
-  (its key shortcuts and timers would stay live). Persist the state that matters per destination
-  (`@SceneStorage` or the model) before the area is reachable in a release.
-- Not in A2.2: the non-blocking schema-version notice in the Agents status line (needs an agreed expected
-  schema number; `symbrain version --json` reports `schema_version`, Desktop has no constant for it).
-- Guarded by `AgentBoundaryTests`: the Shell (and later `Agents/`, `Credentials/`) cannot name recording,
-  dictation, text insertion or the `symdesk` core, and Workspace code reaches Agents only through `AgentsAreaState`.
+- `Sources/SymDeskApp/Agents/`: `AgentsArea.swift` (destinations, reachability, sidebar, content, unreachable view),
+  `Pages/{Overview,Memory,Skills,Activity}`, `Modules/` (Operate and Scope sheets and view models), `Shared/`
+  (page helpers, `PageActions.swift`). All but `AgentsArea.swift` are `git mv` renames of `brain/Sources/SymBrainApp/…`.
+- The page-action helpers (`PageAction`, `pageRefresh`, `pagePrimaryAction`) are shared by both hosts: the Desktop app
+  merges them into `AreaCommands` and its ⌘N group, the Brain app into its `PageCommands`.
+- `AppStatus` exists once, in `Shell/`; the Brain app compiles it (and `ProbeProcess`, `BrainBinaryOverride`) in place.
+- Workspace state across an area switch: the Workspace content is still unmounted (not hidden). The values that
+  matter are kept by `@RetainedState` in the window's `ContentViewModel`: document search text, sort and filter
+  chips, graph filter/zoom/pan, history filter, selected notebook; a vault switch resets them. **Not retained:**
+  scroll positions, and the Meetings page (`UI/MeetingsView.swift` belongs to the recording work, its model is
+  created in the view). They reload from the core when the Workspace comes back.
+- Guarded by `AgentBoundaryTests`: the Shell and `Agents/` cannot name recording, dictation, text insertion or the
+  `symdesk` core, and no Workspace file except the two host files names a type of `Agents/` (those two only
+  `AgentsDestination`, `AgentsSidebarView`, `AgentsAreaContent`); Workspace code reaches visibility only through
+  `AgentsAreaState`.
+
+### Known items
+
+- Not in A2.3: the non-blocking schema-version notice in the Agents status line (needs an agreed expected schema
+  number; `symbrain version --json` reports `schema_version`, Desktop has no constant for it).
+- Memory ▸ Rules/Queries/Health and Skills ▸ Installs/Log/Health still show their error as a notice above an
+  empty section (only the primary lists, Memories and Library, put the error in the list's place).
+- Activity has no error state by design: an unreadable audit directory reads as "No Activity Yet" (the reader
+  returns an empty list).
+- The Settings ▸ Agents tab is hidden with `automatic` and nothing detected, so a user with `symbrain` installed
+  but no harness config found has no in-app way to turn the area on (only `defaults write … agents.areaMode on`).
+  Coordinator decision needed: show the tab when `symbrain` is found (a file check), or add a View-menu item.
+
+### Known gaps (CoreKit; text for the coordinator to file, not filed)
+
+**symaira-corekit: `CLIRunner` cancellation must escalate to SIGKILL, use a process group and reap.**
+`SymairaCLIRunner.CLIRunner` (0.23.0, `CLIRunner.swift:103-108`) calls `process.terminate()` on cancellation or
+timeout and then waits for the child. A tool that ignores SIGTERM keeps its task alive forever and a descendant
+can outlive it. Wanted: start the child in its own process group, send SIGTERM to the group, SIGKILL after a
+grace period (configurable, default 2 s), reap with `waitid(WNOWAIT)` before the final `killpg`, mark the parent
+pipe ends close-on-exec, and return a distinct timeout error. Consumer: `symaira-desktop`
+`Sources/SymDeskApp/Shell/ProbeProcess.swift` (about 250 lines, kept until this lands; `// ponytail:` note in the
+file). Acceptance: the consumer's `ProbeProcessTests` pass against `CLIRunner` and the file is deleted.

@@ -25,6 +25,18 @@ the [Unreleased] section is moved into a dated version section.
   (`symdesk serve`) and in-process tests.
 
 ### Changed
+- `SymBrainClient` (the Swift client of the app) now searches `~/.symaira/bin` as the
+  absolute folder it means (it was probed as a folder named `~` under the working
+  directory) and ignores empty and relative `PATH` entries and relative install
+  folders. The app validates the CLI path override: an absolute path (a leading `~/`
+  is expanded) to an executable file, otherwise it finds nothing instead of
+  resolving against the working directory.
+- The Overview, Memory, Skills and Activity pages, the module sheets and the shared
+  page helpers moved to the Desktop app's Agents area (`Sources/SymDeskApp/Agents/`);
+  this app compiles them from there until it is removed. `FlowLayout` is now
+  `BadgeFlowLayout`, `CommandLineView` is now `CopyableCommandView`, and the status
+  line shows "CLI not responding" for a `symbrain version` that does not answer
+  within 10 s (the process is killed).
 - The managed manifest no longer lists `symdesk` and `symbrowse`: both ship in
   the same release as `symbrain`, so `symbrain setup` and `doctor --fix` never
   download them (the manifest keeps `symvault` and `symcockpit`). Lookup of

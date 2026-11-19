@@ -41,6 +41,13 @@ pub struct FakeSpec {
     pub files: BTreeMap<String, FakeFile>,
     #[serde(default)]
     pub fail_download: Vec<i64>,
+    /// Origin the `next` links name. Absent: the fake's own origin (the recorded
+    /// replays). A test points it at another loopback origin to check the client.
+    #[serde(default)]
+    pub next_base: Option<String>,
+    /// Milliseconds to wait before answering each request (slow-instance tests).
+    #[serde(default)]
+    pub delay_ms: u64,
 }
 
 pub struct PaperlessFake {
@@ -203,6 +210,9 @@ fn serve(mut stream: TcpStream, spec: &FakeSpec, requests: &Mutex<Vec<String>>, 
         );
         return;
     }
+    if spec.delay_ms > 0 {
+        thread::sleep(Duration::from_millis(spec.delay_ms));
+    }
     let (path, raw_query) = target.split_once('?').unwrap_or((target.as_str(), ""));
     let mut query: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for pair in raw_query.split('&').filter(|pair| !pair.is_empty()) {
@@ -250,10 +260,11 @@ fn serve(mut stream: TcpStream, spec: &FakeSpec, requests: &Mutex<Vec<String>>, 
                         .map(move |value| format!("{}={}", query_escape(key), query_escape(value)))
                 })
                 .collect();
-            Value::String(format!(
-                "http://{host}/api/documents/?{}",
-                encoded.join("&")
-            ))
+            let base = spec
+                .next_base
+                .clone()
+                .unwrap_or_else(|| format!("http://{host}"));
+            Value::String(format!("{base}/api/documents/?{}", encoded.join("&")))
         } else {
             Value::Null
         };

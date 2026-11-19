@@ -785,6 +785,38 @@ fn paperless(documents: &[(i64, &str, &str)]) -> PaperlessFake {
     )
 }
 
+/// `paperless` with one document per page and `next` links naming `next_base`.
+fn paperless_with_next(next_base: String) -> PaperlessFake {
+    let docs: Vec<Value> = THREE
+        .iter()
+        .map(|(id, title, created)| {
+            json!({
+                "id": id,
+                "title": title,
+                "original_file_name": format!("doc-{id}.txt"),
+                "mime_type": "text/plain",
+                "file_type": ".txt",
+                "created": format!("{created}T09:00:00Z"),
+                "created_date": created,
+                "added": format!("{created}T09:05:00Z"),
+                "modified": format!("{created}T09:10:00Z"),
+                "page_count": 1,
+            })
+        })
+        .collect();
+    PaperlessFake::start(
+        serde_json::from_value::<FakeSpec>(json!({
+            "token": TOKEN,
+            "page_size": 1,
+            "documents": docs,
+            "entities": {},
+            "files": {},
+            "next_base": next_base,
+        }))
+        .expect("fake spec"),
+    )
+}
+
 const THREE: [(i64, &str, &str); 3] = [
     (1, "Invoice March", "2024-03-05"),
     (2, "Letter February", "2024-02-10"),
@@ -1036,6 +1068,25 @@ fn import_paperless_does_not_take_locations_from_the_caller() {
     }
     assert_eq!(fake.take(), Vec::<String>::new(), "no request was made");
     assert!(!fixture.cwd().join("elsewhere").exists());
+    finish_clean(session);
+}
+
+/// A `next` link of the instance naming another host gets no request and no token.
+#[test]
+fn import_paperless_does_not_follow_a_next_link_to_another_host() {
+    let fixture = Fixture::new("ingest-paperless-next");
+    let elsewhere = paperless(&THREE);
+    let other = elsewhere.url.replacen("127.0.0.1", "localhost", 1);
+    let instance = paperless_with_next(other);
+    let mut session = fixture.session(true, &configured(&instance, TOKEN));
+    let message = failed(&mut session, "import_paperless", json!({}));
+    assert!(message.contains("origin"), "{message}");
+    assert_eq!(
+        elsewhere.take(),
+        Vec::<String>::new(),
+        "the token went elsewhere"
+    );
+    assert_eq!(marker_notes(&fixture), Vec::<String>::new());
     finish_clean(session);
 }
 

@@ -144,6 +144,9 @@ impl Client {
     pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Self {
         let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            // ureq 3.4.1 already defaults to `Never`; pinned here so a redirect can
+            // never carry the token to another host.
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
             .accept(ureq::config::AutoHeaderValue::None)
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(30)))
@@ -171,18 +174,27 @@ impl Client {
     pub fn document_url(&self, id: i64) -> String {
         format!("{}/documents/{id}", self.base_url)
     }
+    /// The URL of a server-supplied `next` link, on the configured origin only.
+    ///
+    /// The API token is sent with every request, so a link that names another
+    /// scheme or host is refused before anything is sent to it. The port is set to
+    /// the configured one, as the Go client did (the frozen Go contract pins it):
+    /// the request then always reaches the configured instance.
     pub fn resolve_next_url(&self, next: &str) -> Result<String> {
         if next.is_empty() {
             return Ok(String::new());
         }
-        let base = match url::Url::parse(&self.base_url) {
-            Ok(b) => b,
-            Err(_) => return Ok(next.into()),
-        };
+        let base = url::Url::parse(&self.base_url)
+            .map_err(|e| format!("configured Paperless URL is not valid: {e}"))?;
         let mut resolved = base
             .join(next)
             .map_err(|e| format!("parse next link {next:?}: {e}"))?;
-        if resolved.host_str() == base.host_str() && resolved.port() != base.port() {
+        if resolved.scheme() != base.scheme() || resolved.host_str() != base.host_str() {
+            return Err(format!(
+                "next link {next:?} leaves the configured Paperless origin; not followed"
+            ));
+        }
+        if resolved.port() != base.port() {
             resolved
                 .set_port(base.port())
                 .map_err(|()| "invalid next link port".to_owned())?;

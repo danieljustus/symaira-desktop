@@ -108,7 +108,9 @@ fn legacy_symmemory_store_is_used_when_it_holds_the_data() {
 }
 
 /// Environment lookup over a fixed table; unset names are `None`.
-fn env_of(table: &[(&str, OsString)]) -> Box<dyn Fn(&str) -> Option<OsString>> {
+type EnvLookup = Box<dyn Fn(&str) -> Option<OsString>>;
+
+fn env_of(table: &[(&str, OsString)]) -> EnvLookup {
     let table: Vec<(String, OsString)> = table
         .iter()
         .map(|(name, value)| ((*name).to_owned(), value.clone()))

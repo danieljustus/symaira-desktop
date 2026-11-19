@@ -70,7 +70,9 @@ final class AgentBoundaryTests: XCTestCase {
     /// `CodingKeys` are not part of the boundary).
     static func declaredTypes(in text: String) -> Set<String> {
         let code = RecordingIsolationTests.stripComments(text)
-        let pattern = #"(?m)^(?:private |fileprivate |final |public )*(?:struct|class|enum|protocol|actor) ([A-Z][A-Za-z0-9_]*)"#
+        // Attributes may sit on the same line or on their own line before the
+        // modifiers (`@MainActor` / `final class X`, review M7).
+        let pattern = #"(?m)^(?:@[A-Za-z_]+(?:\([^)]*\))?\s+)*(?:private |fileprivate |final |public |internal |open )*(?:struct|class|enum|protocol|actor) ([A-Z][A-Za-z0-9_]*)"#
         let regex = try! NSRegularExpression(pattern: pattern)
         let range = NSRange(code.startIndex..., in: code)
         return Set(
@@ -217,8 +219,8 @@ final class AgentBoundaryTests: XCTestCase {
         XCTAssertEqual(Self.hits(of: Self.coreTokens, in: core), ["DeskCore"])
         let client = "let c = SymBrainClient()"
         XCTAssertEqual(Self.hits(of: Self.agentInternals, in: client), ["SymBrainClient"])
-        let declared = Self.declaredTypes(in: "struct A: View {}\nprivate final class B {}\nenum C {}\n// struct D {}\n    enum Nested {}\nlet struct_ = 1")
-        XCTAssertEqual(declared, ["A", "B", "C"])
+        let declared = Self.declaredTypes(in: "struct A: View {}\nprivate final class B {}\nenum C {}\n// struct D {}\n    enum Nested {}\nlet struct_ = 1\n@MainActor\nfinal class E {}\n@MainActor final class F {}")
+        XCTAssertEqual(declared, ["A", "B", "C", "E", "F"])
         // Comments and longer identifiers are not hits.
         let prose = "// RecordingHost and DeskCore are mentioned here\nlet x = MyDeskCoreLike()"
         XCTAssertEqual(Self.hits(of: Self.humanOnlyTokens + Self.coreTokens, in: prose), [])

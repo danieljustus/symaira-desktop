@@ -225,54 +225,65 @@ fn parse_flags(
     })
 }
 
-pub(crate) fn resolve_identity(name: &str) -> Result<identity::Identity, ExitCode> {
+/// Why an identity could not be resolved. One lookup, two renderings: the
+/// `symroom` process prints it with an exit code (`resolve_identity`), an
+/// embedding server returns it as a tool error (`load_identity`).
+enum IdentityFailure {
+    /// No `--identity` and no `default_identity` configured.
+    NotConfigured,
+    /// The configuration chain could not be read.
+    Configuration(String),
+    /// The named identity could not be loaded.
+    Load { name: String, error: String },
+}
+
+fn lookup_identity(name: &str) -> Result<identity::Identity, IdentityFailure> {
     let name = if name.is_empty() {
         match default_identity() {
             Ok(name) if !name.is_empty() => name,
-            Ok(_) => {
-                return Err(stderr(
-                    "Error: --identity is required when default_identity is not configured\n",
-                    CoreExitCode::NoInput,
-                ));
-            }
-            Err(error) => {
-                return Err(stderr(
-                    &format!("Error loading configuration: {error}\n"),
-                    CoreExitCode::NoInput,
-                ));
-            }
+            Ok(_) => return Err(IdentityFailure::NotConfigured),
+            Err(error) => return Err(IdentityFailure::Configuration(error)),
         }
     } else {
         name.to_owned()
     };
-    identity::load(&name).map_err(|error| {
-        stderr(
+    identity::load(&name).map_err(|error| IdentityFailure::Load {
+        name,
+        error: error.to_string(),
+    })
+}
+
+pub(crate) fn resolve_identity(name: &str) -> Result<identity::Identity, ExitCode> {
+    lookup_identity(name).map_err(|failure| match failure {
+        IdentityFailure::NotConfigured => stderr(
+            "Error: --identity is required when default_identity is not configured\n",
+            CoreExitCode::NoInput,
+        ),
+        IdentityFailure::Configuration(error) => stderr(
+            &format!("Error loading configuration: {error}\n"),
+            CoreExitCode::NoInput,
+        ),
+        IdentityFailure::Load { name, error } => stderr(
             &format!("Error loading identity {name}: {error}\n"),
             CoreExitCode::NotFound,
-        )
+        ),
     })
 }
 
 /// `resolve_identity` for a caller that is not the `symroom` process (the
 /// `symdesk mcp` embedding): the same lookup and the same error texts, as a
-/// message instead of a printed line and an exit code.
+/// message instead of a printed line and an exit code (the not-configured text
+/// names the settings, since there is no `--identity` flag to point at).
 pub(crate) fn load_identity(name: &str) -> Result<identity::Identity, String> {
-    let name = if name.is_empty() {
-        match default_identity() {
-            Ok(name) if !name.is_empty() => name,
-            Ok(_) => {
-                return Err(
-                    "--identity is required when default_identity is not configured \
-                     (set SYMROOM_DEFAULT_IDENTITY or .symroom.toml)"
-                        .to_owned(),
-                );
-            }
-            Err(error) => return Err(format!("Error loading configuration: {error}")),
+    lookup_identity(name).map_err(|failure| match failure {
+        IdentityFailure::NotConfigured => "--identity is required when default_identity is not \
+             configured (set SYMROOM_DEFAULT_IDENTITY or .symroom.toml)"
+            .to_owned(),
+        IdentityFailure::Configuration(error) => format!("Error loading configuration: {error}"),
+        IdentityFailure::Load { name, error } => {
+            format!("Error loading identity {name}: {error}")
         }
-    } else {
-        name.to_owned()
-    };
-    identity::load(&name).map_err(|error| format!("Error loading identity {name}: {error}"))
+    })
 }
 
 pub(crate) fn default_identity() -> Result<String, String> {

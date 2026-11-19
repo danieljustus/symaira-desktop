@@ -25,10 +25,15 @@
 //! `meeting speakers` (`MeetingReviewModel.performSpeakerAction`).
 //!
 //! Stricter than Swift, never looser (so a log written here replays in Swift):
-//! only the diarization's speakers can be edited (the Swift replay rejects any
-//! other id, which includes the `speaker_split_*` ids a split creates), a speaker
-//! that was merged away is edited through the speaker it lives on as, and a split
-//! segment must currently belong to the named speaker.
+//! only the speakers of `turns.raw.jsonl` can be edited, exactly the set
+//! `symmeet speaker` and the pipeline replay validate against
+//! (`SpeakerCommand.swift`, `PostRecordingPipeline.runProjection`). A speaker
+//! that only the segments name (`speaker_unknown`, which `SpeakerAligner` gives
+//! a segment no turn covers) and the `speaker_split_*` ids a split creates are
+//! listed by `meeting speakers` but refused here, because the Swift replay would
+//! throw `speakerNotFound` on them and poison the log. A speaker that was merged
+//! away is edited through the speaker it lives on as, and a split segment must
+//! currently belong to the named speaker.
 use std::{collections::BTreeMap, io::Write, path::Path, process::ExitCode};
 
 use cap_std::fs::{Dir, OpenOptions};
@@ -109,7 +114,7 @@ pub(super) fn run(inv: &Invocation, root: &Path, json: bool) -> Result<ExitCode,
     // The log must still replay with the new event, whatever hand edits it has.
     let mut check = edits.events;
     check.push(parse_event(&line)?);
-    replay(&check, &edits.known, &segment_ids(&edits.segments))
+    replay(&check, &edits.turn_speakers, &segment_ids(&edits.segments))
         .map_err(|error| format!("recording {id}: {error}"))?;
 
     if matches!(request, Edit::Reset) {
@@ -157,7 +162,7 @@ fn quote(value: &str) -> String {
 
 fn not_found(speaker: &str) -> String {
     format!(
-        "speaker {} does not exist in the diarization output of this recording",
+        "speaker {} cannot be edited: it is not a speaker of the diarization turns of this recording (turns.raw.jsonl)",
         quote(speaker)
     )
 }
@@ -165,7 +170,7 @@ fn not_found(speaker: &str) -> String {
 /// `SpeakerEditor.validate*`, then the extra checks that keep the log replayable.
 fn plan(request: &Edit, edits: &Edits) -> Result<(Planned, Done), String> {
     let known = |speaker: &str| -> Result<(), String> {
-        if !edits.known.contains(speaker) {
+        if !edits.turn_speakers.contains(speaker) {
             return Err(not_found(speaker));
         }
         Ok(())

@@ -960,6 +960,66 @@ fn invalid_requests_fail_with_one_clear_error_and_write_nothing() {
 }
 
 #[test]
+fn a_speaker_that_only_the_segments_name_cannot_be_edited_like_in_swift() {
+    // `SpeakerAligner` gives a segment that no turn covers `speaker_unknown`.
+    // `symmeet speaker` and the pipeline replay validate against the speakers
+    // of `turns.raw.jsonl` only, so a log naming this speaker would poison the
+    // Swift projection. The panel still lists it (read-only).
+    let sandbox = Sandbox::new();
+    let note = sandbox.imported();
+    let dir = sandbox.recording(ID);
+    let mut segments = fs::read_to_string(dir.join("segments.raw.jsonl")).unwrap();
+    segments.push_str(&format!(
+        "{}\n",
+        serde_json::json!({
+            "schema_version": 1,
+            "segment_id": "A5A5A5A5-0000-4000-8000-000000000005",
+            "track_id": "B0B0B0B0-0000-4000-8000-0000000000B0",
+            "speaker_id": "speaker_unknown", "start_ms": 8000, "end_ms": 9000,
+            "engine_text": "Anyone there?", "revision": "engine",
+        })
+    ));
+    fs::write(dir.join("segments.raw.jsonl"), segments).unwrap();
+    assert!(
+        sandbox
+            .speakers()
+            .contains(&pair("speaker_unknown", "speaker_unknown")),
+        "listed"
+    );
+
+    let cases: Vec<Vec<&str>> = vec![
+        vec!["label", &note, "speaker_unknown", "Guest"],
+        vec!["merge", &note, "speaker_unknown", "speaker_0"],
+        vec!["merge", &note, "speaker_0", "speaker_unknown"],
+        vec![
+            "split",
+            &note,
+            "speaker_unknown",
+            "--segment",
+            "A5A5A5A5-0000-4000-8000-000000000005",
+        ],
+    ];
+    let before = snapshot_tree(&sandbox.store());
+    for args in cases {
+        let mut full = vec!["meeting", "speaker"];
+        full.extend(&args);
+        let run = sandbox.run(&full);
+        assert_eq!(run.code, 1, "{args:?}");
+        assert_eq!(run.stderr.lines().count(), 1, "{args:?}: {}", run.stderr);
+        assert!(
+            run.stderr.contains("speaker_unknown") && run.stderr.contains("turns.raw.jsonl"),
+            "{args:?}: {}",
+            run.stderr
+        );
+        assert_eq!(
+            snapshot_tree(&sandbox.store()),
+            before,
+            "{args:?}: nothing written"
+        );
+    }
+}
+
+#[test]
 fn unknown_note_and_note_without_a_recording_are_errors_for_all_four() {
     let sandbox = Sandbox::new();
     let note = sandbox.imported();

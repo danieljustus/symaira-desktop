@@ -842,15 +842,18 @@ impl SpeakerState {
 struct Edits {
     /// The transcript segments with their recorded (diarization) speaker ids.
     segments: Vec<SegmentRecord>,
+    /// The speakers of `turns.raw.jsonl`: the only ones Swift lets an edit
+    /// name (`SpeakerCommand`, `PostRecordingPipeline.runProjection`).
     turn_speakers: BTreeSet<String>,
-    /// Every speaker the diarization knows: the segments' plus the turns'.
-    known: BTreeSet<String>,
     events: Vec<EditEvent>,
     state: SpeakerState,
 }
 
 fn load_edits(dir: &Dir) -> Result<Edits, String> {
     let segments = load_segments(dir)?;
+    // The reader is lenient: it replays against the segments' speakers plus the
+    // turns', so a log never fails here for a speaker the panel listed. Writing
+    // validates against the turns alone (`speaker.rs`).
     let mut known: BTreeSet<String> = segments
         .iter()
         .map(|segment| segment.speaker_id.clone())
@@ -874,7 +877,6 @@ fn load_edits(dir: &Dir) -> Result<Edits, String> {
     Ok(Edits {
         segments,
         turn_speakers,
-        known,
         events,
         state,
     })

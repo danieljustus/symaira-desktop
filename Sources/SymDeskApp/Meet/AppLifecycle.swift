@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import OSLog
 import SwiftUI
 
@@ -104,6 +105,29 @@ enum BoundedWait {
                 }
             }
         }
+    }
+}
+
+/// The one fact the `App` scene needs from the recorder: whether a capture is
+/// active. The recorder republishes its state every second while recording (the
+/// elapsed time); observing it from `SymDeskApp` re-evaluated the whole scene
+/// body, window content and commands included, on every tick. This object
+/// changes only when `isActive` does, and the views that show the elapsed time
+/// observe the recorder themselves.
+@MainActor
+final class RecordingActivity: ObservableObject {
+    @Published private(set) var isActive: Bool
+    private var subscription: AnyCancellable?
+
+    init(recorder: MeetingRecorder) {
+        isActive = recorder.state.isActive
+        subscription = recorder.$state
+            .map(\.isActive)
+            .removeDuplicates()
+            .sink { [weak self] active in
+                // `state` is only ever set on the main actor.
+                MainActor.assumeIsolated { self?.isActive = active }
+            }
     }
 }
 

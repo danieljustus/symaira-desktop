@@ -53,6 +53,16 @@ struct LiveRecordingSession: RecordingCaptureSession {
     }
 }
 
+extension MeetingRecorder.State {
+    /// Running or paused: a capture session is held.
+    var isActive: Bool {
+        switch self {
+        case .recording, .paused: true
+        default: false
+        }
+    }
+}
+
 @MainActor
 final class MeetingRecorder: ObservableObject {
     enum State: Equatable, Sendable {
@@ -87,12 +97,7 @@ final class MeetingRecorder: ObservableObject {
 
     /// True while a capture is running or paused. Drives the menu bar item,
     /// the last-window-closed policy and the quit confirmation.
-    var isActive: Bool {
-        switch state {
-        case .recording, .paused: true
-        default: false
-        }
-    }
+    var isActive: Bool { state.isActive }
 
     /// True while a capture is starting or being saved. Quit waits for these.
     var isTransitioning: Bool {

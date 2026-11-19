@@ -7,8 +7,11 @@ struct SymDeskApp: App {
     @StateObject private var watcher = EventWatcher.shared
     @StateObject private var notificationManager = NotificationManager.shared
     /// App-scope recorder: created with the app, outside any view or `.task`,
-    /// so a capture keeps running after every window is closed.
-    @StateObject private var recorder = RecordingHost.shared.recorder
+    /// so a capture keeps running after every window is closed. Deliberately
+    /// not observed here: it republishes every second while recording, which
+    /// would re-evaluate this whole scene. The scene observes `activity`.
+    private let recorder = RecordingHost.shared.recorder
+    @StateObject private var activity = RecordingActivity(recorder: RecordingHost.shared.recorder)
     @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
     @AppStorage(MeetPreferenceKey.menuBarEnabled) private var menuBarEnabled = false
 
@@ -25,14 +28,14 @@ struct SymDeskApp: App {
         Binding(
             get: {
                 LifecyclePolicy.menuBarItemInserted(
-                    recordingActive: recorder.isActive, menuBarEnabled: menuBarEnabled)
+                    recordingActive: activity.isActive, menuBarEnabled: menuBarEnabled)
             },
             set: { inserted in
                 // The user removed the item from the menu bar (⌘-drag). Honour it
                 // unless a capture is running, when it must stay.
                 if !inserted {
                     menuBarEnabled = LifecyclePolicy.menuBarEnabledAfterRemoval(
-                        recordingActive: recorder.isActive, current: menuBarEnabled)
+                        recordingActive: activity.isActive, current: menuBarEnabled)
                 }
             }
         )

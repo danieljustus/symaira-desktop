@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import Combine
 import SymMeetCapture
 import SymMeetCore
 import XCTest
@@ -113,6 +114,7 @@ final class MeetingRecorderTests: XCTestCase {
 
         init(
             mic: AVAuthorizationStatus = .authorized, screen authorized: Bool = true,
+            tickInterval: TimeInterval = 3600,
             finalizeHook: @escaping MeetingFinalizer.Hook = { _ in }
         ) {
             dataRoot = FileManager.default.temporaryDirectory
@@ -128,7 +130,7 @@ final class MeetingRecorderTests: XCTestCase {
                 makeSession: { session },
                 dataRoot: dataRoot,
                 now: { clock.now },
-                tickInterval: 3600,
+                tickInterval: tickInterval,
                 finalizeHook: finalizeHook)
         }
 
@@ -716,6 +718,32 @@ final class MeetingRecorderTests: XCTestCase {
                 FileManager.default.fileExists(
                     atPath: directory.appending(path: "system-audio.caf").path))
         }
+    }
+
+    /// Review M1: the elapsed time republishes the recorder every tick; the
+    /// object the `App` scene observes must change only with `isActive`.
+    func testAppSceneActivityDoesNotChangeOnElapsedTicks() async throws {
+        let h = Harness(tickInterval: 0.02)
+        let activity = RecordingActivity(recorder: h.recorder)
+        XCTAssertFalse(activity.isActive)
+        await startRecording(h)
+        XCTAssertTrue(activity.isActive)
+
+        var recorderChanges = 0
+        var activityChanges = 0
+        let a = h.recorder.objectWillChange.sink { recorderChanges += 1 }
+        let b = activity.objectWillChange.sink { activityChanges += 1 }
+        h.clock.advance(1)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertGreaterThanOrEqual(recorderChanges, 3, "the ticker republishes the recorder")
+        XCTAssertEqual(activityChanges, 0, "but not the activity the scene observes")
+
+        await h.recorder.pause()
+        XCTAssertTrue(activity.isActive, "paused is still active")
+        await h.recorder.resume()
+        await h.recorder.stop()
+        XCTAssertFalse(activity.isActive)
+        withExtendedLifetime((a, b)) {}
     }
 
     func testFailureMessagesAreOneSentenceEach() {

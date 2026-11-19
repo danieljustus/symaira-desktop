@@ -7,6 +7,11 @@ import SymroomFeature
 /// The main window: the shared Symaira workspace (GUIDELINES SHELL-1) with
 /// the seven `DeskDestination`s in the sidebar. Multi-mode destinations show
 /// a fixed-height section bar above their content (LAYOUT-7).
+///
+/// One level above the destinations sit the areas (`DeskArea`): Workspace and,
+/// when it is visible, Agents. With only the Workspace visible nothing of that
+/// is drawn and the window is what it always was. The Agents area does not wait
+/// for a vault or for the `symdesk` core (`ShellGate`).
 struct ContentView: View {
     typealias DisplayMode = ContentDisplayMode
 
@@ -15,7 +20,16 @@ struct ContentView: View {
     @EnvironmentObject var notificationManager: NotificationManager
     @Environment(\.openSettings) private var openSettings
 
+    /// False while no vault is configured: the Workspace then shows onboarding
+    /// and only Agents works.
+    var vaultConfigured: Bool = true
+    var missingVaultPath: String? = nil
+
     @StateObject private var model = ContentViewModel()
+    @ObservedObject private var agents = AgentsAreaState.shared
+    @SceneStorage(DeskArea.storageKey) private var storedArea = DeskArea.workspace.rawValue
+    /// What this window showed last, for the Agents hysteresis.
+    @State private var agentsWasVisible = false
     @AppStorage("isBlockMode") private var isBlockMode = false
     @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var settingsTab: DeskSettingsTab = .general
     @State private var sidebar = SymairaSidebarState()
@@ -23,13 +37,66 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if core.isReady {
+            if ShellGate.usesSharedShell(gate, switcherVisible: showsSwitcher) {
                 workspace
+            } else if gate == .onboarding {
+                OnboardingView(missingVaultPath: missingVaultPath)
             } else {
                 startupState
             }
         }
         .frame(minWidth: 840, minHeight: 560)
+    }
+
+    // MARK: - Areas
+
+    private var agentsVisible: Bool {
+        agents.isVisible(inside: storedArea == DeskArea.agents.rawValue, wasVisible: agentsWasVisible)
+    }
+
+    private var visibleAreas: [DeskArea] { AreaVisibility.visibleAreas(agentsVisible: agentsVisible) }
+    private var showsSwitcher: Bool { AreaVisibility.showsSwitcher(visibleAreas) }
+    private var area: DeskArea { AreaVisibility.effectiveArea(stored: storedArea, visible: visibleAreas) }
+    private var workspaceReady: Bool { vaultConfigured && core.isReady }
+
+    private var gate: ShellContent {
+        ShellGate.content(area: area, vaultConfigured: vaultConfigured, coreReady: core.isReady)
+    }
+
+    private var areaBinding: Binding<DeskArea> {
+        Binding(get: { area }, set: { storedArea = $0.rawValue })
+    }
+
+    private func areaSwitcher(showsLabels: Bool) -> AreaSwitcher? {
+        showsSwitcher
+            ? AreaSwitcher(areas: visibleAreas, selection: areaBinding, showsLabels: showsLabels) : nil
+    }
+
+    private func focusWorkspace() { storedArea = DeskArea.workspace.rawValue }
+
+    @ViewBuilder
+    private func sidebar(showsLabels: Bool) -> some View {
+        switch gate {
+        case .workspace:
+            ContentSidebarView(
+                model: model, showsLabels: showsLabels, areaSwitcher: areaSwitcher(showsLabels: showsLabels))
+        case .agents:
+            AgentsSidebarView(areaSwitcher: areaSwitcher(showsLabels: showsLabels), showsLabels: showsLabels)
+        case .onboarding, .coreUnavailable:
+            AreaOnlySidebarView(areaSwitcher: areaSwitcher(showsLabels: showsLabels), showsLabels: showsLabels)
+        }
+    }
+
+    /// Content of the selected area. Onboarding and the core state render
+    /// here, in the Workspace area, when the switcher keeps the shell up.
+    @ViewBuilder
+    private var areaContent: some View {
+        switch gate {
+        case .workspace: workspaceContent
+        case .agents: AgentsAreaContent()
+        case .onboarding: OnboardingView(missingVaultPath: missingVaultPath)
+        case .coreUnavailable: startupState
+        }
     }
 
     // MARK: - Startup
@@ -63,34 +130,64 @@ struct ContentView: View {
         Binding(get: { model.destination }, set: { model.select($0) })
     }
 
-    private var workspace: some View {
+    /// The shell itself: sidebar, content, inspector, toolbar and commands' focus values.
+    private var workspaceShell: some View {
         SymairaWorkspace(
             sidebar: $sidebar,
             // Topography belongs behind the main overview only (SHELL-8).
-            topography: model.displayMode == .dashboard ? topography : nil,
-            navigation: { showsLabels in
-                ContentSidebarView(model: model, showsLabels: showsLabels)
-            },
-            content: { workspaceContent }
+            topography: gate == .workspace && model.displayMode == .dashboard ? topography : nil,
+            navigation: { showsLabels in sidebar(showsLabels: showsLabels) },
+            content: { areaContent }
         )
         .tint(SymairaTokens.selected)
-        .inspector(isPresented: $model.isShowingInspector) {
+        .inspector(
+            isPresented: Binding(
+                get: { gate == .workspace && model.isShowingInspector },
+                set: { model.isShowingInspector = $0 })
+        ) {
             inspectorContent
                 .inspectorColumnWidth(min: 240, ideal: 280, max: 420)
         }
-        .onDrop(of: [.fileURL], isTargeted: nil, perform: { providers in model.handleDrop(providers, core: core) })
+        // A file dropped on another area would start an ingest: Workspace only.
+        .onDrop(
+            of: AreaVisibility.acceptsFileDrop(in: area) ? [.fileURL] : [], isTargeted: nil,
+            perform: { providers in model.handleDrop(providers, core: core) }
+        )
         .toolbar {
             SymairaWorkspaceToolbar(sidebar: $sidebar) { openSettings() }
-            mainToolbar
+            if gate == .workspace { mainToolbar }
         }
-        .focusedSceneValue(\.deskDestination, destinationBinding)
+        // ⌘1 to ⌘7 follow the selected area: only the Workspace has a destination list.
+        .focusedSceneValue(
+            \.deskDestination,
+            AreaCommands.destinationCommandsAvailable(in: area) ? destinationBinding : nil
+        )
+        .focusedSceneValue(
+            \.areaNavigation, AreaNavigation(visibleAreas: visibleAreas, selection: areaBinding)
+        )
+        .onChange(of: agentsVisible, initial: true) { _, visible in agentsWasVisible = visible }
+        .onChange(of: area, initial: true) { _, area in model.isKeyMonitorEnabled = area == .workspace }
         .contentSheets(model: model, core: core)
+    }
+
+    /// The shell plus the notification handlers of the Workspace.
+    private var workspace: some View {
+        workspaceShell
         // App-wide shortcut for Cmd-K
         .onAppear { model.installKeyEventMonitor() }
         .onDisappear { model.cleanup() }
-        .onReceive(NotificationCenter.default.publisher(for: .openDiscover)) { _ in model.openDiscover() }
-        .onReceive(NotificationCenter.default.publisher(for: .openDashboard)) { _ in model.openDashboard() }
+        .onReceive(NotificationCenter.default.publisher(for: .openDiscover)) { _ in
+            guard workspaceReady else { return }
+            focusWorkspace()
+            model.openDiscover()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openDashboard)) { _ in
+            guard workspaceReady else { return }
+            focusWorkspace()
+            model.openDashboard()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .openCommandPalette)) { _ in
+            guard gate == .workspace else { return }
             model.isShowingPalette = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleEditorPreview)) { _ in
@@ -103,7 +200,16 @@ struct ContentView: View {
             model.openAIDock()
         }
         .onReceive(NotificationCenter.default.publisher(for: .openNewNoteSheet)) { _ in
-            model.isShowingNewNoteSheet = true
+            // ⌘N creates a note, which is Workspace work.
+            switch NewNoteRouting.action(area: area, workspaceReady: workspaceReady) {
+            case .open:
+                model.isShowingNewNoteSheet = true
+            case .switchToWorkspaceThenOpen:
+                focusWorkspace()
+                model.isShowingNewNoteSheet = true
+            case .ignore:
+                break
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openRulesSettings)) { _ in
             model.navigate(to: .rules)
@@ -116,11 +222,14 @@ struct ContentView: View {
         }
         .onChange(of: notificationManager.deepLinkedDocumentPath) { _, path in
             guard let path else { return }
+            focusWorkspace()
             model.navigate(to: .docs, deepLinkPath: path)
             notificationManager.deepLinkedDocumentPath = nil
         }
-        .task {
-            await model.initialLoad(core: core)
+        // Loads the vault once it is there and the core answers; not while the
+        // user only works in Agents without either.
+        .task(id: workspaceReady) {
+            if workspaceReady { await model.initialLoad(core: core) }
         }
         .onChange(of: model.expandedFolders) { _, newValue in model.persistExpandedFolders(newValue) }
         .onChange(of: watcher.latestEvent) { _, ev in

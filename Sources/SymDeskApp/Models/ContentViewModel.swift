@@ -666,10 +666,16 @@ final class ContentViewModel: ObservableObject {
 
     // MARK: - Key Event Monitor
 
+    /// ⌘K opens the command palette, which navigates the Workspace; other
+    /// areas turn the key monitor off.
+    var isKeyMonitorEnabled = true
+
     func installKeyEventMonitor() {
         guard keyEventMonitor == nil else { return }
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "k" {
+            if self?.isKeyMonitorEnabled == true && event.modifierFlags.contains(.command)
+                && event.charactersIgnoringModifiers == "k"
+            {
                 self?.isShowingPalette.toggle()
                 return nil
             }

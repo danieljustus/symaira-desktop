@@ -26,6 +26,7 @@ struct SymDeskApp: App {
     @State private var showDemoBanner = VaultConfig.isDemoMode
     @AppStorage(DeskPreferenceKey.appearance) private var appearance: SymairaAppearance = .system
     @FocusedValue(\.deskDestination) private var destination
+    @StateObject private var agentsArea = AgentsAreaState.shared
 
     private var menuBarInserted: Binding<Bool> {
         Binding(
@@ -50,14 +51,17 @@ struct SymDeskApp: App {
         // Dictation is created and, if the user switched it on earlier and macOS already
         // grants what it needs, re-armed here, at app level and not from a view, so it keeps
         // working with every window closed. It never prompts for a permission at launch.
-        MainActor.assumeIsolated { DictationHost.shared.resumeIfEnabled() }
+        MainActor.assumeIsolated {
+            DictationHost.shared.resumeIfEnabled()
+            AgentsAreaState.shared.start()
+        }
     }
 
     var body: some Scene {
         WindowGroup(id: DeskWindowID.main) {
             Group {
-                if vaultConfigured {
-                    ContentView()
+                if ShellGate.mountsShell(vaultConfigured: vaultConfigured, agentsVisible: agentsArea.isVisible()) {
+                    ContentView(vaultConfigured: vaultConfigured, missingVaultPath: missingVaultPath)
                         .overlay(alignment: .top) {
                             if showDemoBanner {
                                 DemoBanner()
@@ -126,6 +130,7 @@ struct SymDeskApp: App {
             if let destination {
                 SymairaCommands(destinations: DeskDestination.commandEntries, selection: destination)
             }
+            AreaCommands()
             // No custom app-settings entry: the `Settings` scene below already
             // contributes the standard "Settings…" item on Cmd+,. Declaring
             // both put two settings entries in the app menu (issue #446). The

@@ -1,0 +1,172 @@
+import XCTest
+
+/// Structural guard for the agent-facing boundary inside the one app
+/// (`docs/one-app/navigation.md` section 7, module plan A2.2).
+///
+/// The Agents area and its host code (`Shell/`, and later `Agents/` and
+/// `Credentials/`) are the part of the app that administers agent access.
+/// They must not be able to reach what only the human at the keyboard may do:
+/// recording, dictation and text insertion, and they must not call the
+/// `symdesk` core. The other direction holds too: Workspace code depends on
+/// the Agents area only through its visibility, never on its state, client or
+/// probe. Both checks read the source tree relative to this file, match whole
+/// identifiers in code with comments removed, and have a mutation test of
+/// their own.
+///
+/// Not covered here: the byte equality of the `symbrain` and `symdesk` MCP tool
+/// lists. A2.2 touches no MCP code (no file under `crates/`, `brain/rust` or
+/// `cmd/`), which the package check `git diff --stat` shows; a tool-list
+/// snapshot belongs to the package that changes a tool list.
+final class AgentBoundaryTests: XCTestCase {
+    private static let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let appSources = root.appending(path: "Sources/SymDeskApp", directoryHint: .isDirectory)
+
+    /// Folders whose code belongs to the agent-facing side. `Shell/` hosts the
+    /// area switcher, the probe and the Settings page; `Agents/` and
+    /// `Credentials/` arrive with the pages (A2.3, A4) and are scanned as soon
+    /// as they exist.
+    private static let agentFolders = ["Shell", "Agents", "Credentials"]
+
+    /// Modules that carry recording and dictation.
+    static let captureModules = [
+        "SymDictationCore", "SymMeetCapture", "SymMeetCore", "SymMeetParakeet", "SymMeetWhisperKit",
+    ]
+
+    /// The recording and dictation entry points of the app target, and the
+    /// system calls dictation uses to insert text.
+    static let humanOnlyTokens =
+        DictationIsolationTests.engineTokens + DictationIsolationTests.capabilityTokens
+        + DictationIsolationTests.stateTokens + [
+            "RecordingHost", "RecordingActivity", "MeetingRecorder", "MeetingRecordingMenu",
+            "initiateRecording", "confirmConsent", "AppLifecycleDelegate", "MeetPreferenceKey",
+        ]
+
+    /// The `symdesk` core: the Agents side talks to `symbrain` only.
+    static let coreTokens = ["DeskCore", "SymDeskCore"]
+
+    /// What Workspace code must not know about: the Agents client and probe.
+    static let agentInternals = [
+        "SymBrainCore", "SymBrainClient", "BrainConnection", "AppStatus", "AgentsProbe",
+        "AgentsAreaMode", "AgentsPreferenceKey", "BrainDoctorReport", "VaultClient",
+        "MemoryClient", "SkillsClient",
+    ]
+
+    /// The one type through which Workspace code reads Agents visibility, and
+    /// the Workspace files that may name it.
+    static let visibilityToken = "AgentsAreaState"
+    static let visibilityUsers: Set<String> = [
+        "ContentView.swift", "SymDeskApp.swift",
+    ]
+
+    static func hits(of tokens: [String], in text: String) -> [String] {
+        let code = RecordingIsolationTests.stripComments(text)
+        return tokens.filter { token in
+            let pattern = #"(?<![A-Za-z0-9_])"# + NSRegularExpression.escapedPattern(for: token)
+                + #"(?![A-Za-z0-9_])"#
+            return code.range(of: pattern, options: .regularExpression) != nil
+        }
+    }
+
+    private func swiftFiles(under directory: URL) throws -> [URL] {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        let enumerator = try XCTUnwrap(
+            FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
+        return enumerator.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+    }
+
+    private func relativePath(_ url: URL) -> String {
+        String(url.path.dropFirst(Self.appSources.path.count + 1))
+    }
+
+    private func agentFiles() throws -> [URL] {
+        try Self.agentFolders.flatMap {
+            try swiftFiles(under: Self.appSources.appending(path: $0, directoryHint: .isDirectory))
+        }
+    }
+
+    private func workspaceFiles() throws -> [URL] {
+        let agentRoots = Self.agentFolders.map { Self.appSources.appending(path: $0).path + "/" }
+        return try swiftFiles(under: Self.appSources).filter { url in
+            !agentRoots.contains { url.path.hasPrefix($0) }
+        }
+    }
+
+    // MARK: - Agents side cannot reach the human-only side
+
+    func testTheAgentSideHasSourcesToScan() throws {
+        let shell = try swiftFiles(
+            under: Self.appSources.appending(path: "Shell", directoryHint: .isDirectory))
+        XCTAssertFalse(shell.isEmpty, "the guard must not pass because it scanned nothing")
+    }
+
+    func testAgentSideCodeDoesNotImportOrNameRecordingDictationOrInsertion() throws {
+        for file in try agentFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertEqual(
+                Self.hits(of: Self.captureModules, in: text), [],
+                "\(relativePath(file)) imports a capture module")
+            XCTAssertEqual(
+                Self.hits(of: Self.humanOnlyTokens, in: text), [],
+                "\(relativePath(file)) names a recording, dictation or insertion API")
+        }
+    }
+
+    func testAgentSideCodeDoesNotCallTheSymdeskCore() throws {
+        for file in try agentFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertEqual(
+                Self.hits(of: Self.coreTokens, in: text), [],
+                "\(relativePath(file)) reaches the symdesk core")
+        }
+    }
+
+    // MARK: - Workspace does not depend on Agents state
+
+    func testWorkspaceCodeNeverNamesTheAgentsClientOrProbe() throws {
+        for file in try workspaceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertEqual(
+                Self.hits(of: Self.agentInternals, in: text), [],
+                "\(relativePath(file)) depends on Agents internals")
+        }
+    }
+
+    /// The visibility seam is read in the shell host and the app scene only.
+    func testWorkspaceReadsAgentsStateOnlyThroughTheVisibilityType() throws {
+        var users: Set<String> = []
+        for file in try workspaceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            if !Self.hits(of: [Self.visibilityToken], in: text).isEmpty {
+                users.insert(relativePath(file))
+            }
+        }
+        XCTAssertTrue(
+            users.isSubset(of: Self.visibilityUsers),
+            "unexpected users of \(Self.visibilityToken): \(users.subtracting(Self.visibilityUsers).sorted())")
+        // The Workspace pages never see it: that is what "no dependency beyond visibility" means.
+        for folder in ["UI/", "Models/", "Meet/", "Dictation/"] {
+            XCTAssertTrue(
+                users.filter { $0.hasPrefix(folder) }.isEmpty,
+                "\(folder) names \(Self.visibilityToken)")
+        }
+    }
+
+    // MARK: - The detectors themselves
+
+    func testTheDetectorsSeeForbiddenUsesAndIgnoreComments() {
+        let importing = "import SwiftUI\nimport SymDictationCore\nstruct A {}"
+        XCTAssertEqual(Self.hits(of: Self.captureModules, in: importing), ["SymDictationCore"])
+        let inserting = "func paste() { CGEventPost(.cghidEventTap, event) }"
+        XCTAssertEqual(Self.hits(of: Self.humanOnlyTokens, in: inserting), ["CGEventPost"])
+        let recording = "let host = RecordingHost.shared"
+        XCTAssertEqual(Self.hits(of: Self.humanOnlyTokens, in: recording), ["RecordingHost"])
+        let core = "let c = DeskCore.shared"
+        XCTAssertEqual(Self.hits(of: Self.coreTokens, in: core), ["DeskCore"])
+        let client = "let c = SymBrainClient()"
+        XCTAssertEqual(Self.hits(of: Self.agentInternals, in: client), ["SymBrainClient"])
+        // Comments and longer identifiers are not hits.
+        let prose = "// RecordingHost and DeskCore are mentioned here\nlet x = MyDeskCoreLike()"
+        XCTAssertEqual(Self.hits(of: Self.humanOnlyTokens + Self.coreTokens, in: prose), [])
+    }
+}

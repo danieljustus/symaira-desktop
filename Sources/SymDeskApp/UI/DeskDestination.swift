@@ -98,13 +98,14 @@ extension ContentDisplayMode {
 /// Tabs of the native Settings window (SHELL-7). The raw value is persisted
 /// under `settings.selectedTab`.
 enum DeskSettingsTab: String, CaseIterable, Identifiable {
-    case general, rules, searchIndex, companionTools
+    case general, agents, rules, searchIndex, companionTools
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .agents: "Agents"
         case .rules: "Rules"
         case .searchIndex: "Search Index"
         case .companionTools: "Companion Tools"
@@ -114,6 +115,7 @@ enum DeskSettingsTab: String, CaseIterable, Identifiable {
     var icon: SymairaIcon {
         switch self {
         case .general: .settings
+        case .agents: .productBrain
         case .rules: .workflow
         case .searchIndex: .documentSearch
         case .companionTools: .tools

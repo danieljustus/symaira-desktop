@@ -1,0 +1,148 @@
+import Foundation
+import SymairaTheme
+
+/// The areas of the window, one level above the destinations (navigation
+/// draft section 2). Workspace is the document and knowledge work of Desktop;
+/// Agents is the administration of agent access (Brain). Credentials follows
+/// in A4. Settings is never an area: it stays the native Settings window.
+enum DeskArea: String, CaseIterable, Identifiable, Hashable {
+    case workspace, agents
+
+    var id: String { rawValue }
+
+    /// Per-window selection, persisted with `@SceneStorage`.
+    static let storageKey = "desk.area"
+
+    var title: String {
+        switch self {
+        case .workspace: "Workspace"
+        case .agents: "Agents"
+        }
+    }
+
+    var icon: SymairaIcon {
+        switch self {
+        case .workspace: .productDesk
+        case .agents: .productBrain
+        }
+    }
+}
+
+/// How the Agents area decides to show itself (`agents.areaMode`).
+enum AgentsAreaMode: String, CaseIterable, Identifiable {
+    /// Shown when a harness was detected on this Mac. The default.
+    case automatic
+    /// Always shown.
+    case on
+    /// Never shown, even when a harness is present.
+    case off
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .on: "Always Show"
+        case .off: "Hide"
+        }
+    }
+
+    /// The stored mode; an absent or unknown value means automatic.
+    static func stored(in defaults: UserDefaults = .standard) -> AgentsAreaMode {
+        defaults.string(forKey: AgentsPreferenceKey.areaMode).flatMap(AgentsAreaMode.init(rawValue:))
+            ?? .automatic
+    }
+}
+
+/// Pure decisions about which areas exist and which one is shown.
+enum AreaVisibility {
+    /// Agents is visible when the area has pages and either the user turned it
+    /// on, or the mode is automatic and a harness was detected. Hysteresis: if
+    /// detection flips to false while the user is inside Agents in this
+    /// window, the area stays until they leave it, so the sidebar never
+    /// removes the page under the pointer. `wasVisible` is what this window
+    /// showed last, so a selection restored after a relaunch does not keep an
+    /// area that was never shown. `off` is an explicit choice and always hides.
+    static func agentsVisible(
+        mode: AgentsAreaMode, detected: Bool, pagesAvailable: Bool, inside: Bool, wasVisible: Bool
+    ) -> Bool {
+        guard pagesAvailable else { return false }
+        switch mode {
+        case .on: return true
+        case .off: return false
+        case .automatic: return detected || (inside && wasVisible)
+        }
+    }
+
+    static func visibleAreas(agentsVisible: Bool) -> [DeskArea] {
+        agentsVisible ? [.workspace, .agents] : [.workspace]
+    }
+
+    /// The switcher is drawn only when there is something to switch to; with
+    /// one area the sidebar is the one the app always had.
+    static func showsSwitcher(_ areas: [DeskArea]) -> Bool { areas.count > 1 }
+
+    /// The area to show for a stored selection: a hidden, unknown or missing
+    /// one falls back to the Workspace.
+    static func effectiveArea(stored: String?, visible: [DeskArea]) -> DeskArea {
+        guard let stored, let area = DeskArea(rawValue: stored), visible.contains(area) else {
+            return .workspace
+        }
+        return area
+    }
+
+    /// Dropping a file starts an ingest, which is Workspace work only.
+    static func acceptsFileDrop(in area: DeskArea) -> Bool { area == .workspace }
+}
+
+/// What the window body shows.
+enum ShellContent: Equatable {
+    case workspace
+    case agents
+    /// The Workspace needs a vault and there is none.
+    case onboarding
+    /// The Workspace needs the `symdesk` core and it is not ready.
+    case coreUnavailable
+}
+
+/// The startup gate, relaxed for Agents (decision D3): Agents never waits for
+/// a document vault or for the `symdesk` core. The gate of the Workspace is
+/// the one the app always had.
+enum ShellGate {
+    static func content(area: DeskArea, vaultConfigured: Bool, coreReady: Bool) -> ShellContent {
+        switch area {
+        case .agents: .agents
+        case .workspace: !vaultConfigured ? .onboarding : (coreReady ? .workspace : .coreUnavailable)
+        }
+    }
+
+    /// Whether the content sits inside the shared workspace shell. Onboarding
+    /// and the core state are full-window screens, unless a visible area
+    /// switcher needs the sidebar to stay reachable, so the user can leave
+    /// them for Agents.
+    static func usesSharedShell(_ content: ShellContent, switcherVisible: Bool) -> Bool {
+        switch content {
+        case .workspace, .agents: true
+        case .onboarding, .coreUnavailable: switcherVisible
+        }
+    }
+
+    /// The app scene mounts the shell instead of the full-window onboarding
+    /// when there is a vault, or when Agents is visible and can be used
+    /// without one.
+    static func mountsShell(vaultConfigured: Bool, agentsVisible: Bool) -> Bool {
+        vaultConfigured || agentsVisible
+    }
+}
+
+/// ⌘N is a Workspace action (it creates a note). From another area it first
+/// switches to the Workspace; while the Workspace has no vault or core there is
+/// nothing to create.
+enum NewNoteRouting {
+    enum Action: Equatable { case open, switchToWorkspaceThenOpen, ignore }
+
+    static func action(area: DeskArea, workspaceReady: Bool) -> Action {
+        guard workspaceReady else { return .ignore }
+        return area == .workspace ? .open : .switchToWorkspaceThenOpen
+    }
+}

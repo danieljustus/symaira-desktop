@@ -33,6 +33,7 @@ struct DeskSettingsView: View {
     private func page(for tab: DeskSettingsTab) -> some View {
         switch tab {
         case .general: GeneralSettingsPage()
+        case .agents: AgentsSettingsPage()
         case .rules: RulesSettingsView()
         case .searchIndex: RetrievalStatusView()
         case .companionTools: CompanionToolsSettingsPage()

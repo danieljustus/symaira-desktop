@@ -8,11 +8,15 @@ import SymDeskCore
 struct ContentSidebarView: View {
     @ObservedObject var model: ContentViewModel
     let showsLabels: Bool
+    /// Area switcher at the top of the sidebar; nil while there is only the
+    /// Workspace, so the sidebar is then exactly what it always was.
+    var areaSwitcher: AreaSwitcher? = nil
     @EnvironmentObject var core: DeskCore
     @EnvironmentObject var watcher: EventWatcher
 
     var body: some View {
         VStack(alignment: showsLabels ? .leading : .center, spacing: SymairaSpacing.large) {
+            areaSwitcher
             header
 
             ScrollView {

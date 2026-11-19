@@ -15,11 +15,12 @@ the [Unreleased] section is moved into a dated version section.
   download them (the manifest keeps `symvault` and `symcockpit`). Lookup of
   `symbrowse`, `symoperate`, `symscope` and `symdesk` is now: next to the
   running `symbrain`, then `PATH`, then `~/.symaira/bin` (a worker built with
-  `setup --from-source` stays preferred).
+  `setup --from-source` stays preferred while its provenance sidecar still
+  matches the binary; empty and relative `PATH` entries are skipped).
 - `symbrain doctor` lists leftover managed copies of `symdesk`/`symbrowse` as
   `superseded managed copies` (JSON `superseded_cores`) with the winning copy and
-  the exact `rm -f` command; `symbrain setup` prints one note per leftover copy.
-  Nothing is deleted automatically (#1079, #1080).
+  the exact `rm -f` command; `symbrain setup` and `symbrain doctor --fix` print
+  one note per leftover copy. Nothing is deleted automatically (#1079, #1080).
 
 ## [v0.16.1] - 2026-11-17
 

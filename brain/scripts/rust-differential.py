@@ -596,10 +596,14 @@ def setup_correct_managed_binaries(root: Path, env: dict[str, str]) -> None:
             script = f"#!/bin/sh\nprintf '{{\"version\":\"{version}\"}}\\n'\n"
             _write_text(path, script)
             path.chmod(0o755)
-def setup_mismatched_managed_binaries(root: Path, env: dict[str, str]) -> None:
-    # The sealed Go run mismatched `symdesk`, which the shipped manifest no longer
-    # manages (see with_retired_cores): the case keeps its name and arguments but
-    # now starts from the correct managed binaries, so it replays as an all-skipped fix.
+def setup_correct_binaries_for_retired_symdesk_mismatch(root: Path, env: dict[str, str]) -> None:
+    # Case `setup_fix_mismatched_json` (the name keys the sealed transcripts) no
+    # longer exercises a mismatch: the sealed Go run mismatched `symdesk`, which the
+    # shipped manifest no longer manages (see with_retired_cores), so this starts
+    # from the correct managed binaries and replays as an all-skipped fix. A
+    # genuine mismatch of symvault/symcockpit would print a repair line absent from
+    # the sealed bytes; mismatch repair is covered by the native Rust tests
+    # (setup_repair_native, doctor_fix_native).
     setup_correct_managed_binaries(root, env)
 def setup_failing_cosign(root: Path, env: dict[str, str]) -> None:
     setup_release_fixture(root, env)
@@ -726,6 +730,11 @@ def with_cli_additions(data: bytes) -> bytes:
 # the sealed bytes (and to the sealed file listing) before comparing, and a full
 # run fails unless exactly the cases below were rewritten.
 _SUPERSEDED_CORES = _REPO_ROOT / "rust/symbrain-managed/assets/superseded-cores.json"
+#
+# Note: `setup_fix_mismatched_json` is in this set for the sealed `symdesk`
+# mismatch it used to replay; it now covers no mismatch (see
+# setup_correct_binaries_for_retired_symdesk_mismatch). Do not read repair
+# coverage from the case name.
 RETIRED_CORE_CASES = frozenset({
     "doctor_disabled_fix", "doctor_disabled_fix_zero", "doctor_disabled_force_release",
     "doctor_disabled_vault_profile", "doctor_empty_human", "doctor_empty_json",
@@ -2851,7 +2860,7 @@ CASES = (
     Case(
         "setup_fix_mismatched_json",
         ("setup", "--fix", "--allow-unsigned", "--json"),
-        setup=setup_mismatched_managed_binaries,
+        setup=setup_correct_binaries_for_retired_symdesk_mismatch,
         mutating=True,
     ),
     # Phase 6.3A: native install/uninstall parity, including filesystem side effects.

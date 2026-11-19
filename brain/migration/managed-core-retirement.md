@@ -16,13 +16,27 @@ binaries in outdated versions).
   script read it.
 - Lookup (`symbrain-broker/src/locate.rs`): `symbrowse`, `symoperate`,
   `symscope` and `symdesk` resolve to a `setup --from-source` build in
-  `~/.symaira/bin` (provenance `brain-source`), else the copy beside the running
-  executable, else `PATH`, else any other managed copy. `symvault` and other
+  `~/.symaira/bin` (provenance `brain-source`, checked by the one shared
+  `symbrain_managed::is_verified_source_build` that doctor uses too: regular
+  files only, `binary_sha256` must match the binary), else the copy beside the
+  running executable, else `PATH` (empty and relative entries skipped), else any
+  other managed copy. `symvault` and other
   children keep managed-then-`PATH`. No code path found `symdesk` through the
   manifest only; it had no lookup at all (the future `desk` alias uses this one).
 - `symbrain doctor`: `superseded managed copies` section / `superseded_cores`
-  JSON (only present when a leftover copy exists). `symbrain setup`: one stderr
-  note per leftover copy. Neither deletes anything.
+  JSON (only present when a leftover copy exists; a leftover `symbrowse` is
+  listed there only, not again in `managed_modules`; `provenance_stale` flags a
+  source-build sidecar that no longer matches its binary). `symbrain setup` and
+  `symbrain doctor --fix`: one stderr note per leftover copy. `setup` says a
+  configured worker "was not found beside symbrain" only when no shipped copy
+  exists at all (neither beside `symbrain` nor on `PATH`). None of them deletes
+  anything.
+
+Trust boundary of the `--from-source` preference: the sidecar hash catches a
+binary that was swapped or corrupted without its sidecar, but binary and sidecar
+both live in the user's own `~/.symaira/bin`, so any process running as that user
+can rewrite them together and win over the shipped copy; same-user code execution
+is outside what this tool defends against.
 
 ## Existing user after the upgrade
 
@@ -52,9 +66,14 @@ so the Rust output equals the sealed output minus the retired cores' entries.
 `scripts/rust-differential.py` (`with_retired_cores`, `without_retired_files`)
 applies that removal to the sealed stdout, stderr and file listing; a full replay
 fails unless exactly the 24 cases in `RETIRED_CORE_CASES` were rewritten.
-`setup_fix_mismatched_json` used to corrupt `symdesk`; it now starts from the
-correct binaries (all skipped) because no managed core with a sealed counterpart
-is left to mismatch. `scripts/test_rust_differential.py` (`RetiredCoresTests`)
+`setup_fix_mismatched_json` used to corrupt `symdesk`. The case name is the key
+into the sealed transcripts and cannot change, so the case keeps it; its setup
+function is now `setup_correct_binaries_for_retired_symdesk_mismatch` and starts
+from the correct binaries (replayed as all skipped). Corrupting a still-managed
+core (`symvault`, `symcockpit`) instead would print a repair line the sealed
+bytes do not contain, which only a re-seal could reconcile. Repair of a
+mismatched core is covered natively by `setup_repair_native` and
+`doctor_fix_native`, not by this replay case. `scripts/test_rust_differential.py` (`RetiredCoresTests`)
 checks the rewrite against both sealed transcripts.
 
 Tests: `rust/symbrain-cli/tests/superseded_managed_copies.rs`,

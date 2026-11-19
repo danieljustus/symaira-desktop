@@ -186,6 +186,43 @@ final class RecordingTranscriptionTests: XCTestCase {
     XCTAssertEqual(segments.count, 4)
   }
 
+  /// Review I-1: a cancel that arrives while the run is still starting (manifest load, duration
+  /// probe, lock) used to be reset by the run itself and the engine then ran to the end. The
+  /// request is delivered before the first await here, the earliest moment there can be.
+  func testACancelRequestedBeforeTheRunStartsIsHonoured() async throws {
+    let recording = try await storeRecording()
+    let engine = FakeTranscriptionEngine()
+    let pipeline = TranscriptionPipeline(dataRoot: root)
+
+    await pipeline.requestCancellation()
+    let outcome = try await pipeline.transcribeRecording(
+      meetingID: recording.id, engine: engine, modelID: "tiny", modelVersion: "v")
+
+    XCTAssertTrue(
+      outcome.status == .cancelled || outcome.status == .interrupted,
+      "a cancel requested before the run started must not be dropped, got \(outcome.status)")
+    XCTAssertEqual(outcome.segmentCount, 0, "no audio is transcribed after a stop request")
+
+    let store = MeetingStore(dataRoot: root)
+    let id = recording.id.uuidString.lowercased()
+    let manifest = try await store.load(meetingID: id)
+    XCTAssertNotEqual(manifest.job?.state, .completed, "a cancelled run never looks transcribed")
+    let segments = try await store.rawSegments(meetingID: id)
+    XCTAssertTrue(segments.isEmpty)
+    let job = try await JobCoordinator(dataRoot: root).load(meetingID: recording.id)
+    XCTAssertEqual(job.status, .cancelled, "the job records a confirmed cancel, not a stuck state")
+    let lock = try await DataRootLock(dataRoot: root).currentOwner()
+    XCTAssertNil(lock, "the data-root lock is released")
+
+    // The request belongs to that run: the same instance can run again afterwards.
+    let again = try await pipeline.transcribeRecording(
+      meetingID: recording.id, engine: FakeTranscriptionEngine(), modelID: "tiny",
+      modelVersion: "v")
+    XCTAssertEqual(again.status, .succeeded)
+    let finished = try await store.rawSegments(meetingID: id)
+    XCTAssertEqual(finished.count, 4)
+  }
+
   func testMeetingWithoutAudioTracksIsRefusedBeforeAnythingIsWritten() async throws {
     let recording = try await storeRecording(noTracks: true)
     do {

@@ -297,6 +297,15 @@ public actor TranscriptionPipeline {
     language: String? = nil,
     onProgress: @escaping @Sendable (PipelineProgress) -> Void = { _ in }
   ) async throws -> TranscriptionOutcome {
+    // A request made before this call started, or while it is still loading the
+    // manifest, probing the tracks and taking the lock, belongs to this run: it is
+    // neither reset here nor ignored. It is checked at each phase boundary below (before the
+    // first track is handed to the engine, and after every track) and the run ends
+    // `cancelled`. The request ends with the call, so the next run of the same instance starts
+    // clean. (`run` and `retry` still start clean: their only caller is a signal handler that
+    // exists after the call has started.)
+    defer { cancelRequested = false }
+
     let normalizedID = meetingID.uuidString.lowercased()
     let manifest = try await meetingStore.load(meetingID: normalizedID)
     guard !manifest.audioTracks.isEmpty else { throw PipelineError.noAudioTracks }
@@ -330,7 +339,6 @@ public actor TranscriptionPipeline {
     let handle = try await coordinator.lock.acquire(meetingID: meetingID)
     activeMeetingID = meetingID
     activeHandle = handle
-    cancelRequested = false
 
     do {
       let jobID: UUID
@@ -458,6 +466,9 @@ public actor TranscriptionPipeline {
 
     var detectedLanguage: String?
     for (index, track) in tracks.enumerated() {
+      // Phase boundary: a stop requested before this track reaches the engine (including one
+      // that arrived before the run started) must not cost a whole track of transcription.
+      if cancelRequested { break }
       completionResult = nil
       let request = TranscriptionRequest(
         audio: AudioSampleReader(url: track.audioURL).chunks(),
@@ -561,6 +572,12 @@ public actor TranscriptionPipeline {
     requestedModelID: String,
     handle: LockHandle
   ) async throws -> TranscriptionOutcome {
+    // `requestCancellation()` moves the job to `cancelling` when it runs with the job
+    // active. A request that arrived earlier found no job yet; record it now, so the
+    // confirmation below is a valid `cancelling` -> `cancelled` step.
+    if (try? await coordinator.load(meetingID: meetingID))?.status != .cancelling {
+      _ = try? await coordinator.requestCancellation(meetingID: meetingID, using: handle)
+    }
     _ = try? await coordinator.confirmCancelled(meetingID: meetingID, using: handle)
     try? await coordinator.lock.release(handle)
     let job = try await coordinator.load(meetingID: meetingID)

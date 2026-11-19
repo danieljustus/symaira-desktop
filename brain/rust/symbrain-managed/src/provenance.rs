@@ -29,6 +29,60 @@ pub fn is_brain_source_install(bin_dir: &Path, binary_name: &str) -> bool {
         .is_some_and(|record| record.source == "brain-source")
 }
 
+/// Upper bound for a provenance sidecar read by a lookup; real sidecars are a few hundred bytes.
+const MAX_SIDECAR_BYTES: u64 = 16 * 1024;
+
+/// True when `<managed_dir>/<binary>` is an intentional `setup --from-source`
+/// build that the sidecar still vouches for. This is the one definition shared
+/// by the child-binary lookup (which prefers such a copy over the one beside
+/// `symbrain`) and by doctor (which does not call it a leftover).
+///
+/// It is stricter than [`is_brain_source_install`], which setup keeps loose for
+/// Go parity: the binary and the sidecar must be regular files (a symlink is
+/// refused, as doctor's module checks do), the sidecar must be at most 16 KiB,
+/// parse with the same decoder (`source` is `brain-source`), and its
+/// `binary_sha256` must equal the hash of the binary. A missing, malformed or
+/// mismatching hash is not a source build, so the lookup falls through to the
+/// shipped copy and doctor reports the managed one.
+///
+/// Trust boundary: both files live in the user's own `~/.symaira/bin`, so any
+/// process running as that user can rewrite binary and sidecar together; the
+/// hash only catches a binary replaced or corrupted without its sidecar.
+#[must_use]
+pub fn is_verified_source_build(managed_dir: &Path, binary: &str) -> bool {
+    let is_regular =
+        |path: &Path| fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file());
+    let binary_path = managed_dir.join(binary);
+    let sidecar = managed_dir.join(format!("{binary}.provenance.json"));
+    if !is_regular(&binary_path) || !is_regular(&sidecar) {
+        return false;
+    }
+    let Ok(file) = fs::File::open(&sidecar) else {
+        return false;
+    };
+    let mut bytes = Vec::new();
+    if std::io::Read::read_to_end(
+        &mut std::io::Read::take(file, MAX_SIDECAR_BYTES + 1),
+        &mut bytes,
+    )
+    .is_err()
+        || bytes.len() as u64 > MAX_SIDECAR_BYTES
+    {
+        return false;
+    }
+    let Ok(record) = decode_source_record(&bytes) else {
+        return false;
+    };
+    record.source == "brain-source"
+        && is_sha256_hex(&record.binary_sha256)
+        && crate::archive::sha256_file(&binary_path)
+            .is_ok_and(|actual| actual.eq_ignore_ascii_case(&record.binary_sha256))
+}
+
+fn is_sha256_hex(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 #[derive(Debug, Default)]
 pub struct SourceRecord {
     pub source: String,
@@ -110,7 +164,7 @@ fn decode_source_record(bytes: &[u8]) -> Result<SourceRecord, String> {
 /// rather than stale: doctor only warns on a positive mismatch.
 #[must_use]
 pub fn sidecar_is_stale(managed_dir: &Path, binary: &str, recorded_sha256: &str) -> bool {
-    if recorded_sha256.len() != 64 || !recorded_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !is_sha256_hex(recorded_sha256) {
         return false;
     }
     let Ok(actual) = crate::archive::sha256_file(&managed_dir.join(binary)) else {

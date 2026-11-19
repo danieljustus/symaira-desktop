@@ -1,23 +1,28 @@
 //! Search order for child binaries.
 //!
-//! The built-in workers (and `symdesk`) ship in the same release as `symbrain`, so they
-//! are looked up next to the running executable first (after resolving
-//! symlinks, which makes a Homebrew `bin/symbrain` link land in the Cellar),
-//! then on `PATH` (Homebrew), and only as a last resort in the managed
-//! directory (`~/.symaira/bin`): a copy left there by an older `symbrain
-//! setup` must never shadow the shipped one. The one exception is a worker
-//! that `symbrain setup --from-source` built there on purpose (provenance
-//! sidecar `source = "brain-source"`): that explicit developer choice wins. Every other child (`symvault`,
+//! The built-in workers (and `symdesk`) ship in the same release as `symbrain`
+//! (`symbrowse`, `symoperate` and `symscope` in its archive; `symdesk` from its
+//! own Homebrew formula), so they are looked up next to the running executable
+//! first (after resolving symlinks, which makes a Homebrew `bin/symbrain` link
+//! land in the Cellar), then on `PATH` (where Homebrew links `symdesk`; empty and
+//! relative `PATH` entries are skipped), and only as a last resort in the
+//! managed directory (`~/.symaira/bin`): a copy left there by an older `symbrain
+//! setup` must never shadow the shipped one. The one exception is a worker that
+//! `symbrain setup --from-source` built there on purpose: its provenance sidecar
+//! says `source = "brain-source"` and its `binary_sha256` still matches the
+//! binary (`symbrain_managed::is_verified_source_build`, the check doctor uses
+//! too); that explicit developer choice wins. Every other child (`symvault`,
 //! foreign servers) keeps the managed directory ahead of `PATH`.
 
 use std::path::{Path, PathBuf};
+
+use symbrain_managed::is_verified_source_build;
 
 use crate::client::find_in_dir;
 
 /// Binaries that ship in the same release as `symbrain` and are therefore
 /// found without the managed manifest: the workers its archive carries and
-/// `symdesk`, which Homebrew (or an unpacked Desktop archive) puts next to it
-/// or on `PATH`.
+/// `symdesk`, which normally arrives on `PATH` from its own Homebrew formula.
 const BUNDLED_WORKERS: [&str; 4] = ["symbrowse", "symoperate", "symscope", "symdesk"];
 
 /// The directories a lookup may consult. The executable directory only applies
@@ -61,23 +66,27 @@ impl Search {
     /// First usable `binary` beside the running executable, then on `PATH`,
     /// ignoring the managed directory (also when it is itself on `PATH`).
     /// This is the copy that wins over a stale managed duplicate.
+    ///
+    /// Empty and relative `PATH` entries resolve against the working directory,
+    /// which an attacker-controlled project may own; they are skipped here.
     pub(crate) fn find_unmanaged(&self, binary: &str) -> Option<PathBuf> {
         self.executable_dir
             .iter()
-            .filter(|directory| self.managed_dir.as_ref() != Some(*directory))
             .chain(
                 self.path_dirs
                     .iter()
-                    .filter(|directory| self.managed_dir.as_ref() != Some(*directory)),
+                    .filter(|directory| directory.is_absolute()),
             )
+            .filter(|directory| self.managed_dir.as_ref() != Some(*directory))
             .find_map(|directory| find_in_dir(directory, binary))
     }
 
-    /// The managed copy of `binary` when `setup --from-source` built it there.
+    /// The managed copy of `binary` when `setup --from-source` built it there
+    /// and its sidecar still matches the binary.
     fn managed_source_build(&self, binary: &str) -> Option<PathBuf> {
         let directory = self.managed_dir.as_ref()?;
         let path = find_in_dir(directory, binary)?;
-        is_source_build(&directory.join(format!("{binary}.provenance.json"))).then_some(path)
+        is_verified_source_build(directory, binary).then_some(path)
     }
 
     fn find_in_managed(&self, binary: &str) -> Option<PathBuf> {
@@ -85,20 +94,6 @@ impl Search {
             .as_ref()
             .and_then(|directory| find_in_dir(directory, binary))
     }
-}
-
-/// True when the provenance sidecar at `sidecar` records a source build.
-fn is_source_build(sidecar: &Path) -> bool {
-    const MAX_BYTES: u64 = 16 * 1024;
-    let Ok(file) = std::fs::File::open(sidecar) else {
-        return false;
-    };
-    let mut bytes = Vec::new();
-    if std::io::Read::read_to_end(&mut std::io::Read::take(file, MAX_BYTES), &mut bytes).is_err() {
-        return false;
-    }
-    serde_json::from_slice::<serde_json::Value>(&bytes)
-        .is_ok_and(|record| record["source"] == "brain-source")
 }
 
 /// Directory that holds `executable` after resolving symlinks.
@@ -175,33 +170,110 @@ mod tests {
         assert_eq!(search.find_unmanaged("symdesk"), Some(beside));
     }
 
+    /// Publishes `binary` into the managed directory exactly as `symbrain setup
+    /// --from-source` does (`symbrain_managed::install_source`).
+    fn source_install(root: &Path, binary: &str) -> PathBuf {
+        let origin = symbrain_managed::SourceOrigin {
+            receiver_commit: "receiver123",
+            module_dir: "browse",
+            builder: b"native identity",
+        };
+        let managed = root.join("managed");
+        symbrain_managed::install_source(&managed, binary, b"#!/bin/sh\nexit 0\n", origin)
+            .expect("install_source");
+        managed.join(binary)
+    }
+
     #[test]
-    fn a_source_built_managed_worker_is_an_explicit_choice_and_wins() {
+    fn a_sidecar_written_by_setup_from_source_wins_over_sibling_and_path() {
+        for worker in BUNDLED_WORKERS {
+            let root = tempfile::tempdir().expect("temp dir");
+            let search = search(root.path());
+            install(&root.path().join("exe"), worker);
+            install(&root.path().join("path-a"), worker);
+            let managed = source_install(root.path(), worker);
+            assert_eq!(
+                search.find(worker),
+                Some(managed),
+                "{worker}: an explicit --from-source build wins"
+            );
+        }
+    }
+
+    #[test]
+    fn a_release_provenance_copy_is_a_stale_duplicate() {
         let root = tempfile::tempdir().expect("temp dir");
         let search = search(root.path());
-        install(&root.path().join("exe"), "symbrowse");
-        install(&root.path().join("path-a"), "symbrowse");
-        let managed = install(&root.path().join("managed"), "symbrowse");
-        fs::write(
-            root.path()
-                .join("managed")
-                .join("symbrowse.provenance.json"),
-            r#"{"binary":"symbrowse","source":"brain-source"}"#,
-        )
-        .expect("sidecar");
-        assert_eq!(search.find("symbrowse"), Some(managed));
-        fs::write(
-            root.path()
-                .join("managed")
-                .join("symbrowse.provenance.json"),
-            r#"{"binary":"symbrowse","source":"release"}"#,
-        )
-        .expect("sidecar");
+        let beside = install(&root.path().join("exe"), "symbrowse");
+        let managed = source_install(root.path(), "symbrowse");
+        let sidecar = root.path().join("managed/symbrowse.provenance.json");
+        let text = fs::read_to_string(&sidecar).expect("sidecar");
+        fs::write(&sidecar, text.replace("brain-source", "release")).expect("rewrite");
+        assert!(managed.exists());
+        assert_eq!(search.find("symbrowse"), Some(beside));
+    }
+
+    #[test]
+    fn a_source_build_whose_binary_no_longer_matches_its_sidecar_loses_to_the_sibling() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let search = search(root.path());
+        let beside = install(&root.path().join("exe"), "symbrowse");
+        let managed = source_install(root.path(), "symbrowse");
+        assert_eq!(search.find("symbrowse"), Some(managed.clone()));
+        fs::write(&managed, "#!/bin/sh\necho swapped\n").expect("swap binary");
         assert_eq!(
             search.find("symbrowse"),
-            Some(root.path().join("exe").join("symbrowse")),
-            "a release-provenance copy is a stale duplicate"
+            Some(beside),
+            "hash mismatch: fall through to the shipped copy"
         );
+        fs::remove_file(root.path().join("exe/symbrowse")).expect("remove sibling");
+        let on_path = install(&root.path().join("path-b"), "symbrowse");
+        assert_eq!(search.find("symbrowse"), Some(on_path), "then PATH");
+        fs::remove_file(root.path().join("path-b/symbrowse")).expect("remove path copy");
+        assert_eq!(
+            search.find("symbrowse"),
+            Some(managed),
+            "managed stays the last resort"
+        );
+    }
+
+    #[test]
+    fn a_symlinked_source_sidecar_does_not_make_a_source_build() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let search = search(root.path());
+        let beside = install(&root.path().join("exe"), "symbrowse");
+        source_install(root.path(), "symbrowse");
+        let sidecar = root.path().join("managed/symbrowse.provenance.json");
+        let real = root.path().join("real-sidecar.json");
+        fs::rename(&sidecar, &real).expect("move sidecar");
+        symlink(&real, &sidecar).expect("symlink sidecar");
+        assert_eq!(search.find("symbrowse"), Some(beside));
+    }
+
+    #[test]
+    fn empty_and_relative_path_entries_are_not_searched() {
+        let probe = format!("locate-probe-{}", std::process::id());
+        let in_cwd = install(Path::new("."), &probe);
+        let _cleanup = Remove(in_cwd);
+        let relative = tempfile::tempdir_in(".").expect("relative temp dir");
+        install(relative.path(), &probe);
+        let root = tempfile::tempdir().expect("temp dir");
+        let mut search = search(root.path());
+        let relative_entry = PathBuf::from(relative.path().file_name().expect("directory name"));
+        assert!(relative_entry.is_relative());
+        search.path_dirs = vec![PathBuf::new(), relative_entry];
+        assert_eq!(search.find_unmanaged(&probe), None);
+        let absolute = install(&root.path().join("path-a"), &probe);
+        search.path_dirs.push(root.path().join("path-a"));
+        assert_eq!(search.find_unmanaged(&probe), Some(absolute));
+    }
+
+    struct Remove(PathBuf);
+
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
     }
 
     #[test]

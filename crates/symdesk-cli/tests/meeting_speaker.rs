@@ -418,6 +418,22 @@ fn label_text_mode_prints_one_short_line() {
 }
 
 #[test]
+fn a_literal_id_placeholder_in_a_label_is_printed_as_typed() {
+    let sandbox = Sandbox::new();
+    let note = sandbox.imported();
+    let run = sandbox.run(&[
+        "meeting",
+        "speaker",
+        "label",
+        &note,
+        "speaker_1",
+        "{id} team",
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "Labeled speaker_1 as '{id} team'.\n");
+}
+
+#[test]
 fn labels_append_with_increasing_sequence_numbers_and_the_last_label_wins() {
     let sandbox = Sandbox::new();
     let note = sandbox.imported();

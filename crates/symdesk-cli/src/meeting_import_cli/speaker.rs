@@ -112,7 +112,7 @@ pub(super) fn run(inv: &Invocation, root: &Path, json: bool) -> Result<ExitCode,
     let (_, id) = note_recording(root, note)?;
     let recording = load_recording(&id)?;
     let edits = load_edits(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
-    let (event, done) = plan(&request, &edits)?;
+    let (event, done) = plan(&request, &edits, &id)?;
     let meeting = id.to_ascii_uppercase();
     let sequence = commit(
         &recording.dir,
@@ -134,10 +134,7 @@ pub(super) fn run(inv: &Invocation, root: &Path, json: bool) -> Result<ExitCode,
     if json {
         return Ok(write_go_json(&answer));
     }
-    Ok(write_stdout(format!(
-        "{}\n",
-        done.text.replace("{id}", &id)
-    )))
+    Ok(write_stdout(format!("{}\n", done.text)))
 }
 
 /// The validated event and what to tell the caller about it.
@@ -167,7 +164,7 @@ fn not_found(speaker: &str) -> String {
 }
 
 /// `SpeakerEditor.validate*`, then the extra checks that keep the log replayable.
-fn plan<'a>(request: &Edit, edits: &'a Edits) -> Result<(Planned, Done), String> {
+fn plan<'a>(request: &Edit, edits: &'a Edits, id: &str) -> Result<(Planned, Done), String> {
     let known = |speaker: &str| -> Result<(), String> {
         if !edits.turn_speakers.contains(speaker) {
             return Err(not_found(speaker));
@@ -290,7 +287,7 @@ fn plan<'a>(request: &Edit, edits: &'a Edits) -> Result<(Planned, Done), String>
             Done {
                 status: "reset",
                 fields: Vec::new(),
-                text: "Reset all speaker edits for {id}.".to_owned(),
+                text: format!("Reset all speaker edits for {id}."),
             },
         )),
     }

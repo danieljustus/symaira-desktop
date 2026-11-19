@@ -32,7 +32,7 @@ names (`ingest_file.path` → `source_path`, `retry_job.job_id` → `id`,
 
 | Legacy tool        | Status        | symdesk equivalent                       | Notes |
 |--------------------|---------------|------------------------------------------|-------|
-| `ingest_file`      | **Alias**     | `desk_ingest`                            | Same semantics: ingest a file into the vault (copies to `inbox/` + note). |
+| `ingest_file`      | **Alias**     | `desk_ingest`                            | Ingests a file into the vault (a note plus the archived original). Legacy `path` is accepted; the answer is symdesk's `{"path": …}`, not symingest's envelope (field table in [mcp-ingest-migration.md](mcp-ingest-migration.md)). |
 | `list_jobs`        | **Alias**     | `desk_ingest_jobs`                       | Lists the ingestion job queue. |
 | `retry_job`        | **Alias**     | `desk_ingest_retry`                      | Retries a failed job by ID. |
 | `import_paperless` | **Added**     | `import_paperless`                       | Paperless-ngx API import (the importer of `symdesk paperless migrate`). URL and token come from the server configuration (`PAPERLESS_URL`, `SYMDESK_PAPERLESS_TOKEN_REF`), not from the call. The filesystem-export import stays `symdesk paperless import <export-dir>` (CLI only). |

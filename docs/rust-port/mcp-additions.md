@@ -147,7 +147,9 @@ its dispatch). The three missing names:
   from the server configuration, never from the call (a tool whose arguments chose
   both could send any resolvable secret to any host); a `token` argument and the
   location overrides (`vault_path`, `archive_path`, `db_path`, `report_path`) are
-  refused. Details and tests: [../mcp-ingest-migration.md](../mcp-ingest-migration.md).
+  refused. The call is bounded by `deadline_seconds` (default 3600, at most 21600) and
+  by server cancellation; a stopped call answers `interrupted` and `reason`, and a rerun
+  resumes. Details and tests: [../mcp-ingest-migration.md](../mcp-ingest-migration.md).
 - `start_watch`, `stop_watch`: **omitted on purpose.** `watcher::Watcher` only
   enqueues; Go's job-worker loop was not ported and no `symdesk` command runs it
   (`symdesk events` does not start the ingest watcher), so an MCP watch would need new

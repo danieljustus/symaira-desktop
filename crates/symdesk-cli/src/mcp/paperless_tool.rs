@@ -20,8 +20,8 @@
 //!   `report_path` override).
 //!
 //! Neither the token nor any resolved value is logged or put in an error, and the
-//! importer's progress output is dropped: stdout carries JSON-RPC frames only and
-//! stderr stays empty.
+//! importer's progress output is dropped: stdout carries only JSON-RPC frames;
+//! diagnostics go to stderr (M1, docs/mcp-ingest-migration.md).
 use std::{
     sync::{
         Arc,

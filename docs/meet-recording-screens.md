@@ -84,6 +84,66 @@ half-written meeting folder is ever visible.
 6. **Platform:** macOS only. Preference keys `meet.menuBarEnabled`,
    `dictation.enabled`.
 
+## Meetings: transcription (new, D3c-app)
+
+Screen card (GUIDELINES.md section 2) for the processing step that follows a
+stored recording. Written before the UI code. CoreKit pin 0.23.0; only
+`SymairaTheme` components that exist there.
+
+1. **Destination:** sidebar, Meetings (unchanged); one new list section,
+   **Recordings**, between "Needs Attention"/"Meetings" and "Import Existing
+   SymMeet Meeting", and one status row at the top of the menu bar item (only
+   while a job exists).
+2. **Job:** get a stored recording to a transcript so it can be imported. The
+   screen's one primary action is still **Record Meeting**; every row action
+   here is secondary (**Transcribe**, **Cancel**, **Try Again**). Transcription
+   runs automatically after a recording is stored, but only when the speech
+   model is already on this Mac; otherwise the row waits for **Transcribe**, and
+   that press is the user's consent to download the model.
+3. **Data:** the Meet store (`<data>/symmeet/meetings/<id>/manifest.json`, read
+   through `SymMeetCore.MeetingStore`); a recording is listed while its
+   manifest has no completed transcription job. Job state, progress and errors
+   come from the in-process `MeetingProcessor`; the speech model is the same
+   catalog entry and cache `symmeet` uses (`tiny`, `~/.cache/symmeet/models`).
+   A finished job writes exactly the artifacts `symmeet` writes; the recording
+   then shows up in the import list (`symdesk meeting available`) and the
+   Recordings row goes away. Importing stays a user action.
+4. **States:**
+   - Waiting, model installed: "Not transcribed yet." - **Transcribe**.
+   - Waiting, model missing: "Needs the speech model (about 75 MB). It is
+     downloaded when you press Transcribe." - **Transcribe**.
+   - Waiting, another job running: "Another recording is being transcribed." -
+     Transcribe disabled.
+   - Downloading: "Downloading the speech model…" with a determinate
+     `ProgressView` and its percentage - **Cancel**.
+   - Running: "Preparing…", "Transcribing…" or "Saving…" with a determinate
+     `ProgressView` and its percentage - **Cancel**.
+   - Stopping: "Stopping…", no actions.
+   - Failed: critical `SymairaNotice` "Transcription Failed" with the cause,
+     "The recording is still on this Mac." - **Try Again**. A cancelled job
+     returns to Waiting without an error notice.
+   - Loading / empty / unreachable: the list's existing states; the empty state
+     shows only when no recording is waiting. A store that cannot be read shows
+     no Recordings section (the import list reports its own error).
+5. **Density:** list rows in the 320-420 pt lane: title line, one caption or
+   progress line, one button; the menu bar status row is one line plus a bar in
+   the 320 pt panel.
+6. **Platform:** macOS only. No new preference keys and no new settings: model
+   and language are the `symmeet` defaults (`tiny`, language detected).
+
+Behaviour outside the card:
+
+- One job at a time; a second recording stored meanwhile waits for **Transcribe**.
+- No MCP tool, CLI command, URL, intent, script or notification starts a job:
+  the processor's entry points are called only from the Meetings screen, the
+  menu bar status row and the recorder's stored hook (`RecordingIsolationTests`).
+- Quit while a job runs: "Stop processing and quit?" with **Stop and Quit** /
+  **Cancel**; Stop requests cancellation and waits (bounded, 30 s) for a safe
+  stop. A job does not keep the menu bar item or the app alive by itself, and a
+  cancelled job is not resumed at the next launch: the recording shows
+  **Transcribe** again.
+- Processing reads the saved audio files only; it never opens the microphone.
+
 ## Dictation in the menu bar item (new, D3b-2)
 
 1. **Destination:** the lower section of the menu bar item, under a divider.

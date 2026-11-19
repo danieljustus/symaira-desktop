@@ -32,12 +32,37 @@ struct AreaSwitcher: View {
     }
 }
 
-/// The front window's area selection, for `AreaCommands`.
-struct AreaNavigation {
-    let visibleAreas: [DeskArea]
-    let selection: Binding<DeskArea>
+/// A selection published as a focused value: the value to show and the way to
+/// change it.
+///
+/// Focused values are compared on every evaluation of the view that publishes
+/// them, and a changed one re-evaluates the whole `App` body (commands
+/// included). A `Binding(get:set:)` or a closure is new on every evaluation, so
+/// publishing one makes every evaluation look like a change and the scene
+/// re-evaluates in a loop at 100 % CPU (A2.3 fix, `docs/one-app/screens.md`).
+/// This type compares by `selected` only; `select` must act through state or
+/// reference types, never on a captured snapshot.
+struct FocusedSelection<Value: Hashable>: Equatable {
+    let selected: Value
+    let select: (Value) -> Void
 
-    var selected: DeskArea { selection.wrappedValue }
+    var binding: Binding<Value> { Binding(get: { selected }, set: select) }
+
+    static func == (lhs: FocusedSelection, rhs: FocusedSelection) -> Bool {
+        lhs.selected == rhs.selected
+    }
+}
+
+/// The front window's area selection, for `AreaCommands`. Compared by its
+/// data (`FocusedSelection`).
+struct AreaNavigation: Equatable {
+    let visibleAreas: [DeskArea]
+    let selected: DeskArea
+    let select: (DeskArea) -> Void
+
+    static func == (lhs: AreaNavigation, rhs: AreaNavigation) -> Bool {
+        lhs.visibleAreas == rhs.visibleAreas && lhs.selected == rhs.selected
+    }
 }
 
 private struct AreaNavigationKey: FocusedValueKey {
@@ -52,12 +77,12 @@ extension FocusedValues {
 }
 
 private struct AgentsDestinationKey: FocusedValueKey {
-    typealias Value = Binding<AgentsDestination>
+    typealias Value = FocusedSelection<AgentsDestination>
 }
 
 extension FocusedValues {
-    /// The Agents destination binding, published only while Agents is selected.
-    var agentsDestination: Binding<AgentsDestination>? {
+    /// The Agents destination, published only while Agents is selected.
+    var agentsDestination: FocusedSelection<AgentsDestination>? {
         get { self[AgentsDestinationKey.self] }
         set { self[AgentsDestinationKey.self] = newValue }
     }
@@ -117,7 +142,7 @@ struct AreaCommands: Commands {
             if let navigation, AreaVisibility.showsSwitcher(navigation.visibleAreas) {
                 Divider()
                 ForEach(Self.entries(visibleAreas: navigation.visibleAreas), id: \.area) { entry in
-                    Button(entry.title) { navigation.selection.wrappedValue = entry.area }
+                    Button(entry.title) { navigation.select(entry.area) }
                         .keyboardShortcut(KeyEquivalent(entry.digit), modifiers: [.command, .option])
                 }
                 Divider()

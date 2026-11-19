@@ -41,12 +41,14 @@ struct SymDeskApp: App {
                     dictationEnabled: dictationEnabled)
             },
             set: { inserted in
-                // The user removed the item from the menu bar (⌘-drag). Honour it
-                // unless a capture is running or dictation is enabled, when it must stay.
-                if !inserted {
-                    menuBarEnabled = LifecyclePolicy.menuBarEnabledAfterRemoval(
-                        recordingActive: activity.isActive, dictationEnabled: dictationEnabled,
-                        current: menuBarEnabled)
+                // SwiftUI may call this with `false` when it reconciles an item that is
+                // not inserted, not only when the user ⌘-drags it away. Write only a
+                // real change, and never while a capture or dictation keeps the item.
+                if let next = LifecyclePolicy.menuBarSettingWrite(
+                    inserted: inserted, recordingActive: activity.isActive,
+                    dictationEnabled: dictationEnabled, current: menuBarEnabled)
+                {
+                    menuBarEnabled = next
                 }
             }
         )
@@ -141,11 +143,11 @@ struct SymDeskApp: App {
         .commands {
             // Navigate menu: ⌘1 to ⌘7 for the sidebar destinations (SHELL-9).
             if let destination {
-                SymairaCommands(destinations: DeskDestination.commandEntries, selection: destination)
+                SymairaCommands(destinations: DeskDestination.commandEntries, selection: destination.binding)
             }
             // ⌘1 to ⌘4 while Agents is selected (the Workspace publishes its own list).
             if let agentsDestination {
-                SymairaCommands(destinations: AgentsDestination.commandEntries, selection: agentsDestination)
+                SymairaCommands(destinations: AgentsDestination.commandEntries, selection: agentsDestination.binding)
             }
             AreaCommands()
             // No custom app-settings entry: the `Settings` scene below already

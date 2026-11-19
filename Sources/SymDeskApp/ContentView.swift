@@ -147,10 +147,6 @@ struct ContentView: View {
         }
     }
 
-    private var destinationBinding: Binding<DeskDestination> {
-        Binding(get: { model.destination }, set: { model.select($0) })
-    }
-
     /// The shell itself: sidebar, content, inspector, toolbar and commands' focus values.
     private var workspaceShell: some View {
         SymairaWorkspace(
@@ -181,14 +177,23 @@ struct ContentView: View {
         // ⌘1 to ⌘7 follow the selected area: only the Workspace has a destination list.
         .focusedSceneValue(
             \.deskDestination,
-            shell.publishesDestinationCommands ? destinationBinding : nil
+            shell.publishesDestinationCommands
+                ? FocusedSelection(selected: model.destination, select: { [model] in model.select($0) })
+                : nil
         )
         .focusedSceneValue(
             \.agentsDestination,
-            shell.publishesAgentsDestinationCommands ? agentsDestinationBinding : nil
+            shell.publishesAgentsDestinationCommands
+                ? FocusedSelection(
+                    selected: agentsDestinationBinding.wrappedValue,
+                    select: { [agentsDestinationBinding] in agentsDestinationBinding.wrappedValue = $0 })
+                : nil
         )
         .focusedSceneValue(
-            \.areaNavigation, AreaNavigation(visibleAreas: visibleAreas, selection: areaBinding)
+            \.areaNavigation,
+            AreaNavigation(
+                visibleAreas: visibleAreas, selected: area,
+                select: { [areaBinding] in areaBinding.wrappedValue = $0 })
         )
         .onChange(of: agentsVisible, initial: true) { _, visible in agentsWasVisible = visible }
         .onChange(of: shell.workspaceCommandsEnabled, initial: true) { _, enabled in
@@ -682,12 +687,12 @@ private struct DestinationSectionBar: View {
 // MARK: - Focused destination
 
 private struct DeskDestinationKey: FocusedValueKey {
-    typealias Value = Binding<DeskDestination>
+    typealias Value = FocusedSelection<DeskDestination>
 }
 
 extension FocusedValues {
     /// The front window's destination selection, for `SymairaCommands`.
-    var deskDestination: Binding<DeskDestination>? {
+    var deskDestination: FocusedSelection<DeskDestination>? {
         get { self[DeskDestinationKey.self] }
         set { self[DeskDestinationKey.self] = newValue }
     }

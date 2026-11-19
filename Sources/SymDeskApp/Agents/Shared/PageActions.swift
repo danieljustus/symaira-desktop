@@ -7,7 +7,7 @@ import SwiftUI
 /// menu knowing any page type. Both hosts use these helpers: the Desktop app
 /// merges the two actions into its command group (`AreaCommands`), the Brain
 /// app into its `PageCommands`.
-struct PageAction {
+struct PageAction: Equatable {
     let title: String
     let isEnabled: Bool
     let perform: () -> Void
@@ -16,6 +16,14 @@ struct PageAction {
         self.title = title
         self.isEnabled = isEnabled
         self.perform = perform
+    }
+
+    /// By title and state only: a page builds a new closure on every
+    /// evaluation, and a focused value that always differs re-evaluates the
+    /// `App` body in a loop (see `FocusedSelection`). `perform` must act
+    /// through state or reference types, never on a captured snapshot.
+    static func == (lhs: PageAction, rhs: PageAction) -> Bool {
+        lhs.title == rhs.title && lhs.isEnabled == rhs.isEnabled
     }
 }
 

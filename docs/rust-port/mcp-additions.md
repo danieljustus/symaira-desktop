@@ -59,8 +59,10 @@ reads and writes; random event ids are masked). Internal errors map to `-32603`.
 `symdesk mcp` has no `-room`/`-identity` flags (frozen command tree, no new flags):
 room directory `$SYMROOM_ROOM_DIR` else `.`, artifact root = room directory,
 identity = the journal's default chain (`SYMROOM_DEFAULT_IDENTITY`, `.symroom.toml`,
-global config), loaded lazily on the first write call after the RUST-018 identity
-backup gate. A missing identity is a tool error of that call, not a startup failure
+global config), loaded on the first successful write call after the RUST-018
+identity backup gate and then kept for the server's lifetime (at most one
+`symvault get`; a failed load is not remembered, so fixing the identity needs no
+restart; rotating it needs one). A missing identity is a tool error of that call, not a startup failure
 (`symdesk mcp` keeps serving its other tools; `symdesk room mcp` still fails fast).
 
 **Room rule.** The default room directory is the server's working directory, which

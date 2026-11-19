@@ -9,11 +9,12 @@
 use std::{
     panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{OnceLock, atomic::AtomicBool},
     time::Instant,
 };
 
 use serde_json::Value;
+use symroom_core::identity::Identity;
 
 use crate::mcp::{Failure, is_mutating, is_room_tool, run_tool, tools};
 
@@ -101,7 +102,7 @@ pub fn call_tool(
     if !is_room_tool(name) {
         return None;
     }
-    let identity = if is_mutating(name) {
+    let identity: Option<&Identity> = if is_mutating(name) {
         if let Err(error) = symroom_core::room_config::read(&room.room_dir) {
             return Some(EmbeddedOutcome::ToolError(not_a_room(
                 &room.room_dir,
@@ -121,7 +122,7 @@ pub fn call_tool(
             raw_arguments,
             &room.room_dir,
             &room.artifact_root,
-            identity.as_ref(),
+            identity,
             None,
             cancelled,
             received,
@@ -142,10 +143,19 @@ fn not_a_room(room_dir: &Path, cause: &str) -> String {
     )
 }
 
-fn embedded_identity() -> Result<symroom_core::identity::Identity, String> {
-    static GATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+/// The signing identity, loaded on the first successful write call and kept for
+/// the life of the server (one `symvault get` at most, not one per write). A
+/// failure is not remembered: fixing the identity makes the next call succeed
+/// without a restart, and the backup gate keeps its own cached verdict.
+fn embedded_identity() -> Result<&'static Identity, String> {
+    static GATE: OnceLock<bool> = OnceLock::new();
+    static LOADED: OnceLock<Identity> = OnceLock::new();
     if !*GATE.get_or_init(|| crate::backup_cli::gate().is_ok()) {
         return Err("the pre-Rust identity backup failed; see stderr".to_owned());
     }
-    crate::member_cli::load_identity("")
+    if let Some(identity) = LOADED.get() {
+        return Ok(identity);
+    }
+    let identity = crate::member_cli::load_identity("")?;
+    Ok(LOADED.get_or_init(|| identity))
 }

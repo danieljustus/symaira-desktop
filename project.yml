@@ -193,8 +193,13 @@ targets:
       - Tests/SymDeskAppTests
     dependencies:
       - target: SymDesk
+      # The host app (SymDesk) already contains both static libraries; link:
+      # false keeps module visibility and build order without a second copy
+      # of every class in the hosted test bundle.
       - target: SymDeskCore
+        link: false
       - target: SymBrainCore
+        link: false
       - package: symaira-corekit
         product: SymairaTheme
       - package: symaira-corekit
@@ -335,13 +340,6 @@ schemes:
         - SymDeskCoreTests
         - SymDeskAppTests
         - SymBrainCoreTests
-      environmentVariables:
-        # brain/Tests/SymBrainCoreTests/TestTemporaryDirectory.swift stops
-        # local (CI unset) macOS runs without an external runtime root. Point
-        # it at the derived-data temp root so `xcodebuild test` needs no
-        # TEST_RUNNER_ variables; CI=true skips the check entirely.
-        CI: "$(CI)"
-        SYMAIRA_EXTERNAL_RUNTIME_ROOT: "$(TEMP_ROOT)"
 
   SymDeskCore:
     build:
@@ -360,13 +358,6 @@ schemes:
       config: Debug
       targets:
         - SymBrainCoreTests
-      environmentVariables:
-        # brain/Tests/SymBrainCoreTests/TestTemporaryDirectory.swift stops
-        # local (CI unset) macOS runs without an external runtime root. Point
-        # it at the derived-data temp root so `xcodebuild test` needs no
-        # TEST_RUNNER_ variables; CI=true skips the check entirely.
-        CI: "$(CI)"
-        SYMAIRA_EXTERNAL_RUNTIME_ROOT: "$(TEMP_ROOT)"
 
   # Real-binary contract run for the Brain core: isolated HOME, the opt-in
   # SYMBRAIN_CONTRACT_BINARY points at a real symbrain (moved unchanged from
@@ -380,8 +371,6 @@ schemes:
       targets:
         - SymBrainCoreTests
       environmentVariables:
-        CI: "$(CI)"
-        SYMAIRA_EXTERNAL_RUNTIME_ROOT: "$(TEMP_ROOT)"
         HOME: "$(SYMBRAIN_CONTRACT_HOME)"
         XDG_CONFIG_HOME: "$(SYMBRAIN_CONTRACT_XDG_CONFIG_HOME)"
         SYMBRAIN_TEST_BINARY: "$(SYMBRAIN_CONTRACT_BINARY)"

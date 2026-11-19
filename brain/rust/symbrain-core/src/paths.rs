@@ -132,7 +132,7 @@ pub fn memory_data_dir() -> Option<Location> {
 pub const MEMORY_DB_PATH_ENV: &str = "SYMBRAIN_MEMORY_DB_PATH";
 
 /// Resolves the memory database file the native commands (and embedders such
-/// as Desktop) open.
+/// as Desktop) open, with the configuration read **once per process**.
 ///
 /// Mirrors the shipped implementation, in this order:
 /// 1. `override_path` (the `--db` flag), unless empty;
@@ -146,18 +146,69 @@ pub const MEMORY_DB_PATH_ENV: &str = "SYMBRAIN_MEMORY_DB_PATH";
 ///
 /// Unlike [`memory_data_dir`] this follows the frozen `internal/paths`
 /// contract: both namespaces share one absolute-XDG-or-HOME base.
+///
+/// # Which resolver to use
+/// This is the one-shot CLI behaviour (Go `configkit` caches its first load):
+/// the config files, `SYMMEMORY_*` variables and the working directory are
+/// read on the first call and never again, while `SYMBRAIN_MEMORY_DB_PATH`,
+/// `XDG_DATA_HOME` and `HOME` are read on every call. Use it for short-lived
+/// processes. A long-lived embedder (`symdesk serve`) or an in-process test
+/// that varies `HOME`/cwd/environment must use
+/// [`resolve_memory_db_path_uncached`], otherwise a changed config file needs a
+/// restart and every test sees the first test's snapshot.
+///
+/// An invalid known field anywhere in the config (even one unrelated to the
+/// database) discards the whole config, including a `database.path`
+/// override, so the default database is used (shipped behaviour).
 #[must_use]
 pub fn resolve_memory_db_path(override_path: Option<&OsStr>) -> PathBuf {
-    resolve_memory_db_path_with(
+    resolve_memory_db_path_from(
         override_path,
         &crate::memory_config::snapshot_database(),
-        env::var_os(MEMORY_DB_PATH_ENV),
-        env::var_os("XDG_DATA_HOME").map(PathBuf::from).as_deref(),
-        env::var_os("HOME")
+        |name| env::var_os(name),
+    )
+}
+
+/// [`resolve_memory_db_path`] with the configuration loaded **fresh on every
+/// call** (global and project TOML, `SYMMEMORY_*`, current directory), via
+/// [`crate::memory_config::load`]. Same precedence and the same
+/// "invalid field discards the config" rule; costs two small file reads per
+/// call. For long-lived embedders and in-process tests; see
+/// [`resolve_memory_db_path`] for when the cached variant is right.
+#[must_use]
+pub fn resolve_memory_db_path_uncached(override_path: Option<&OsStr>) -> PathBuf {
+    let cwd = env::current_dir().ok();
+    resolve_memory_db_path_uncached_in(override_path, cwd.as_deref(), |name| env::var_os(name))
+}
+
+/// The environment wiring of [`resolve_memory_db_path`]: the env test hook,
+/// `XDG_DATA_HOME` and a non-empty `HOME`.
+pub(crate) fn resolve_memory_db_path_from(
+    override_path: Option<&OsStr>,
+    configured: &OsStr,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
+    resolve_memory_db_path_with(
+        override_path,
+        configured,
+        env(MEMORY_DB_PATH_ENV),
+        env("XDG_DATA_HOME").map(PathBuf::from).as_deref(),
+        env("HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .as_deref(),
     )
+}
+
+pub(crate) fn resolve_memory_db_path_uncached_in(
+    override_path: Option<&OsStr>,
+    cwd: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
+    let configured = crate::memory_config::database_of(
+        &crate::memory_config::load_in(cwd, &env).unwrap_or_default(),
+    );
+    resolve_memory_db_path_from(override_path, &configured, env)
 }
 
 pub(crate) fn resolve_memory_db_path_with(

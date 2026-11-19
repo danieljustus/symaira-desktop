@@ -20,6 +20,9 @@ the [Unreleased] section is moved into a dated version section.
 - `symbrain-core`: `paths::resolve_memory_db_path` and `memory_config` expose the memory
   database resolution (`--db`, configured `database.path`, `SYMBRAIN_MEMORY_DB_PATH`, data
   directory) to embedders; `symbrain memory` delegates to it without a behaviour change.
+  `resolve_memory_db_path` keeps the CLI behaviour (config read once per process);
+  `resolve_memory_db_path_uncached` reloads the config on every call for long-lived embedders
+  (`symdesk serve`) and in-process tests.
 
 ### Changed
 - The managed manifest no longer lists `symdesk` and `symbrowse`: both ship in

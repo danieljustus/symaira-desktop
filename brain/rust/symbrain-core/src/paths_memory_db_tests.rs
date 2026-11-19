@@ -3,7 +3,10 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use crate::paths::resolve_memory_db_path_with;
+use crate::memory_config::{database_of, snapshot, snapshot_database};
+use crate::paths::{
+    resolve_memory_db_path_from, resolve_memory_db_path_uncached_in, resolve_memory_db_path_with,
+};
 
 fn resolve(
     override_path: Option<&str>,
@@ -102,4 +105,141 @@ fn legacy_symmemory_store_is_used_when_it_holds_the_data() {
             "case {cur_dir} {cur_db} {leg_dir} {leg_db}"
         );
     }
+}
+
+/// Environment lookup over a fixed table; unset names are `None`.
+fn env_of(table: &[(&str, OsString)]) -> Box<dyn Fn(&str) -> Option<OsString>> {
+    let table: Vec<(String, OsString)> = table
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), value.clone()))
+        .collect();
+    Box::new(move |name| {
+        table
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    })
+}
+
+#[test]
+fn environment_wiring_reads_the_test_hook_xdg_and_a_non_empty_home() {
+    let home = tempfile::tempdir().expect("home");
+    let xdg = tempfile::tempdir().expect("xdg");
+    let home_value = home.path().as_os_str().to_owned();
+    let configured = OsStr::new("");
+
+    // The env test hook sits below the configured path and above the data dir.
+    let env = env_of(&[
+        ("SYMBRAIN_MEMORY_DB_PATH", OsString::from("/hook.db")),
+        ("HOME", home_value.clone()),
+    ]);
+    assert_eq!(
+        resolve_memory_db_path_from(None, configured, &env),
+        PathBuf::from("/hook.db")
+    );
+    assert_eq!(
+        resolve_memory_db_path_from(None, OsStr::new("/cfg.db"), &env),
+        PathBuf::from("/cfg.db")
+    );
+    assert_eq!(
+        resolve_memory_db_path_from(Some(OsStr::new("/flag.db")), OsStr::new("/cfg.db"), &env),
+        PathBuf::from("/flag.db")
+    );
+
+    // An absolute XDG_DATA_HOME wins over HOME; a relative one is ignored.
+    let env = env_of(&[
+        ("XDG_DATA_HOME", xdg.path().as_os_str().to_owned()),
+        ("HOME", home_value.clone()),
+    ]);
+    assert_eq!(
+        resolve_memory_db_path_from(None, configured, &env),
+        xdg.path().join("symbrain/memory/default.db")
+    );
+    let env = env_of(&[
+        ("XDG_DATA_HOME", OsString::from("relative")),
+        ("HOME", home_value),
+    ]);
+    assert_eq!(
+        resolve_memory_db_path_from(None, configured, &env),
+        home.path().join(".local/share/symbrain/memory/default.db")
+    );
+
+    // An empty HOME counts as unset.
+    let env = env_of(&[("HOME", OsString::new())]);
+    assert_eq!(
+        resolve_memory_db_path_from(None, configured, &env),
+        PathBuf::from(".memory/default.db")
+    );
+}
+
+#[test]
+fn the_process_snapshot_is_loaded_once_and_shared() {
+    let first = snapshot();
+    let second = snapshot();
+    assert_eq!(
+        first.map(<[_]>::as_ptr),
+        second.map(<[_]>::as_ptr),
+        "one snapshot per process"
+    );
+    assert_eq!(
+        snapshot_database(),
+        database_of(first.unwrap_or_default()),
+        "the database view is derived from the same snapshot"
+    );
+}
+
+#[test]
+fn the_uncached_resolver_sees_config_changes_between_calls() {
+    let home = tempfile::tempdir().expect("home");
+    let project = tempfile::tempdir().expect("project");
+    let global = home.path().join(".config/symmemory/config.toml");
+    std::fs::create_dir_all(global.parent().expect("parent")).expect("dir");
+    let env = |extra: Vec<(&'static str, OsString)>| {
+        let mut table = vec![("HOME", home.path().as_os_str().to_owned())];
+        table.extend(extra);
+        env_of(&table)
+    };
+    let resolve = |env: &dyn Fn(&str) -> Option<OsString>| {
+        resolve_memory_db_path_uncached_in(None, Some(project.path()), env)
+    };
+
+    std::fs::write(&global, "[database]\npath = \"/first.db\"\n").expect("config");
+    assert_eq!(resolve(&env(vec![])), PathBuf::from("/first.db"));
+
+    std::fs::write(&global, "[database]\npath = \"/second.db\"\n").expect("config");
+    assert_eq!(
+        resolve(&env(vec![])),
+        PathBuf::from("/second.db"),
+        "a changed global config is picked up without a restart"
+    );
+
+    std::fs::write(
+        project.path().join(".symmemory.toml"),
+        "[database]\npath = \"/project.db\"\n",
+    )
+    .expect("project config");
+    assert_eq!(resolve(&env(vec![])), PathBuf::from("/project.db"));
+
+    let with_env = env(vec![("SYMMEMORY_DATABASE_PATH", OsString::from("/env.db"))]);
+    assert_eq!(resolve(&with_env), PathBuf::from("/env.db"));
+
+    // The documented Go parity: an invalid unrelated known field discards the
+    // whole config, including the database override.
+    std::fs::write(
+        &global,
+        "[database]\npath = \"/second.db\"\n[conflict]\nmax_candidates = \"many\"\n",
+    )
+    .expect("invalid config");
+    std::fs::remove_file(project.path().join(".symmemory.toml")).expect("remove project");
+    assert_eq!(
+        resolve(&env(vec![])),
+        home.path().join(".local/share/symbrain/memory/default.db")
+    );
+
+    std::fs::remove_file(&global).expect("remove");
+    assert_eq!(
+        resolve(&env(vec![])),
+        home.path().join(".local/share/symbrain/memory/default.db"),
+        "no config at all falls through to the data directory"
+    );
 }

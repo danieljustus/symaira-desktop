@@ -1168,6 +1168,52 @@ fn concurrent_writers_never_write_the_same_sequence_number_or_lose_an_event() {
 }
 
 #[test]
+fn the_label_rule_and_the_transcript_rule_read_the_same_everywhere() {
+    const RULE: &str = "1-128 characters, not blank, no control characters";
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for name in ["VAULT.md", "README.md"] {
+        let text = fs::read_to_string(repo.join(name)).unwrap();
+        assert!(text.contains(RULE), "{name} states the label rule");
+        assert!(!text.contains("no line breaks"), "{name}: stale label rule");
+    }
+    let sandbox = Sandbox::new();
+    let help = sandbox
+        .run(&["meeting", "speaker", "label", "--help"])
+        .stdout;
+    assert!(
+        help.replace('\n', " ")
+            .contains("(1-128 characters, not blank, no control characters)"),
+        "{help}"
+    );
+    let note = sandbox.imported();
+    let run = sandbox.run(&[
+        "meeting",
+        "speaker",
+        "label",
+        &note,
+        "speaker_0",
+        "bad\ttab",
+    ]);
+    assert_eq!(run.code, 1);
+    assert!(run.stderr.contains(RULE), "{}", run.stderr);
+    // Merges and splits reach the transcript, unlike `symmeet export`; labels do not.
+    for words in [
+        vec!["meeting", "speaker", "--help"],
+        vec!["meeting", "speaker", "merge", "--help"],
+        vec!["meeting", "speaker", "split", "--help"],
+    ] {
+        let help = sandbox.run(&words).stdout;
+        let flat = help.replace('\n', " ");
+        assert!(
+            flat.to_lowercase().contains("unlike 'symmeet export'"),
+            "{words:?}: {help}"
+        );
+    }
+    let vault = fs::read_to_string(repo.join("VAULT.md")).unwrap();
+    assert!(vault.contains("unlike `symmeet export`"));
+}
+
+#[test]
 fn unknown_note_and_note_without_a_recording_are_errors_for_all_four() {
     let sandbox = Sandbox::new();
     let note = sandbox.imported();

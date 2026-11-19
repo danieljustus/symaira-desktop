@@ -62,6 +62,8 @@ const MAP_FILE: &str = "speaker_map.json";
 /// label written here is always valid in Swift. The reader replay counts
 /// clusters like Swift and so accepts every label Swift wrote.
 const MAX_LABEL: usize = 128;
+/// The label rule as every document words it.
+const MAX_LABEL_RULE: &str = "1-128 characters, not blank, no control characters";
 
 /// The event as `SpeakerEditEvent.encode(to:)` writes it. Fields are declared
 /// in the order `JSONEncoder.sortedKeys` prints them.
@@ -293,18 +295,17 @@ fn plan<'a>(request: &Edit, edits: &'a Edits, id: &str) -> Result<(Planned, Done
     }
 }
 
-/// `SpeakerEditor.validateLabel`, plus no blank or multi-line label: a label is
-/// written into notes and lists.
+/// `SpeakerEditor.validateLabel`, plus no blank label and no control character
+/// (a label is written into notes and lists). The rule is worded the same in
+/// VAULT.md, README.md, the help texts and this message.
 fn validate_label(label: &str) -> Result<(), String> {
-    if label.is_empty() || label.chars().count() > MAX_LABEL {
+    if label.is_empty()
+        || label.chars().count() > MAX_LABEL
+        || label.trim().is_empty()
+        || label.chars().any(char::is_control)
+    {
         return Err(format!(
-            "invalid speaker label {}: it must have 1 to {MAX_LABEL} characters",
-            quote(label)
-        ));
-    }
-    if label.trim().is_empty() || label.chars().any(char::is_control) {
-        return Err(format!(
-            "invalid speaker label {}: it must not be blank or contain control characters",
+            "invalid speaker label {}: a label is {MAX_LABEL_RULE}",
             quote(label)
         ));
     }

@@ -3,6 +3,7 @@ name: "CodeQL"
 on:
   schedule:
     - cron: "0 6 * * 1"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,8 +21,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # RUST-019: the Go core is retired; CodeQL analyzes the Rust workspace
-        # and the workflows (both need no build, `build-mode: none`).
+        # RUST-019: the Go core is retired; CodeQL analyzes the Rust workspaces
+        # (Desktop and brain/, no build needed) and the workflows. One workflow
+        # covers the whole repository; brain/ was merged in with the same
+        # language set (rust, actions; Swift stays excluded).
         language: ["rust", "actions"]
 
     steps:

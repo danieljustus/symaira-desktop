@@ -260,9 +260,10 @@ fmt:
 fmt-check:
 	$(EXTERNAL_RUN) cargo fmt --all --check
 
-# Same check as .github/workflows/actionlint.yml; needs actionlint and shellcheck on PATH.
+# Same check as .github/workflows/actionlint.yml (all workflows of the repository,
+# which live in the git top level); needs actionlint and shellcheck on PATH.
 actionlint:
-	actionlint -color
+	cd "$$(git rev-parse --show-toplevel)" && actionlint -color
 
 ## clean: Remove build artifacts
 clean:

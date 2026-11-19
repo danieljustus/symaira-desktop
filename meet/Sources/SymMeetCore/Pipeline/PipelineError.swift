@@ -25,9 +25,22 @@ public enum PipelineError: Error, Equatable, LocalizedError, Sendable {
   case noDiarizationTurns
   /// The requested meeting does not exist in the store.
   case meetingNotFound(String)
+  /// The stored meeting lists no audio track to transcribe.
+  case noAudioTracks
+  /// The meeting already has a completed transcription job.
+  case alreadyTranscribed
+  /// The meeting's job is in a state that cannot be restarted directly (an
+  /// active job whose process is gone must go through ``JobRecovery`` first).
+  case jobNotRestartable(JobStatus)
 
   public var errorDescription: String? {
     switch self {
+    case .noAudioTracks:
+      "This meeting has no audio tracks to transcribe."
+    case .alreadyTranscribed:
+      "This meeting has already been transcribed."
+    case .jobNotRestartable(let status):
+      "The meeting's transcription job is still \(status.rawValue) and cannot be restarted."
     case .engineProducedNoCompletion:
       "The transcription engine ended without reporting completion."
     case .engineFailed(let message):

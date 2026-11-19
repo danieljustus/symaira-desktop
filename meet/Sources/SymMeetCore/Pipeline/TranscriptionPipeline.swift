@@ -1,3 +1,4 @@
+@preconcurrency import AVFoundation
 import Foundation
 
 /// Everything ``TranscriptionPipeline/run(_:engine:onProgress:)`` needs to
@@ -167,11 +168,14 @@ public actor TranscriptionPipeline {
         meetingID: meetingID,
         jobID: job.jobID,
         manifest: preparedManifest,
-        trackID: trackID,
-        audioURL: meetingDirectory.appending(
-          path: imported.relativePath,
-          directoryHint: .notDirectory),
-        durationMS: asset.metadata.durationMS,
+        tracks: [
+          TrackInput(
+            trackID: trackID,
+            audioURL: meetingDirectory.appending(
+              path: imported.relativePath,
+              directoryHint: .notDirectory),
+            durationMS: asset.metadata.durationMS)
+        ],
         sourceHash: asset.metadata.sha256,
         engine: engine,
         requestedEngineID: options.engineID,
@@ -240,15 +244,127 @@ public actor TranscriptionPipeline {
         meetingID: meetingID,
         jobID: retriedJob.jobID,
         manifest: refreshedManifest,
-        trackID: trackID,
-        audioURL: meetingDirectory.appending(path: originalAsset, directoryHint: .notDirectory),
-        durationMS: metadata.durationMS,
+        tracks: [
+          TrackInput(
+            trackID: trackID,
+            audioURL: meetingDirectory.appending(path: originalAsset, directoryHint: .notDirectory),
+            durationMS: metadata.durationMS)
+        ],
         sourceHash: metadata.sha256,
         engine: engine,
         requestedEngineID: await engine.engineIdentifier,
         requestedModelID: modelID,
         requestedModelVersion: modelVersion,
         requestedLanguage: manifest.language,
+        handle: handle,
+        existingSegments: existingSegments,
+        onProgress: onProgress)
+      activeMeetingID = nil
+      activeHandle = nil
+      return outcome
+    } catch {
+      activeMeetingID = nil
+      activeHandle = nil
+      try? await coordinator.lock.release(handle)
+      throw error
+    }
+  }
+
+  /// Transcribes a meeting that a live capture stored: audio tracks in the
+  /// manifest, no original asset, and either no job yet or a job that ended
+  /// `failed`, `cancelled` or `interrupted` (a retry, attempt + 1).
+  ///
+  /// This is the same machinery as ``run(_:engine:onProgress:)`` and
+  /// ``retry(meetingID:engine:modelID:modelVersion:onProgress:)``: the same
+  /// ``JobCoordinator`` lifecycle under the same ``DataRootLock``, the same
+  /// incremental `segments.raw.jsonl` writes through ``SegmentAccumulator``, and
+  /// the same final manifest publication. The only difference is the input:
+  /// every track in `manifest.audioTracks` is read from its own file and
+  /// transcribed in turn, each segment keeping its track's ID. The stored
+  /// manifest is kept (source, tracks, consent, retention); only `job` and
+  /// `language` change. A reader sees the meeting as transcribed only once
+  /// `manifest.job.state` is `completed`, which is written last.
+  ///
+  /// An active job (`preparing`, `transcribing`, `exporting`, `cancelling`)
+  /// throws ``PipelineError/jobNotRestartable(_:)``: run ``JobRecovery`` first,
+  /// which only turns a job into `interrupted` when no live process holds it.
+  @discardableResult
+  public func transcribeRecording(
+    meetingID: UUID,
+    engine: any TranscriptionEngine,
+    modelID: String,
+    modelVersion: String,
+    language: String? = nil,
+    onProgress: @escaping @Sendable (PipelineProgress) -> Void = { _ in }
+  ) async throws -> TranscriptionOutcome {
+    let normalizedID = meetingID.uuidString.lowercased()
+    let manifest = try await meetingStore.load(meetingID: normalizedID)
+    guard !manifest.audioTracks.isEmpty else { throw PipelineError.noAudioTracks }
+
+    let existing: TranscriptionJob?
+    do {
+      existing = try await coordinator.load(meetingID: meetingID)
+    } catch JobError.notFound {
+      existing = nil
+    }
+    if let existing {
+      switch existing.status {
+      case .succeeded: throw PipelineError.alreadyTranscribed
+      case .queued, .failed, .cancelled, .interrupted: break
+      case .preparing, .transcribing, .exporting, .cancelling:
+        throw PipelineError.jobNotRestartable(existing.status)
+      }
+    }
+
+    let meetingDirectory = layout.meetingDirectory(normalizedID)
+    var tracks: [TrackInput] = []
+    for track in manifest.audioTracks {
+      let url = meetingDirectory.appending(path: track.relativePath, directoryHint: .notDirectory)
+      tracks.append(
+        TrackInput(
+          trackID: track.trackID, audioURL: url, durationMS: try Self.durationMS(of: url)))
+    }
+
+    // The lock comes first, so a refused run (another process is working in
+    // this data root) leaves no job record behind.
+    let handle = try await coordinator.lock.acquire(meetingID: meetingID)
+    activeMeetingID = meetingID
+    activeHandle = handle
+    cancelRequested = false
+
+    do {
+      let jobID: UUID
+      var existingSegments: [Segment] = []
+      if let existing, existing.status != .queued {
+        jobID = try await coordinator.retry(meetingID: meetingID, using: handle).jobID
+        existingSegments = try await meetingStore.rawSegments(meetingID: normalizedID)
+      } else if let existing {
+        jobID = existing.jobID
+        existingSegments = try await meetingStore.rawSegments(meetingID: normalizedID)
+      } else {
+        jobID = try await coordinator.enqueue(meetingID: meetingID).jobID
+      }
+      _ = try await coordinator.advance(meetingID: meetingID, to: .preparing, using: handle)
+      onProgress(.phase(.preparing))
+
+      let engineID = await engine.engineIdentifier
+      let provenance = EngineProvenance(
+        engineID: engineID, modelID: modelID, modelVersion: modelVersion)
+      var processing = manifest
+      processing.job = MeetingJob(jobID: jobID, state: .processing, engine: provenance)
+      try await meetingStore.update(processing)
+
+      let outcome = try await transcribeAndFinalize(
+        meetingID: meetingID,
+        jobID: jobID,
+        manifest: processing,
+        tracks: tracks,
+        sourceHash: "",
+        engine: engine,
+        requestedEngineID: engineID,
+        requestedModelID: modelID,
+        requestedModelVersion: modelVersion,
+        requestedLanguage: language ?? manifest.language,
         handle: handle,
         existingSegments: existingSegments,
         onProgress: onProgress)
@@ -276,15 +392,53 @@ public actor TranscriptionPipeline {
     runningTask?.cancel()
   }
 
+  // MARK: Track input
+
+  /// One audio file to transcribe, with the track ID its segments carry.
+  private struct TrackInput: Sendable {
+    let trackID: UUID
+    let audioURL: URL
+    let durationMS: Int
+  }
+
+  /// Maps one track's 0...1 progress into the whole run's range, so a
+  /// two-track meeting reports one monotonic progress. A single track is
+  /// forwarded unchanged.
+  private static func scaledProgress(
+    _ onProgress: @escaping @Sendable (PipelineProgress) -> Void,
+    trackIndex: Int,
+    trackCount: Int
+  ) -> @Sendable (PipelineProgress) -> Void {
+    guard trackCount > 1 else { return onProgress }
+    return { progress in
+      if case .progress(let value) = progress {
+        onProgress(.progress((Double(trackIndex) + value) / Double(trackCount)))
+      } else {
+        onProgress(progress)
+      }
+    }
+  }
+
+  /// Length of an audio file in milliseconds, read from its header.
+  private static func durationMS(of url: URL) throws -> Int {
+    let file: AVAudioFile
+    do {
+      file = try AVAudioFile(forReading: url)
+    } catch {
+      throw AudioError.unsupportedCodec
+    }
+    let rate = file.processingFormat.sampleRate
+    guard rate > 0 else { throw AudioError.invalidAudioFormat }
+    return Int((Double(file.length) / rate * 1_000).rounded())
+  }
+
   // MARK: Shared engine-driving core
 
   private func transcribeAndFinalize(
     meetingID: UUID,
     jobID: UUID,
     manifest: MeetingManifest,
-    trackID: UUID,
-    audioURL: URL,
-    durationMS: Int,
+    tracks: [TrackInput],
     sourceHash: String,
     engine: any TranscriptionEngine,
     requestedEngineID: String,
@@ -302,47 +456,55 @@ public actor TranscriptionPipeline {
     persistedSegmentCount = existingSegments.count
     completionResult = nil
 
-    let request = TranscriptionRequest(
-      audio: AudioSampleReader(url: audioURL).chunks(),
-      trackID: trackID,
-      modelID: requestedModelID,
-      language: requestedLanguage,
-      sourceDurationMS: durationMS)
+    var detectedLanguage: String?
+    for (index, track) in tracks.enumerated() {
+      completionResult = nil
+      let request = TranscriptionRequest(
+        audio: AudioSampleReader(url: track.audioURL).chunks(),
+        trackID: track.trackID,
+        modelID: requestedModelID,
+        language: requestedLanguage,
+        sourceDurationMS: track.durationMS)
 
-    let task = Task {
-      try await self.consumeEvents(engine: engine, request: request, onProgress: onProgress)
-    }
-    runningTask = task
-    do {
-      try await task.value
-    } catch is CancellationError {
-      // Outcome is decided below purely from `cancelRequested`, which is
-      // always set before this task is cancelled -- see requestCancellation().
-    } catch {
-      runningTask = nil
-      if !cancelRequested {
-        let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-        _ = try? await coordinator.fail(
-          meetingID: meetingID, classification: .retryable, code: "engine_failed", message: message,
-          using: handle)
-        try? await coordinator.lock.release(handle)
-        throw PipelineError.engineFailed(message)
+      let trackProgress = Self.scaledProgress(onProgress, trackIndex: index, trackCount: tracks.count)
+      let task = Task {
+        try await self.consumeEvents(engine: engine, request: request, onProgress: trackProgress)
       }
+      runningTask = task
+      do {
+        try await task.value
+      } catch is CancellationError {
+        // Outcome is decided below purely from `cancelRequested`, which is
+        // always set before this task is cancelled -- see requestCancellation().
+      } catch {
+        runningTask = nil
+        if !cancelRequested {
+          let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+          _ = try? await coordinator.fail(
+            meetingID: meetingID, classification: .retryable, code: "engine_failed",
+            message: message, using: handle)
+          try? await coordinator.lock.release(handle)
+          throw PipelineError.engineFailed(message)
+        }
+      }
+      runningTask = nil
+
+      if cancelRequested { break }
+
+      guard let completion = completionResult else {
+        _ = try? await coordinator.fail(
+          meetingID: meetingID, classification: .retryable, code: "engine_incomplete",
+          message: PipelineError.engineProducedNoCompletion.localizedDescription, using: handle)
+        try? await coordinator.lock.release(handle)
+        throw PipelineError.engineProducedNoCompletion
+      }
+      detectedLanguage = detectedLanguage ?? completion.language
     }
-    runningTask = nil
 
     if cancelRequested {
       return try await finalizeCancellation(
         meetingID: meetingID, jobID: jobID, manifest: manifest, sourceHash: sourceHash,
         requestedEngineID: requestedEngineID, requestedModelID: requestedModelID, handle: handle)
-    }
-
-    guard let completionResult else {
-      _ = try? await coordinator.fail(
-        meetingID: meetingID, classification: .retryable, code: "engine_incomplete",
-        message: PipelineError.engineProducedNoCompletion.localizedDescription, using: handle)
-      try? await coordinator.lock.release(handle)
-      throw PipelineError.engineProducedNoCompletion
     }
 
     _ = try await coordinator.advance(meetingID: meetingID, to: .exporting, using: handle)
@@ -356,7 +518,7 @@ public actor TranscriptionPipeline {
         requestedEngineID: requestedEngineID, requestedModelID: requestedModelID, handle: handle)
     }
 
-    let finalLanguage = completionResult.language ?? requestedLanguage
+    let finalLanguage = detectedLanguage ?? requestedLanguage
     let engineProvenance = EngineProvenance(
       engineID: requestedEngineID, modelID: requestedModelID, modelVersion: requestedModelVersion)
     let finalManifest = MeetingManifest(

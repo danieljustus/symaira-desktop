@@ -60,14 +60,46 @@ struct Named {
     name: String,
 }
 
-/// Names of every recorded tool, in either mode.
+/// Aliases the recorded dispatch (`recorded_tool_admitted`) accepts next to the
+/// canonical names: the Go server's pre-`desk_` tool names. A recorded name always
+/// wins at dispatch, so an addition equal to one would be listed but unreachable;
+/// `check` therefore treats them as taken even if a catalog stops listing them.
+/// The unit test `every_recorded_dispatch_name_is_protected_from_additions` in
+/// `src/mcp.rs` fails when dispatch learns a name that is neither listed nor here.
+pub const RECORDED_ALIASES: &[&str] = &[
+    "search_documents",
+    "list_documents",
+    "list_rules",
+    "add_rule",
+    "delete_rule",
+    "ingest_file",
+    "list_jobs",
+    "retry_job",
+    "reocr",
+    "split_pdf",
+    "merge_pdf",
+    "rotate_pdf",
+];
+
+/// `catalog` plus every recorded alias not already in it.
+pub fn with_aliases(mut catalog: Vec<String>) -> Vec<String> {
+    for alias in RECORDED_ALIASES {
+        if !catalog.iter().any(|name| name == alias) {
+            catalog.push((*alias).to_owned());
+        }
+    }
+    catalog
+}
+
+/// Names of every recorded tool, in either mode, and the aliases the recorded
+/// dispatch accepts.
 pub fn recorded_names() -> Vec<String> {
     let mut names = Vec::new();
     for text in [RECORDED_READ_ONLY, RECORDED_READ_WRITE] {
         let catalog: Catalog = serde_json::from_str(text).expect("recorded catalog is valid");
         names.extend(catalog.tools.into_iter().map(|tool| tool.name));
     }
-    names
+    with_aliases(names)
 }
 
 pub fn parse(json: &str) -> Result<Vec<Addition>, String> {
@@ -81,7 +113,7 @@ pub fn parse(json: &str) -> Result<Vec<Addition>, String> {
     Ok(file.additions)
 }
 
-/// Rejects a table that shadows a recorded name, repeats a name, names an
+/// Rejects a table that shadows a recorded name or alias, repeats a name, names an
 /// approval tool or disagrees with the owning library about a tool.
 pub fn check(additions: &[Addition], recorded: &[String]) -> Result<(), String> {
     let library = symroom_cli::mcp_tool_definitions();
@@ -98,7 +130,7 @@ pub fn check(additions: &[Addition], recorded: &[String]) -> Result<(), String> 
         if APPROVAL_WORDS.iter().any(|word| name.contains(word)) {
             return Err(format!("{name}: an added tool must not decide approvals"));
         }
-        if recorded.iter().any(|recorded| recorded == name) {
+        if recorded.iter().any(|recorded| recorded == name) || RECORDED_ALIASES.contains(&name) {
             return Err(format!("{name}: shadows a recorded tool"));
         }
         if seen.contains(&name) {

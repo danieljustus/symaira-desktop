@@ -435,14 +435,18 @@ where
 /// Whether a tool of the Go-recorded catalog (alias or canonical) is callable in
 /// this mode.
 fn recorded_tool_admitted(name: &str, config: &ServerConfig) -> bool {
+    recorded_name_admitted(name, config.allow_write)
+}
+
+fn recorded_name_admitted(name: &str, allow_write: bool) -> bool {
     matches!(
         name,
         "desk_status" | "desk_ls" | "desk_search" | "desk_ask" | "search_documents"
     ) || read::supports(name)
-        || service_tools::supports(name, config.allow_write)
+        || service_tools::supports(name, allow_write)
         || ingest_tools::canonical(name)
-            .is_some_and(|tool| config.allow_write || !ingest_tools::is_write(tool))
-        || (config.allow_write && (pdf::canonical_name(name).is_some() || write::supports(name)))
+            .is_some_and(|tool| allow_write || !ingest_tools::is_write(tool))
+        || (allow_write && (pdf::canonical_name(name).is_some() || write::supports(name)))
 }
 
 fn dispatch_tool_call<W>(
@@ -1198,6 +1202,42 @@ mod tests {
     use std::io::Cursor;
 
     use super::*;
+
+    /// A declared addition can never shadow a name the recorded dispatch
+    /// accepts: every such name is a catalog name or listed in
+    /// `additions::RECORDED_ALIASES`, which `additions::check` rejects.
+    #[test]
+    fn every_recorded_dispatch_name_is_protected_from_additions() {
+        for alias in additions::RECORDED_ALIASES {
+            assert!(recorded_name_admitted(alias, true), "{alias}");
+        }
+        let taken = additions::recorded_names();
+        let sources = [
+            include_str!("mcp.rs"),
+            include_str!("mcp/read.rs"),
+            include_str!("mcp/read/extra.rs"),
+            include_str!("mcp/service_tools.rs"),
+            include_str!("mcp/ingest_tools.rs"),
+            include_str!("mcp/pdf.rs"),
+            include_str!("mcp/write.rs"),
+        ];
+        let mut admitted = 0;
+        for source in sources {
+            // Odd segments between double quotes are string literals.
+            for literal in source.split('"').skip(1).step_by(2) {
+                let tool_shaped = !literal.is_empty()
+                    && literal.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+                if tool_shaped && recorded_name_admitted(literal, true) {
+                    admitted += 1;
+                    assert!(
+                        taken.iter().any(|name| name == literal),
+                        "dispatch accepts {literal:?}: list it in additions::RECORDED_ALIASES"
+                    );
+                }
+            }
+        }
+        assert!(admitted > 40, "the scan found only {admitted} admitted names");
+    }
 
     fn run(input: &[u8]) -> String {
         let (output, result) = serve_io(

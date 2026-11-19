@@ -167,6 +167,22 @@ fn a_bad_table_is_rejected() {
 }
 
 #[test]
+fn an_addition_named_like_a_recorded_alias_is_rejected() {
+    // Independent of the catalogs: the alias list alone is enough.
+    let aliases = additions::with_aliases(Vec::new());
+    assert_eq!(aliases, additions::RECORDED_ALIASES);
+    assert!(aliases.iter().any(|alias| alias == "search_documents"));
+    for alias in additions::RECORDED_ALIASES {
+        for recorded in [&aliases, &Vec::new(), &additions::recorded_names()] {
+            let error = additions::check(&[add(alias, Mode::Write)], recorded).unwrap_err();
+            assert!(error.contains("shadows"), "{alias}: {error}");
+        }
+    }
+    // The shipped table uses none of them.
+    additions::check(additions::declared(), &aliases).expect("no alias is shadowed");
+}
+
+#[test]
 fn compose_keeps_every_recorded_byte_and_appends_the_declared_tools() {
     for (allow_write, recorded) in [(false, RECORDED_READ_ONLY), (true, RECORDED_READ_WRITE)] {
         let recorded = recorded.trim_end();

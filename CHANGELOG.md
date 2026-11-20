@@ -12,5 +12,8 @@ Notable changes to this repository. The format follows
   as before. Any other link is refused before a request is made, so the API token is never
   sent to another host. Each document download is bounded to 600 seconds overall, body
   included.
-- `list_jobs` (MCP, the legacy alias of `desk_ingest_jobs`): a `limit` that is not an
-  integer is now a tool error, as Go's decoder answers. It used to be ignored.
+- `list_jobs` (MCP, the legacy alias of `desk_ingest_jobs`) reads its `limit` as the
+  symingest tool did: a positive integer caps the list, and an absent, `null`, zero or
+  negative `limit` lists every job. A `limit` that is neither an integer nor `null` is a
+  tool error. It used to be ignored, and the first 100 jobs were listed whatever the
+  argument. `desk_ingest_jobs` takes no arguments and still lists the first 100.

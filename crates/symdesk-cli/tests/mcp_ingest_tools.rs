@@ -416,6 +416,98 @@ fn list_jobs_lists_the_ingestion_queue_in_both_modes() {
     finish_clean(read_only);
 }
 
+/// `limit` is read only by the legacy `list_jobs`, and only as an integer (or
+/// null, which is no value). A wrong-typed value is a tool error there, as Go's
+/// decoder refuses it; the canonical `desk_ingest_jobs` takes no arguments, so
+/// the same value is not read and the call answers as without it. This pins
+/// HEAD. The base 30ea7665e read no `limit` under either name.
+#[test]
+fn list_jobs_refuses_a_wrong_typed_limit_and_the_canonical_name_ignores_it() {
+    let fixture = Fixture::new("ingest-list-jobs-limit-type");
+    let source = fixture.cwd().join("queued.txt");
+    fs::write(&source, "queue me\n").expect("source");
+    let mut session = fixture.write();
+    ok(
+        &mut session,
+        "ingest_file",
+        json!({"source_path": source.to_str().unwrap()}),
+    );
+    let everything = ok(&mut session, "list_jobs", json!({}));
+    assert_eq!(everything.as_array().map(Vec::len), Some(1), "{everything}");
+    for wrong in [
+        json!("ten"),
+        json!(1.5),
+        json!(1.0),
+        json!(true),
+        json!([1]),
+    ] {
+        let message = failed(&mut session, "list_jobs", json!({"limit": wrong.clone()}));
+        assert!(message.contains("limit"), "{wrong}: {message}");
+    }
+    assert_eq!(
+        ok(&mut session, "list_jobs", json!({"limit": null})),
+        everything
+    );
+    assert_eq!(
+        ok(&mut session, "list_jobs", json!({"limit": 1})),
+        everything
+    );
+    assert_eq!(
+        ok(&mut session, "desk_ingest_jobs", json!({"limit": "ten"})),
+        ok(&mut session, "desk_ingest_jobs", json!({})),
+    );
+    assert_eq!(
+        ok(&mut session, "desk_ingest_jobs", json!({"limit": "ten"})),
+        everything
+    );
+    finish_clean(session);
+}
+
+/// Without a `limit` the legacy `list_jobs` lists every job; the canonical
+/// `desk_ingest_jobs` answers the first 100. The base 30ea7665e answered the
+/// first 100 under both names.
+#[test]
+fn list_jobs_without_a_limit_lists_every_job_and_the_canonical_name_the_first_hundred() {
+    let fixture = Fixture::new("ingest-list-jobs-pages");
+    let mut session = fixture.write();
+    for index in 0..101 {
+        let source = fixture.cwd().join(format!("queued-{index:03}.txt"));
+        fs::write(&source, format!("queue {index}\n")).expect("source");
+        ok(
+            &mut session,
+            "ingest_file",
+            json!({"source_path": source.to_str().unwrap()}),
+        );
+    }
+    let count = |session: &mut Session, name: &str| {
+        ok(session, name, json!({}))
+            .as_array()
+            .map(Vec::len)
+            .unwrap_or_default()
+    };
+    assert_eq!(count(&mut session, "list_jobs"), 101);
+    assert_eq!(count(&mut session, "desk_ingest_jobs"), 100);
+    assert_eq!(
+        ok(&mut session, "list_jobs", json!({"limit": 0}))
+            .as_array()
+            .map(Vec::len),
+        Some(101)
+    );
+    assert_eq!(
+        ok(&mut session, "list_jobs", json!({"limit": 150}))
+            .as_array()
+            .map(Vec::len),
+        Some(101)
+    );
+    assert_eq!(
+        ok(&mut session, "list_jobs", json!({"limit": 50}))
+            .as_array()
+            .map(Vec::len),
+        Some(50)
+    );
+    finish_clean(session);
+}
+
 #[test]
 fn retry_job_resets_the_job_with_the_given_id() {
     let fixture = Fixture::new("ingest-retry-job");

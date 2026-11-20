@@ -240,6 +240,10 @@ impl DirBuilderExt700 for std::fs::DirBuilder {
 }
 
 fn fetch(vault: Option<&str>) -> Result<ExitCode, String> {
+    // The attachments' OCR runs in process groups of their own, which a terminal's
+    // Ctrl-C does not reach: SIGINT and SIGTERM stop them and end the process by
+    // the signal, like the Go command's default action.
+    crate::lifecycle::stop_ocr_on_shutdown(|| {}).map_err(|error| error.to_string())?;
     let (root, mut sidecar) = init_service_deps(vault)?;
     let log = |message: String| go_log(&message);
     let outcome = (|| {
@@ -318,5 +322,6 @@ fn fetch(vault: Option<&str>) -> Result<ExitCode, String> {
         Ok::<_, String>(statuses.into_values().collect::<Vec<_>>())
     })();
     close_sidecar(sidecar);
+    crate::lifecycle::exit_if_shutdown_requested();
     Ok(print_indented(&outcome?))
 }

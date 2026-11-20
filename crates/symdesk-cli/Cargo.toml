@@ -42,6 +42,7 @@ ureq = { version = "=3.4.1", default-features = false, features = ["rustls"] }
 notify.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 symaira-core-mcp.workspace = true
 rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "pem"] }
 regex.workspace = true

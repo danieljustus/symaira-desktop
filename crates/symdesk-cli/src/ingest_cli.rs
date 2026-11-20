@@ -260,9 +260,14 @@ fn ingest_file(command: &ArgMatches, vault: Option<&str>, json: bool) -> Result<
         // Go prints the command's help for a bare `ingest`.
         return Ok(crate::help_cli::render("ingest"));
     };
+    // SIGINT and SIGTERM stop the OCR children (each leads a process group of its
+    // own, which a terminal's Ctrl-C does not reach) and end the process by the
+    // signal, like the Go command's default action.
+    crate::lifecycle::stop_ocr_on_shutdown(|| {}).map_err(|error| error.to_string())?;
     let (root, mut sidecar) = init_service_deps(vault)?;
     let outcome = service_ingest(&root, &mut sidecar, source);
     close_sidecar(sidecar);
+    crate::lifecycle::exit_if_shutdown_requested();
     let rel = outcome?;
     if json {
         return Ok(write_go_json(&serde_json::json!({ "path": rel })));
@@ -419,9 +424,15 @@ fn reocr(sub: &ArgMatches, vault: Option<&str>, json: bool) -> ExitCode {
     if let Some(message) = validation {
         return emit_error(message.to_owned(), json);
     }
+    // The OCR runs in a process group of its own: stop it on SIGINT/SIGTERM and
+    // end the process by the signal (see `ingest_file`).
+    if let Err(error) = crate::lifecycle::stop_ocr_on_shutdown(|| {}) {
+        return emit_error(error.to_string(), json);
+    }
     let outcome = configured_vault(vault)
         .map_err(ReocrFailure::Plain)
         .and_then(|configured| reprocess(&configured, document_id, &archive_path, ""));
+    crate::lifecycle::exit_if_shutdown_requested();
     match outcome {
         Ok((document, job_id, status, output)) => {
             if json {

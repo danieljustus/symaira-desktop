@@ -216,6 +216,10 @@ pub fn serve(vault: Option<String>, allow_write: bool) -> io::Result<()> {
         move || cancelled.store(true, Ordering::SeqCst)
     })?;
     let (_writer, result) = serve_io_with(reader, writer, vault, allow_write, cancelled);
+    // A signal that arrives while the server ends by itself (stdin EOF, a transport
+    // error) still ends the process by the signal.
+    #[cfg(unix)]
+    crate::lifecycle::exit_if_shutdown_requested();
     result
 }
 

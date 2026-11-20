@@ -1,8 +1,11 @@
 //! A SIGINT or SIGTERM sent to `symdesk` stops the OCR children it started.
 //!
 //! Each OCR child leads a process group of its own (`symdesk_ingest::ocr`), so
-//! the terminal's Ctrl-C reaches `symdesk` only. `symdesk mcp` and
-//! `symdesk paperless migrate` therefore have to stop the children themselves.
+//! the terminal's Ctrl-C reaches `symdesk` only. Every command that runs OCR
+//! (`symdesk mcp`, `symdesk paperless migrate`, `symdesk ingest <file>`,
+//! `symdesk ingest reocr`, `symdesk mail fetch`) therefore has to stop the children
+//! itself. `worker` and `events` end gracefully (exit 0, recorded) and are covered
+//! by `signals.rs`.
 //! symdesk then dies BY the signal (the frozen Go contract,
 //! `signals-process.json`), not with an exit status. These tests start the real
 //! binary with a fake `tesseract` on `PATH`. The fake
@@ -16,6 +19,8 @@
 #[path = "../../test-support/process_env.rs"]
 mod process_env;
 
+#[path = "../../symdesk-ingest/tests/support/imap_server.rs"]
+mod imap_server;
 #[path = "support/mcp_client.rs"]
 mod mcp_client;
 #[path = "support/paperless_fake.rs"]
@@ -54,8 +59,9 @@ impl Probe {
         Self { dir }
     }
 
-    /// A fake tesseract in `<root>/bin`. It answers the language list at once.
-    /// For an OCR it records its own pid (also its group id), starts a helper
+    /// A fake tesseract in `<root>/bin`. It answers the language list at once, and
+    /// an OCR at once too while `<probe>/fast` exists (to set a document up).
+    /// For a slow OCR it records its own pid (also its group id), starts a helper
     /// shell in the background that records the pid of its `sleep`, and waits;
     /// the wrapper is not exec'ed.
     fn install(&self, root: &Path) -> PathBuf {
@@ -67,6 +73,10 @@ impl Probe {
             "#!/bin/sh\n\
              if [ \"$1\" = \"--list-langs\" ]; then\n\
                printf 'List of available languages (2):\\neng\\ndeu\\n'\n\
+               exit 0\n\
+             fi\n\
+             if [ -e '{probe}/fast' ]; then\n\
+               echo 'scan text'\n\
                exit 0\n\
              fi\n\
              echo $$ > '{probe}/wrapper.pid'\n\
@@ -330,4 +340,259 @@ fn paperless_migrate_sigint_stops_the_ocr_children() {
 #[test]
 fn paperless_migrate_sigterm_stops_the_ocr_children() {
     migrate_case("shutdown-migrate-term", "TERM");
+}
+
+/// `symdesk <args>` with the fake tool directory first on `PATH`, the vault and
+/// sidecar inside the sandbox, no stdin and no output.
+fn spawn_cli(sandbox: &Sandbox, bin: &Path, args: &[&str]) -> Child {
+    let mut command = sandbox.command(args);
+    command
+        .env("PATH", path_with(bin))
+        .env("SYMINGEST_VAULT", sandbox.root.join("vault"))
+        .env(
+            "SYMDESK_SIDECAR",
+            sandbox.root.join("data").join("sidecar.db"),
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command.spawn().expect("start symdesk")
+}
+
+/// Runs the fake OCR child's wait, the signal and the three assertions.
+fn signal_while_ocr_runs(probe: &Probe, child: &mut Child, name: &str) {
+    let (wrapper, sleep) = probe.wait_started();
+    let _cleanup = GroupCleanup(Some(wrapper));
+    signal(child, name);
+    assert_exits(child, number_of(name));
+    assert_children_gone(wrapper, sleep);
+}
+
+/// `symdesk ingest <file>`: the image runs the fake OCR; the signal arrives while it
+/// runs.
+fn ingest_case(label: &str, name: &str) {
+    let sandbox = Sandbox::new(label);
+    let probe = Probe::new(&sandbox.root);
+    let bin = probe.install(&sandbox.root);
+    let vault = sandbox.root.join("vault");
+    let source = png(&sandbox.root.join("cwd"));
+    let mut child = spawn_cli(
+        &sandbox,
+        &bin,
+        &[
+            "--vault",
+            vault.to_str().expect("utf-8 vault"),
+            "ingest",
+            source.to_str().expect("utf-8 source"),
+        ],
+    );
+    signal_while_ocr_runs(&probe, &mut child, name);
+}
+
+#[test]
+fn ingest_sigint_stops_the_ocr_children() {
+    ingest_case("shutdown-ingest-int", "INT");
+}
+
+#[test]
+fn ingest_sigterm_stops_the_ocr_children() {
+    ingest_case("shutdown-ingest-term", "TERM");
+}
+
+/// `symdesk ingest reocr --document-id 1`: a first, fast `ingest` creates the
+/// document and archives its original; the re-OCR then runs the slow fake.
+fn reocr_case(label: &str, name: &str) {
+    let sandbox = Sandbox::new(label);
+    let probe = Probe::new(&sandbox.root);
+    let bin = probe.install(&sandbox.root);
+    let vault = sandbox.root.join("vault");
+    let vault_arg = vault.to_str().expect("utf-8 vault");
+    let source = png(&sandbox.root.join("cwd"));
+    fs::write(probe.dir.join("fast"), b"").expect("fast marker");
+    let mut first = spawn_cli(
+        &sandbox,
+        &bin,
+        &[
+            "--vault",
+            vault_arg,
+            "ingest",
+            source.to_str().expect("utf-8 source"),
+        ],
+    );
+    let status = first.wait().expect("the first ingest ends");
+    assert!(status.success(), "the setting-up ingest failed: {status:?}");
+    fs::remove_file(probe.dir.join("fast")).expect("remove the fast marker");
+
+    let mut child = spawn_cli(
+        &sandbox,
+        &bin,
+        &[
+            "--vault",
+            vault_arg,
+            "ingest",
+            "reocr",
+            "--document-id",
+            "1",
+        ],
+    );
+    signal_while_ocr_runs(&probe, &mut child, name);
+}
+
+#[test]
+fn ingest_reocr_sigint_stops_the_ocr_children() {
+    reocr_case("shutdown-reocr-int", "INT");
+}
+
+#[test]
+fn ingest_reocr_sigterm_stops_the_ocr_children() {
+    reocr_case("shutdown-reocr-term", "TERM");
+}
+
+/// A MIME message with the image as its one attachment.
+fn mail_with_png() -> Vec<u8> {
+    use base64::Engine as _;
+    let attachment =
+        base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n not a real image");
+    format!(
+        "From: Alice Sender <alice@example.test>\r\nTo: bob@example.test\r\n\
+         Subject: Scan\r\nMessage-ID: <m@x>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: multipart/mixed; boundary=\"B1\"\r\n\r\n\
+         --B1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nSee attached.\r\n\
+         --B1\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\
+         Content-Disposition: attachment; filename=\"scan.png\"\r\n\r\n{attachment}\r\n\
+         --B1--\r\n"
+    )
+    .into_bytes()
+}
+
+/// `symdesk mail fetch`: a scripted loopback IMAP server (the recorded one of the
+/// ingest crate) serves one message with an image attachment; the fetch ingests it
+/// through the fake OCR, and the signal arrives while that runs.
+fn mail_fetch_case(label: &str, name: &str) {
+    let sandbox = Sandbox::new(label);
+    let probe = Probe::new(&sandbox.root);
+    let bin = probe.install(&sandbox.root);
+    let vault = sandbox.root.join("vault");
+    let mut folders = std::collections::BTreeMap::new();
+    folders.insert(
+        "INBOX".to_owned(),
+        imap_server::Folder {
+            uid_validity: 7,
+            uid_next: 0,
+            no_uid_next: false,
+            messages: vec![imap_server::Msg {
+                uid: 1,
+                flags: Vec::new(),
+                message_id: "<m@x>".to_owned(),
+                no_envelope: false,
+                raw: mail_with_png(),
+            }],
+        },
+    );
+    let mut server = imap_server::Server::start(imap_server::Spec {
+        password: "s3cret-pass".to_owned(),
+        caps: "MOVE UIDPLUS".to_owned(),
+        folders,
+        ..imap_server::Spec::default()
+    });
+    let config_dir = sandbox.root.join("config").join("symingest");
+    fs::create_dir_all(&config_dir).expect("config directory");
+    fs::write(
+        config_dir.join("config.toml"),
+        format!(
+            "[[imap_accounts]]\nhost = \"127.0.0.1\"\nport = {}\nusername = \"user@example.test\"\n\
+             password_secret = \"env://MAILPORT_PW\"\nfolder = \"INBOX\"\n",
+            server.addr.port()
+        ),
+    )
+    .expect("mail configuration");
+    let mut command = sandbox.command(&[
+        "--vault",
+        vault.to_str().expect("utf-8 vault"),
+        "mail",
+        "fetch",
+    ]);
+    command
+        .env("PATH", path_with(&bin))
+        .env("SYMINGEST_VAULT", &vault)
+        .env(
+            "SYMDESK_SIDECAR",
+            sandbox.root.join("data").join("sidecar.db"),
+        )
+        .env("MAILPORT_PW", "s3cret-pass")
+        // The scripted server's certificate is signed by this throw-away CA.
+        .env("SSL_CERT_FILE", imap_server::tls_dir().join("ca.pem"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = command.spawn().expect("start symdesk mail fetch");
+    signal_while_ocr_runs(&probe, &mut child, name);
+    server.close();
+}
+
+#[test]
+fn mail_fetch_sigint_stops_the_ocr_children() {
+    mail_fetch_case("shutdown-mail-int", "INT");
+}
+
+#[test]
+fn mail_fetch_sigterm_stops_the_ocr_children() {
+    mail_fetch_case("shutdown-mail-term", "TERM");
+}
+
+/// A second signal during the wait for the OCR children ends the process at once.
+/// The fake OCR child starts a helper that leaves the group (`set -m`) and keeps the
+/// output pipes open, so after the group kill the run still waits for the pipes
+/// (2 seconds). TERM starts the stop; INT, sent as soon as the wrapper is gone, must
+/// end it by SIGINT well before that wait is over.
+#[test]
+fn a_second_signal_ends_the_wait_at_once() {
+    let sandbox = Sandbox::new("shutdown-second");
+    let probe = Probe::new(&sandbox.root);
+    let bin = sandbox.root.join("bin");
+    fs::create_dir_all(&bin).expect("tool directory");
+    let path = bin.join("tesseract");
+    let dir = probe.dir.display();
+    let script = format!(
+        "#!/bin/sh\n\
+         if [ \"$1\" = \"--list-langs\" ]; then\n\
+           printf 'List of available languages (2):\\neng\\ndeu\\n'\n\
+           exit 0\n\
+         fi\n\
+         echo $$ > '{dir}/wrapper.pid'\n\
+         sh -c 'set -m; sleep {SLEEP_SECONDS} & echo $! > \"{dir}/sleep.pid\"; wait' &\n\
+         wait\n"
+    );
+    fs::write(&path, script).expect("fake tesseract");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+    let vault = sandbox.root.join("vault");
+    let source = png(&sandbox.root.join("cwd"));
+    let mut child = spawn_cli(
+        &sandbox,
+        &bin,
+        &[
+            "--vault",
+            vault.to_str().expect("utf-8 vault"),
+            "ingest",
+            source.to_str().expect("utf-8 source"),
+        ],
+    );
+    let (wrapper, sleep) = probe.wait_started();
+    let _wrapper_cleanup = GroupCleanup(Some(wrapper));
+    let _sleep_cleanup = GroupCleanup(Some(sleep));
+
+    signal(&child, "TERM");
+    let until = Instant::now() + GONE_LIMIT;
+    while alive(wrapper) && Instant::now() < until {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!alive(wrapper), "the first signal did not kill the wrapper");
+    let second = Instant::now();
+    signal(&child, "INT");
+    assert_exits(&mut child, number_of("INT"));
+    let waited = second.elapsed();
+    assert!(
+        waited < Duration::from_millis(1500),
+        "the second signal did not shorten the wait: {waited:?}"
+    );
 }

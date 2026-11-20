@@ -178,16 +178,37 @@ it relies on the process group id not being reused within the microseconds in be
 kill is a no-op for a group that has gone.
 
 **Interrupts.** A terminal's Ctrl-C goes to the foreground process group, and an OCR child
-is not in it. So `symdesk mcp` and `symdesk paperless migrate` handle SIGINT and SIGTERM
-themselves (`worker` and `events` already did): the signal cancels every OCR run of the
-process (each running child is killed with its group, none starts), stops the import at the
-next check, waits up to 10 seconds for the children to be gone, then restores the default
-action and raises the same signal again, so the process dies BY SIGINT or SIGTERM exactly as
-the Go `symdesk mcp` does (frozen in `testdata/port/cli/signals-process.json`; an exit status
-of 128 plus the signal number would be a different outcome). SIGKILL cannot be handled:
-a `kill -9` of `symdesk` leaves a running OCR child to finish. Other helper processes
-(`magika`, the vault helper) stay in the foreground group; they get a terminal Ctrl-C and
-are short-lived, but a `kill` of `symdesk` alone does not reach them.
+is not in it. So every command that runs OCR handles SIGINT and SIGTERM itself: `symdesk mcp`,
+`symdesk paperless migrate`, `symdesk ingest <file>`, `symdesk ingest reocr` and
+`symdesk mail fetch`. (Caller inventory, every user of the OCR `Runner` and of
+`ocr::run_process`: those five, plus `symdesk worker`, whose recorded behaviour is a
+graceful exit 0 that cancels its lease and kills the OCR child, `worker_sigterm_stops_a_running_ocr_child`
+in `signals-process.json`, kept as recorded; `events`, `serve` and `sources watch` start no OCR.)
+The signal cancels every OCR run of the process (each running child is killed with its
+group, none starts), waits up to 10 seconds for the children to be gone, then restores the
+default action and raises the same signal again, so the process dies BY SIGINT or SIGTERM
+exactly as the Go `symdesk mcp` does (frozen in `testdata/port/cli/signals-process.json`;
+an exit status of 128 plus the signal number would be a different outcome; Go has no
+handler for the other four commands, so their default death by the signal is the same
+outcome). A second SIGINT or SIGTERM during that wait ends it at once: the OCR groups are
+killed from the signal thread and the process dies by the second signal.
+
+The watcher does not wait for the command's own work to notice the cancellation: the import
+of `paperless migrate` is told to stop (it looks at that flag in `paperless_run.rs`), but the
+process dies as soon as no OCR child is left, as a plain `kill` would end it. A half-finished
+import step (a download, a temporary file) is abandoned at that point; the residue is the
+one the temporary-file section describes, and a rerun skips what was recorded as imported.
+
+Every child started through `ocr::run_process` is covered, `magika` included. SIGKILL
+cannot be handled: a `kill -9` of `symdesk` leaves a running OCR child to finish. The
+processes that do not go through `run_process` (the vault helper, the barcode `pdftoppm`)
+stay in the foreground group; they get a terminal Ctrl-C and are short-lived, but a `kill` of
+`symdesk` alone does not reach them.
+
+A child is counted before the shutdown's first cancellation check, so a shutdown that
+finds no child left has not missed one that is about to start: either the new run is
+counted when the shutdown reads the counter, or it sees the abort flag set before that
+and does not start a child.
 
 A rerun is idempotent: documents the earlier run recorded as imported are skipped
 (`skipped`), so the second call completes the import. A clean end of the input (EOF)
@@ -379,7 +400,14 @@ accepts and never answers returns at the two-second deadline of its context.
 
 `crates/symdesk-ingest/tests/ocr_process_group.rs`: a timed-out OCR child whose shell
 helper inherits the output pipes leaves no process of its group behind and returns near its
-bound; a helper that leaves the group (`setsid`) does not hold the call.
+bound; a helper that leaves the group (a `set -m` shell, so no perl is needed and the test
+never skips) does not hold the call.
+
+`crates/symdesk-cli/tests/ocr_shutdown.rs`: real `symdesk` processes with a slow fake
+`tesseract` on `PATH`; SIGINT and SIGTERM, each, for `mcp`, `paperless migrate`,
+`ingest <file>`, `ingest reocr` and `mail fetch` (against the recorded scripted IMAP server).
+The process dies by the sent signal, and no wrapper, helper or `sleep` of the OCR child
+survives. A second signal during the wait ends it at once.
 
 `crates/symdesk-cli/tests/paperless_client_bounds.rs` also refuses a `next` link on a host
 that is equivalent but not identical to the configured one (a trailing dot, the IPv6-mapped

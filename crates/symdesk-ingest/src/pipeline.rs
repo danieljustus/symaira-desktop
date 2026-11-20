@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 use std::io::Read;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use symdesk_vault::go_quote;
 use time::OffsetDateTime;
 
@@ -150,8 +151,31 @@ type ExtractHook =
     Box<dyn Fn(&IngestResult, &[StoredExtraction]) -> Result<(), String> + Send + Sync>;
 
 /// Orchestrates extraction, persistence and Markdown output.
+/// The time one document's OCR may take on a call that has a deadline: what is
+/// left until `deadline`, but no more than `ceiling` and no less than `floor`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OcrBudget {
+    pub ceiling: Duration,
+    pub floor: Duration,
+    pub deadline: Instant,
+}
+
+impl OcrBudget {
+    /// The bound for an OCR that starts at `now`.
+    #[must_use]
+    pub fn bound_at(&self, now: Instant) -> Duration {
+        self.deadline
+            .saturating_duration_since(now)
+            .min(self.ceiling)
+            .max(self.floor)
+    }
+}
+
 pub struct Pipeline {
     pub engine: Option<Arc<dyn Engine>>,
+    /// Bounds the OCR of each document when set; `None` leaves OCR unbounded
+    /// (the CLI path).
+    pub ocr_budget: Option<OcrBudget>,
     pub store: Arc<Mutex<Store>>,
     pub writer: NoteWriter,
     pub archive_dir: String,
@@ -178,6 +202,7 @@ impl Pipeline {
             engine: None,
             store,
             writer,
+            ocr_budget: None,
             archive_dir: String::new(),
             vault_root: String::new(),
             processed_dir: String::new(),
@@ -186,6 +211,14 @@ impl Pipeline {
             post_extract: None,
             extraction_profile: String::new(),
             log: Box::new(|line| eprintln!("{line}")),
+        }
+    }
+
+    /// The context of one OCR: bounded by the budget when the call has one.
+    fn ocr_context(&self) -> Context {
+        match self.ocr_budget {
+            Some(budget) => Context::background().with_timeout(budget.bound_at(Instant::now())),
+            None => Context::background(),
         }
     }
 
@@ -518,9 +551,8 @@ impl Pipeline {
                 let engine = engine.ok_or_else(|| {
                     format!("no extraction engine available for {}", go_quote(kind))
                 })?;
-                let res = engine
-                    .extract(&Context::background(), source, kind)
-                    .map_err(wrap)?;
+                let ctx = self.ocr_context();
+                let res = engine.extract(&ctx, source, kind).map_err(wrap)?;
                 Ok(Extracted { res, raw: None })
             }
         }

@@ -10,7 +10,7 @@ use crate::paperless_import::{
     resolve_document_meta, source_uri, stage_from_error,
 };
 use crate::paperless_state::PaperlessStateWrite;
-use crate::pipeline::{IngestOptions, Pipeline, PipelineError, hash_file};
+use crate::pipeline::{IngestOptions, OcrBudget, Pipeline, PipelineError, hash_file};
 use crate::report_json::{GoFloat, go_indent, go_seconds, go_time};
 use crate::writer::{NoteLayout, PaperlessMeta, sanitize_storage_path};
 use serde::Serialize;
@@ -28,6 +28,21 @@ pub type Sink = Arc<dyn Fn(&str) + Send + Sync>;
 pub const REPORT_SCHEMA_VERSION: i64 = 1;
 /// The error text of a stopped run (Go `context.Canceled`).
 pub const CANCELED: &str = "context canceled";
+/// Largest OCR time of one document on the MCP import path.
+pub const OCR_CEILING: Duration = Duration::from_secs(600);
+/// Smallest OCR time of one document on the MCP import path: a call close to its
+/// deadline still gives the document it is on this long.
+pub const OCR_FLOOR: Duration = Duration::from_secs(60);
+
+/// The OCR budget of the documents of an MCP import call that ends at `deadline`.
+#[must_use]
+pub fn mcp_ocr_budget(deadline: Instant) -> OcrBudget {
+    OcrBudget {
+        ceiling: OCR_CEILING,
+        floor: OCR_FLOOR,
+        deadline,
+    }
+}
 
 /// `Options`.
 #[derive(Clone)]
@@ -376,12 +391,7 @@ pub fn is_import_download_residue(name: &str) -> bool {
 /// that are not symbolic links, that are owned by `owner` and that are older than
 /// `max_age` at `now` are removed; a younger file may belong to an import that
 /// is still running. Returns how many were removed.
-pub fn sweep_import_residue(
-    dir: &Path,
-    owner: u32,
-    now: SystemTime,
-    max_age: Duration,
-) -> usize {
+pub fn sweep_import_residue(dir: &Path, owner: u32, now: SystemTime, max_age: Duration) -> usize {
     use std::os::unix::fs::MetadataExt;
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;

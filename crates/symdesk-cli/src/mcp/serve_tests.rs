@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use paperless_fake::{FakeSpec, PaperlessFake};
@@ -32,6 +32,9 @@ const DOCUMENTS: usize = 10;
 /// at least 2.25 s; the stop comes at one second, in the middle of the downloads.
 const DELAY_MS: u64 = 150;
 const STOP_AFTER: Duration = Duration::from_millis(1000);
+/// A child that has not finished by then is killed; every child body is far
+/// quicker than this, and the OCR bound is one minute.
+const CHILD_LIMIT: Duration = Duration::from_secs(170);
 
 fn in_child() -> bool {
     std::env::var_os(CHILD_MARKER).is_some()
@@ -103,7 +106,10 @@ struct Refuse {
 
 impl Write for Refuse {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if data.windows(self.refused.len()).any(|window| window == self.refused) {
+        if data
+            .windows(self.refused.len())
+            .any(|window| window == self.refused)
+        {
             return Err(io::Error::other("device not ready"));
         }
         self.written.extend_from_slice(data);
@@ -191,7 +197,7 @@ impl Scratch {
         ));
         std::fs::create_dir_all(root.join("home")).expect("scratch home");
         std::fs::create_dir_all(root.join("vault")).expect("scratch vault");
-        std::fs::create_dir_all(root.join("tmp")).expect("scratch temporary directory");
+        std::fs::create_dir_all(root.join("tmp").join("bin")).expect("scratch tool directory");
         Self(root)
     }
 }
@@ -202,30 +208,48 @@ impl Drop for Scratch {
     }
 }
 
-/// Runs the child body `test` against a fresh fake Paperless and returns the
-/// number of document downloads the fake served. `prepare` sees the scratch
-/// temporary directory, which the child uses as `TMPDIR`, before the child starts.
-fn run_child(test: &str, label: &str, prepare: &dyn Fn(&Path)) -> usize {
-    let fake = fake_instance();
+/// Runs the child body `test` against `fake` and returns the number of document
+/// downloads the fake served. `prepare` sees the scratch temporary directory
+/// (the child's `TMPDIR`; its `bin` subdirectory is the child's whole `PATH`
+/// before the system directories) before the child starts. A child that runs
+/// past `CHILD_LIMIT` is killed and the test fails.
+fn run_child_on(fake: &PaperlessFake, test: &str, label: &str, prepare: &dyn Fn(&Path)) -> usize {
     let scratch = Scratch::new(label);
     let home = scratch.0.join("home");
     let tmp = scratch.0.join("tmp");
     prepare(&tmp);
-    let output = Command::new(std::env::current_exe().expect("the test binary"))
+    let path = format!("{}:/usr/bin:/bin", tmp.join("bin").display());
+    let mut child = Command::new(std::env::current_exe().expect("the test binary"))
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
         .env(CHILD_MARKER, "1")
         .env(CHILD_VAULT, scratch.0.join("vault"))
         .env("TMPDIR", &tmp)
+        .env("PATH", path)
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_DATA_HOME", home.join("data"))
         .env("SYMINGEST_PAPERLESS_BASE_URL", &fake.url)
         .env("PAPERLESS_TOKEN", TOKEN)
-        .output()
-        .expect("run the child test");
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("start the child test");
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("poll the child") {
+            break status;
+        }
+        if started.elapsed() > CHILD_LIMIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("child {test} ran past {CHILD_LIMIT:?}: the import did not return");
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    let output = child.wait_with_output().expect("collect the child output");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success() && stdout.contains("1 passed"),
+        status.success() && stdout.contains("1 passed"),
         "child {test} failed:\n{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -235,12 +259,28 @@ fn run_child(test: &str, label: &str, prepare: &dyn Fn(&Path)) -> usize {
         .count()
 }
 
+fn run_child(test: &str, label: &str, prepare: &dyn Fn(&Path)) -> usize {
+    run_child_on(&fake_instance(), test, label, prepare)
+}
+
 fn child_vault() -> String {
     let vault: PathBuf = std::env::var_os(CHILD_VAULT)
         .map(PathBuf::from)
         .expect("the parent names the vault");
     assert!(Path::new(&vault).is_dir(), "{}", vault.display());
     vault.to_string_lossy().into_owned()
+}
+
+/// The answer frame of request 1, and its tool result as JSON.
+fn import_body(output: &[u8]) -> Value {
+    let answer = import_answer(output);
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    serde_json::from_str(
+        answer["result"]["content"][0]["text"]
+            .as_str()
+            .expect("the answer text"),
+    )
+    .expect("the import answer is JSON")
 }
 
 /// The answer frame of request 1.
@@ -284,7 +324,10 @@ fn a_fatal_read_error_cancels_a_running_import() {
         "fatal-read",
         &|_| {},
     );
-    assert!(downloads < DOCUMENTS, "{downloads} downloads of {DOCUMENTS}");
+    assert!(
+        downloads < DOCUMENTS,
+        "{downloads} downloads of {DOCUMENTS}"
+    );
 }
 
 #[test]
@@ -312,7 +355,10 @@ fn a_non_epipe_write_error_cancels_a_running_import() {
         "write-error",
         &|_| {},
     );
-    assert!(downloads < DOCUMENTS, "{downloads} downloads of {DOCUMENTS}");
+    assert!(
+        downloads < DOCUMENTS,
+        "{downloads} downloads of {DOCUMENTS}"
+    );
 }
 
 #[test]
@@ -397,11 +443,85 @@ fn body_import_sweeps_residue() {
         std::fs::symlink_metadata(tmp.join("symingest-import-501.tmp.pdf")).is_err(),
         "the old residue is removed"
     );
-    assert!(tmp.join("symingest-import-502.tmp").exists(), "the young residue stays");
+    assert!(
+        tmp.join("symingest-import-502.tmp").exists(),
+        "the young residue stays"
+    );
     assert!(
         std::fs::symlink_metadata(tmp.join("symingest-import-503.tmp")).is_ok(),
         "the link stays"
     );
     assert!(tmp.join("keep.pdf").exists(), "the link target stays");
-    assert!(tmp.join("symingest-import-notes.txt").exists(), "a foreign name stays");
+    assert!(
+        tmp.join("symingest-import-notes.txt").exists(),
+        "a foreign name stays"
+    );
+}
+
+/// One document, a PNG: its OCR is the only work the import does for it.
+fn png_instance() -> PaperlessFake {
+    let spec = json!({
+        "token": TOKEN,
+        "page_size": 100,
+        "documents": [{
+            "id": 1,
+            "title": "Scan",
+            "original_file_name": "scan.png",
+            "mime_type": "image/png",
+            "file_type": ".png",
+            "created": "2024-01-01T09:00:00Z",
+            "created_date": "2024-01-01",
+            "added": "2024-01-01T09:05:00Z",
+            "modified": "2024-01-01T09:10:00Z",
+            "page_count": 1,
+        }],
+        "entities": {"tags": [], "correspondents": [], "document_types": [], "storage_paths": []},
+        "files": {"1": {"content_type": "image/png", "body": "scan-bytes\n"}},
+    });
+    PaperlessFake::start(serde_json::from_value::<FakeSpec>(spec).expect("fake spec"))
+}
+
+/// The OCR of an import document is bounded: a tesseract that never returns is
+/// killed at the one-minute floor of the budget, and the call answers at its
+/// deadline instead of waiting for the OCR.
+#[test]
+fn an_import_bounds_the_ocr_of_each_document() {
+    let downloads = run_child_on(
+        &png_instance(),
+        "mcp::serve_tests::body_import_bounds_ocr",
+        "ocr-bound",
+        &|tmp| {
+            let tool = tmp.join("bin").join("tesseract");
+            std::fs::write(&tool, "#!/bin/sh\nexec sleep 200\n").expect("fake tesseract");
+            std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .expect("executable");
+        },
+    );
+    assert!(downloads <= 1, "{downloads} downloads of one document");
+}
+
+#[test]
+fn body_import_bounds_ocr() {
+    if !in_child() {
+        return;
+    }
+    let started = Instant::now();
+    let input = Script::new(vec![
+        Step::Send(frame(
+            1,
+            "tools/call",
+            json!({"name": "import_paperless", "arguments": {"deadline_seconds": 1}}),
+        )),
+        Step::Eof,
+    ]);
+    let (output, result) = serve_io(input, Vec::new(), Some(child_vault()), true);
+    result.expect("the call ends");
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(120),
+        "the call waited {elapsed:?} for the OCR"
+    );
+    let body = import_body(&output);
+    assert_eq!(body["reason"], "deadline", "{body}");
+    assert_eq!(body["imported"], 0, "{body}");
 }

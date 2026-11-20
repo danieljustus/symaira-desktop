@@ -33,7 +33,9 @@ use std::{
 
 use serde_json::{Value, json};
 use symdesk_ingest::{
-    paperless_run::{CANCELED, Options, RunOutcome, Sink, run, sweep_import_residue},
+    paperless_run::{
+        CANCELED, Options, RunOutcome, Sink, mcp_ocr_budget, run, sweep_import_residue,
+    },
     secretref,
 };
 
@@ -238,7 +240,7 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
         .unwrap_or_else(|| DEFAULT_TOKEN_REFERENCE.to_owned());
     let token = secretref::resolve(&reference, "")?;
 
-    let pipeline = migrate_pipeline(
+    let mut pipeline = migrate_pipeline(
         &MigrateLocations {
             vault: &resolved.vault,
             archive: &resolved.archive,
@@ -277,7 +279,10 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
         SystemTime::now(),
         Duration::from_secs(u64::try_from(MAX_DEADLINE_SECONDS).unwrap_or(0)),
     );
-    let deadline_at = Instant::now() + Duration::from_secs(u64::try_from(deadline_seconds).unwrap_or(0));
+    let deadline_at =
+        Instant::now() + Duration::from_secs(u64::try_from(deadline_seconds).unwrap_or(0));
+    // The OCR of each document is bounded too, by what is left of the deadline.
+    pipeline.ocr_budget = Some(mcp_ocr_budget(deadline_at));
     let (outcome, reason) = bounded_run(&stop, &config.cancelled, deadline_at, || {
         run(&options, &pipeline)
     });
@@ -420,6 +425,9 @@ mod tests {
     fn default_bounds_are_pinned() {
         assert_eq!(DEFAULT_DEADLINE_SECONDS, 3600);
         assert_eq!(MAX_DEADLINE_SECONDS, 21_600);
-        assert_eq!(symdesk_ingest::paperless::DOWNLOAD_TIMEOUT, Duration::from_secs(600));
+        assert_eq!(
+            symdesk_ingest::paperless::DOWNLOAD_TIMEOUT,
+            Duration::from_secs(600)
+        );
     }
 }

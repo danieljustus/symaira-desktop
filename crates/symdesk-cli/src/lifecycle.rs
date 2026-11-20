@@ -20,6 +20,12 @@ use std::{
     time::Duration,
 };
 
+/// The effective user id: the owner of the files this process creates.
+pub(crate) fn effective_uid() -> u32 {
+    // SAFETY: geteuid takes no arguments, has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
 #[cfg(unix)]
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 #[cfg(unix)]

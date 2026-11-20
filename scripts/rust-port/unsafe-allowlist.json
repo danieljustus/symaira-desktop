@@ -4,9 +4,9 @@
   "unsafe": [
     {
       "path": "crates/symdesk-cli/src/lifecycle.rs",
-      "count": 7,
+      "count": 8,
       "scope": "src",
-      "invariant": "Unix libc FFI only: self-pipe/fcntl/poll/signal/raise/gethostname called with valid stack buffers and descriptors created in this module; the SIGINT/SIGTERM handler `on_signal` performs only async-signal-safe operations (atomic store + one `write`). Every call site carries a `// SAFETY:` comment (enforced by the inventory).",
+      "invariant": "Unix libc FFI only: geteuid (no arguments), self-pipe/fcntl/poll/signal/raise/gethostname called with valid stack buffers and descriptors created in this module; the SIGINT/SIGTERM handler `on_signal` performs only async-signal-safe operations (atomic store + one `write`). Every call site carries a `// SAFETY:` comment (enforced by the inventory).",
       "test": "crates/symdesk-cli/tests/signals.rs::signals_match_go"
     },
     {

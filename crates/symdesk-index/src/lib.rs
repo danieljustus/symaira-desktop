@@ -147,6 +147,14 @@ pub enum SidecarError {
     Sqlite(#[from] rusqlite::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    /// An I/O failure with the file or operation that produced it, so the
+    /// message names the path instead of a bare `os error`.
+    #[error("{message}: {source}")]
+    IoContext {
+        message: String,
+        #[source]
+        source: std::io::Error,
+    },
     #[error(transparent)]
     Vault(#[from] symdesk_vault::VaultError),
     #[error(transparent)]

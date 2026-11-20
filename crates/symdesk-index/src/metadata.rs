@@ -13,12 +13,15 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use crate::{Sidecar, SidecarError, path_for_vault};
 
 pub const METADATA_FILE_NAME: &str = "metadata.json";
+/// Names tried for one temporary file before giving up (see `write_private_file`).
+const TEMPORARY_ATTEMPTS: usize = 16;
 
 /// Opens the per-vault sidecar and records `metadata.json` beside it.
 ///
@@ -74,13 +77,25 @@ pub fn record_sidecar_metadata(
         })?;
     let payload = encode_sidecar_metadata(vault_path, last_used)?;
     create_private_dir(directory)?;
-    let temporary = directory.join(format!(".metadata-{}.tmp", temporary_suffix(last_used)));
-    write_private_file(&temporary, payload.as_bytes())?;
-    if let Err(error) = replace_metadata_file(&temporary, &directory.join(METADATA_FILE_NAME)) {
+    let temporary = write_private_file(directory, last_used, payload.as_bytes())?;
+    let target = directory.join(METADATA_FILE_NAME);
+    if let Err(error) = replace_metadata_file(&temporary, &target) {
         let _ = fs::remove_file(&temporary);
-        return Err(SidecarError::Io(error));
+        return Err(io_context(
+            format!(
+                "cannot rename {} to {}",
+                temporary.display(),
+                target.display()
+            ),
+            error,
+        ));
     }
     Ok(())
+}
+
+/// Names the file or operation behind an I/O error.
+fn io_context(message: String, source: std::io::Error) -> SidecarError {
+    SidecarError::IoContext { message, source }
 }
 
 fn replace_metadata_file(source: &Path, target: &Path) -> std::io::Result<()> {
@@ -102,34 +117,82 @@ fn create_private_dir(directory: &Path) -> Result<(), SidecarError> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(directory)?;
+        .create(directory)
+        .map_err(|error| io_context(format!("cannot create {}", directory.display()), error))?;
     Ok(())
 }
 
 #[cfg(not(unix))]
 fn create_private_dir(directory: &Path) -> Result<(), SidecarError> {
-    fs::create_dir_all(directory)?;
+    fs::create_dir_all(directory)
+        .map_err(|error| io_context(format!("cannot create {}", directory.display()), error))?;
     Ok(())
 }
 
-#[cfg(unix)]
-fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), SidecarError> {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    Ok(())
+/// Writes `bytes` to a new temporary file in `directory` and returns its path.
+///
+/// The name belongs to this write alone. Two `symdesk` processes open the same
+/// sidecar concurrently, and a shared name lets one rename the file away while
+/// the other is still about to rename it (`ENOENT` on the second rename). The
+/// process id and a per-process counter keep names apart, the instant keeps
+/// them readable, and `create_new` refuses to reuse a leftover file.
+fn write_private_file(
+    directory: &Path,
+    last_used: SystemTime,
+    bytes: &[u8],
+) -> Result<PathBuf, SidecarError> {
+    use std::io::Write;
+    for _ in 0..TEMPORARY_ATTEMPTS {
+        let path = directory.join(temporary_name(last_used));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = match options.open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(io_context(
+                    format!("cannot create {}", path.display()),
+                    error,
+                ));
+            }
+        };
+        let written = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        return match written {
+            Ok(()) => Ok(path),
+            Err(error) => {
+                let _ = fs::remove_file(&path);
+                Err(io_context(
+                    format!("cannot write {}", path.display()),
+                    error,
+                ))
+            }
+        };
+    }
+    Err(io_context(
+        format!("cannot create a temporary file in {}", directory.display()),
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "no free temporary file name",
+        ),
+    ))
 }
 
-#[cfg(not(unix))]
-fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), SidecarError> {
-    fs::write(path, bytes)?;
-    Ok(())
+/// A temporary name no concurrent or earlier write is using; see
+/// [`write_private_file`].
+fn temporary_name(last_used: SystemTime) -> String {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    format!(
+        ".metadata-{}-{}-{}.tmp",
+        std::process::id(),
+        SEQUENCE.fetch_add(1, Ordering::Relaxed),
+        temporary_suffix(last_used)
+    )
 }
 
 /// Encodes the metadata record exactly as Go's `json.Marshal` does.

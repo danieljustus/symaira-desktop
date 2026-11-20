@@ -595,7 +595,7 @@
     },
     "cargo test -p symdesk-index --all-features --locked": {
       "ignored": 0,
-      "passed": 138,
+      "passed": 140,
       "retries": 4
     },
     "cargo test -p symdesk-index --locked --test dataset_aggregate_contract": {
@@ -640,7 +640,7 @@
     },
     "cargo test -p symdesk-index --locked --test metadata_contracts": {
       "ignored": 0,
-      "passed": 6
+      "passed": 8
     },
     "cargo test -p symdesk-index --locked --test retrieval_bm25": {
       "ignored": 0,

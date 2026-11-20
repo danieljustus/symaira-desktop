@@ -15,6 +15,7 @@ use std::{
 use serde::Deserialize;
 use symdesk_index::{
     METADATA_FILE_NAME, encode_sidecar_metadata_at, open_for_vault, path_for_vault,
+    record_sidecar_metadata,
 };
 
 #[derive(Deserialize)]
@@ -334,4 +335,65 @@ fn recorded_instants_round_trip_through_the_go_layout() {
         );
     }
     let _ = SystemTime::now();
+}
+
+/// A failed metadata write names the file it failed on. The sidecar is opened
+/// by every `symdesk` command, so a bare `os error` here is undiagnosable.
+#[test]
+fn metadata_write_failures_name_the_file_they_failed_on() {
+    let root = scratch_root("error-context");
+    let vault = root.join("vault");
+    fs::create_dir_all(&vault).expect("create vault");
+
+    // A regular file where the sidecar directory must be: creation fails.
+    let blocked = root.join("blocked");
+    fs::write(&blocked, b"not a directory").expect("write blocker");
+    let error = record_sidecar_metadata(&blocked, &vault, SystemTime::now())
+        .expect_err("a file cannot hold the sidecar directory");
+    let text = error.to_string();
+    assert!(text.contains(&blocked.display().to_string()), "{text}");
+
+    // A directory where metadata.json must be: the rename fails, and the
+    // message names both the temporary file and the target.
+    let directory = root.join("sidecar");
+    fs::create_dir_all(directory.join(METADATA_FILE_NAME)).expect("block target");
+    let error = record_sidecar_metadata(&directory, &vault, SystemTime::now())
+        .expect_err("a directory cannot be replaced by a file");
+    let text = error.to_string();
+    let target = directory.join(METADATA_FILE_NAME);
+    assert!(text.contains(&target.display().to_string()), "{text}");
+    assert!(text.contains(".metadata-"), "{text}");
+    assert_eq!(temp_leftovers(&directory), 0, "{text}");
+    fs::remove_dir_all(&root).ok();
+}
+
+/// Writers that record the same instant must not share a temporary file. The
+/// sidecar is opened by concurrent `symdesk` commands whose clocks can agree to
+/// the microsecond; a name derived from the instant alone let one writer
+/// rename the file away from under another (`ENOENT`).
+#[test]
+fn metadata_writes_at_one_instant_never_collide() {
+    let root = scratch_root("same-instant");
+    let vault = root.join("vault");
+    let directory = root.join("sidecar");
+    fs::create_dir_all(&vault).expect("create vault");
+    let instant = UNIX_EPOCH + Duration::from_secs(1_767_229_445) + Duration::from_micros(7);
+    let writers: Vec<_> = (0..8)
+        .map(|_| {
+            let (vault, directory) = (vault.clone(), directory.clone());
+            std::thread::spawn(move || {
+                for _ in 0..50 {
+                    record_sidecar_metadata(&directory, &vault, instant)
+                        .expect("concurrent metadata write");
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().expect("writer thread");
+    }
+    assert_eq!(temp_leftovers(&directory), 0);
+    let text = fs::read_to_string(directory.join(METADATA_FILE_NAME)).expect("metadata.json");
+    assert!(text.contains("2026-01-01T"), "{text}");
+    fs::remove_dir_all(&root).ok();
 }

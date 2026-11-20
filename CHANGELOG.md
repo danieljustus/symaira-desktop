@@ -52,7 +52,9 @@ Notable changes to this repository. The format follows
   not joined, so the process could end first and leave the separately grouped OCR child
   running. The wait is bounded to 10 seconds and does not count signals, so a second signal does not
   shorten it. A second SIGINT or SIGTERM
-  of the other commands no longer misses a child that was spawned but not yet listed.
+  of the other commands waits up to 500 ms for a run that is counted but has not yet listed its
+  child's group before it kills the groups (best effort: a run stalled longer than that can
+  still start its child afterwards).
 - `symdesk mcp` removes the download residue of killed imports (`symingest-import-<digits>.tmp`,
   optionally with an extension) older than six hours from the temporary directory at the
   start of each import. Only regular files owned by the user are removed, never links or

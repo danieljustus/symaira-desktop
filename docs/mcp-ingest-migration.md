@@ -226,9 +226,11 @@ and does not start a child.
 
 The second-signal kill (`kill_all_groups`) waits, up to half a second, for a run that has
 been counted and has spawned its child but not yet listed the child's group, so that child is
-not missed either. Residual: the wait is bounded, and a spawn that is stalled for longer than
-that between `spawn` and listing (not seen in practice: it is a few microseconds) could still
-be missed. The mechanism is covered by a unit test (`spawn_listing_tests` in `ocr.rs`); the
+not missed either. Residual: the wait is bounded. A run counts itself before its first
+cancellation check and stays counted until its group is listed, which includes the
+executable check and the `spawn` itself; if that window stalls for longer than half a second
+(not seen in practice: it is microseconds), the second-signal kill proceeds without it and the
+run can still start its child afterwards. The mechanism is covered by a unit test (`spawn_listing_tests` in `ocr.rs`); the
 interleaving itself cannot be forced from outside the process.
 
 A rerun is idempotent: documents the earlier run recorded as imported are skipped

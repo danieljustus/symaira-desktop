@@ -1,0 +1,326 @@
+//! `serve_io`-level tests of an import that a transport failure cancels.
+//!
+//! The import takes its Paperless endpoint and token from the process
+//! environment. A unit test cannot set that: the crate denies unsafe code and
+//! the tests share one process. So each test starts a child copy of this test
+//! binary, with the endpoint in the child's environment, and the child runs the
+//! body. A body is a no-op unless the child marker is set, so a normal run only
+//! starts the children.
+#[path = "../../tests/support/paperless_fake.rs"]
+mod paperless_fake;
+
+use std::{
+    collections::VecDeque,
+    io::{self, BufRead, Read, Write},
+    path::{Path, PathBuf},
+    process::Command,
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use paperless_fake::{FakeSpec, PaperlessFake};
+use serde_json::{Value, json};
+
+use super::serve_io;
+
+const CHILD_MARKER: &str = "SYMDESK_SERVE_IO_CHILD";
+const CHILD_VAULT: &str = "SYMDESK_SERVE_IO_VAULT";
+const TOKEN: &str = "serve-io-token-0123456789";
+const DOCUMENTS: usize = 10;
+/// The fake answers every request after this delay. The import makes five
+/// listing and lookup requests before its first download, so ten documents take
+/// at least 2.25 s; the stop comes at one second, in the middle of the downloads.
+const DELAY_MS: u64 = 150;
+const STOP_AFTER: Duration = Duration::from_millis(1000);
+
+fn in_child() -> bool {
+    std::env::var_os(CHILD_MARKER).is_some()
+}
+
+/// One scripted input step.
+enum Step {
+    Send(Vec<u8>),
+    Pause(Duration),
+    /// A read that fails: the transport's fatal read error.
+    Fail,
+    Eof,
+}
+
+/// A reader that plays its steps in order.
+struct Script {
+    steps: VecDeque<Step>,
+    buffered: Vec<u8>,
+    position: usize,
+}
+
+impl Script {
+    fn new(steps: Vec<Step>) -> Self {
+        Self {
+            steps: steps.into(),
+            buffered: Vec::new(),
+            position: 0,
+        }
+    }
+}
+
+impl Read for Script {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let available = self.fill_buf()?;
+        let count = available.len().min(out.len());
+        out[..count].copy_from_slice(&available[..count]);
+        self.consume(count);
+        Ok(count)
+    }
+}
+
+impl BufRead for Script {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        while self.position >= self.buffered.len() {
+            match self.steps.pop_front() {
+                Some(Step::Send(bytes)) => {
+                    self.buffered = bytes;
+                    self.position = 0;
+                }
+                Some(Step::Pause(time)) => thread::sleep(time),
+                Some(Step::Fail) => return Err(io::Error::other("input could not be read")),
+                Some(Step::Eof) | None => return Ok(&[]),
+            }
+        }
+        Ok(&self.buffered[self.position..])
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.position += amount;
+    }
+}
+
+/// A writer that refuses one write, the one whose bytes contain `refused`, with
+/// an error that is not EPIPE (a device error). Every other write is kept.
+struct Refuse {
+    written: Vec<u8>,
+    refused: &'static [u8],
+}
+
+impl Write for Refuse {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.windows(self.refused.len()).any(|window| window == self.refused) {
+            return Err(io::Error::other("device not ready"));
+        }
+        self.written.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn frame(id: u64, method: &str, params: Value) -> Vec<u8> {
+    format!(
+        "{}\n",
+        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+    )
+    .into_bytes()
+}
+
+fn import_call() -> Vec<u8> {
+    frame(
+        1,
+        "tools/call",
+        json!({"name": "import_paperless", "arguments": {}}),
+    )
+}
+
+/// A request answered at once, while the import runs: its answer is the probe
+/// that the refused write belongs to.
+fn probe_call() -> Vec<u8> {
+    frame(2, "tools/list", json!({}))
+}
+
+fn fake_instance() -> PaperlessFake {
+    let rows: Vec<Value> = (1..=DOCUMENTS)
+        .map(|id| {
+            json!({
+                "id": id,
+                "title": format!("Serve {id}"),
+                "original_file_name": format!("doc-{id}.txt"),
+                "mime_type": "text/plain",
+                "file_type": ".txt",
+                "created": format!("2024-01-{id:02}T09:00:00Z"),
+                "created_date": format!("2024-01-{id:02}"),
+                "added": format!("2024-01-{id:02}T09:05:00Z"),
+                "modified": format!("2024-01-{id:02}T09:10:00Z"),
+                "page_count": 1,
+            })
+        })
+        .collect();
+    let files: serde_json::Map<String, Value> = (1..=DOCUMENTS)
+        .map(|id| {
+            (
+                id.to_string(),
+                json!({
+                    "content_type": "text/plain; charset=utf-8",
+                    "body": format!("Serve {id}\nmarker-serve-{id}\n"),
+                }),
+            )
+        })
+        .collect();
+    let spec = json!({
+        "token": TOKEN,
+        "page_size": 100,
+        "delay_ms": DELAY_MS,
+        "documents": rows,
+        "entities": {"tags": [], "correspondents": [], "document_types": [], "storage_paths": []},
+        "files": files,
+    });
+    PaperlessFake::start(serde_json::from_value::<FakeSpec>(spec).expect("fake spec"))
+}
+
+/// Scratch directories of one parent test, removed when it ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(label: &str) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "symdesk-serve-io-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(root.join("home")).expect("scratch home");
+        std::fs::create_dir_all(root.join("vault")).expect("scratch vault");
+        Self(root)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs the child body `test` against a fresh fake Paperless and returns the
+/// number of document downloads the fake served.
+fn run_child(test: &str, label: &str) -> usize {
+    let fake = fake_instance();
+    let scratch = Scratch::new(label);
+    let home = scratch.0.join("home");
+    let output = Command::new(std::env::current_exe().expect("the test binary"))
+        .args(["--exact", test, "--nocapture", "--test-threads=1"])
+        .env(CHILD_MARKER, "1")
+        .env(CHILD_VAULT, scratch.0.join("vault"))
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("SYMINGEST_PAPERLESS_BASE_URL", &fake.url)
+        .env("PAPERLESS_TOKEN", TOKEN)
+        .output()
+        .expect("run the child test");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "child {test} failed:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fake.take()
+        .iter()
+        .filter(|line| line.contains("/download/"))
+        .count()
+}
+
+fn child_vault() -> String {
+    let vault: PathBuf = std::env::var_os(CHILD_VAULT)
+        .map(PathBuf::from)
+        .expect("the parent names the vault");
+    assert!(Path::new(&vault).is_dir(), "{}", vault.display());
+    vault.to_string_lossy().into_owned()
+}
+
+/// The import answered with an interrupted, cancelled partial report that
+/// covers fewer documents than the instance holds.
+fn assert_import_cancelled(output: &[u8]) {
+    let text = String::from_utf8_lossy(output);
+    let answer = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|frame| frame["id"] == 1)
+        .expect("the import answered");
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    let body: Value = serde_json::from_str(
+        answer["result"]["content"][0]["text"]
+            .as_str()
+            .expect("the answer text"),
+    )
+    .expect("the import answer is JSON");
+    assert_eq!(body["interrupted"], true, "{body}");
+    assert_eq!(body["reason"], "cancelled", "{body}");
+    let handled: i64 = ["imported", "skipped", "failed"]
+        .iter()
+        .map(|key| body[*key].as_i64().unwrap_or_default())
+        .sum();
+    assert!(
+        handled < DOCUMENTS as i64,
+        "the import ran to the end: {body}"
+    );
+}
+
+/// A fatal read error during an import raises the cancel flag: the import stops
+/// at its next check, the answer says so, and the transport error is returned.
+#[test]
+fn a_fatal_read_error_cancels_a_running_import() {
+    let downloads = run_child(
+        "mcp::serve_tests::body_fatal_read_cancels_import",
+        "fatal-read",
+    );
+    assert!(downloads < DOCUMENTS, "{downloads} downloads of {DOCUMENTS}");
+}
+
+#[test]
+fn body_fatal_read_cancels_import() {
+    if !in_child() {
+        return;
+    }
+    let input = Script::new(vec![
+        Step::Send(import_call()),
+        Step::Pause(STOP_AFTER),
+        Step::Fail,
+    ]);
+    let (output, result) = serve_io(input, Vec::new(), Some(child_vault()), true);
+    let error = result.expect_err("the fatal read error is the call's error");
+    assert!(error.to_string().contains("read error"), "{error}");
+    assert_import_cancelled(&output);
+}
+
+/// A write error that is not EPIPE, raised while an import runs, raises the
+/// cancel flag the same way.
+#[test]
+fn a_non_epipe_write_error_cancels_a_running_import() {
+    let downloads = run_child(
+        "mcp::serve_tests::body_write_error_cancels_import",
+        "write-error",
+    );
+    assert!(downloads < DOCUMENTS, "{downloads} downloads of {DOCUMENTS}");
+}
+
+#[test]
+fn body_write_error_cancels_import() {
+    if !in_child() {
+        return;
+    }
+    let input = Script::new(vec![
+        Step::Send(import_call()),
+        Step::Pause(STOP_AFTER),
+        Step::Send(probe_call()),
+        Step::Eof,
+    ]);
+    let writer = Refuse {
+        written: Vec::new(),
+        refused: b"\"id\":2,",
+    };
+    let (writer, result) = serve_io(input, writer, Some(child_vault()), true);
+    let error = result.expect_err("the refused write is the call's error");
+    assert!(error.to_string().contains("device not ready"), "{error}");
+    assert_import_cancelled(&writer.written);
+}

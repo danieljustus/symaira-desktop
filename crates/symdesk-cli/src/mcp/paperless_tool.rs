@@ -34,7 +34,6 @@ use std::{
 use serde_json::{Value, json};
 use symdesk_ingest::{
     paperless_run::{CANCELED, Options, RunOutcome, Sink, run},
-    pipeline::Pipeline,
     secretref,
 };
 

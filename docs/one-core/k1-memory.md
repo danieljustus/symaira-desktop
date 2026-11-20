@@ -236,6 +236,11 @@ wait for it.
 
 ## 7. Design of the slice
 
+> **Partly superseded by §11.** The selection rule for `auto` (existence-gated, never creates a
+> database, falls back with its reason) is §11.2, and the published-fact metadata below no
+> longer carries `fact_sha256` (§11.4). Read the bullets below as the original design;
+> §11 is the implemented contract.
+
 ```
 crates/symdesk-service/src/memory.rs        (unchanged functions = process backend)
 crates/symdesk-service/src/memory_port.rs   NEW trait MemoryPort { list_entities, neighbors, show,
@@ -245,14 +250,16 @@ crates/symdesk-service/src/memory_store.rs  NEW EmbeddedPort over symbrain_memor
 ```
 
 * Selection: `SYMDESK_MEMORY=process|embedded|auto` (default `process` until the flip).
-  `auto` = embedded when the DB resolves, else process, else "unavailable". The existing
+  `auto` = embedded when the DB resolves, else process, else "unavailable" *(superseded:
+  §11.2 — embedded only when the database file already exists and opens)*. The existing
   gates (`meeting_cli.rs:1110`, `related_cli.rs:98-107`) become "port available".
 * Error texts of the **process** port are untouched (they are the fixture). The embedded
   port gets its own, un-frozen messages.
 * Provenance (contract §4: "Define deletion/refresh behavior for derived context"):
   the process `set` carries no source reference (args at memory.rs:337-344). The embedded
   `set` writes `actor = "desk:meeting"`, `metadata = {source:"symdesk", source_ref:<note
-  path>, fact_sha256:<hex>}` — additive, and the same sha256 ledger the note already keeps
+  path>}` *(the original design also carried `fact_sha256:<hex>`; removed, §11.4)* — additive; the note
+  keeps its own sha256 ledger
   (`symmeet_published_facts`, `VAULT.md:205`). Deleting a meeting's published facts
   and refreshing after a note edit then becomes a query on `metadata.source_ref`
   (new, optional follow-up; not required for the seam).
@@ -320,11 +327,16 @@ start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same br
 * `process` (default, and unset): unchanged; the `symmemory` process adapter.
 * `embedded`: validates an existing database (refuses a newer schema, migrates an older one)
   and creates nothing at selection. Reads of a missing database are empty (`list` returns no
-  rows; `show`/`related` of a name are "not found"); the first write creates it.
+  rows; `show`/`related` of a name are "not found"); the first write creates it. Whether the
+  file exists is an error-preserving check: a metadata or permission failure (for example a
+  parent directory without search permission) is an error, never an empty store, so explicit
+  `embedded` reads fail instead of returning empty.
 * `auto`: embedded only when the database file already exists and opens; otherwise process
   when `symmemory` is on PATH; otherwise unavailable with the frozen text. `auto` never
   creates a database. A refused or unopenable existing database falls back to process,
-  and the reason is appended to the unavailable text when neither backend is usable.
+  and the reason is appended to the unavailable text when neither backend is usable. A
+  metadata failure on the database path is treated the same way (an embedded-open failure with
+  its reason), not as an absent database.
 
 ### 11.3 Database resolution (matches `symbrain mcp`)
 
@@ -355,6 +367,11 @@ project config file.
   migrations, idempotent) are not undone. Brain's checked open (refuse inside the same
   transaction as `runner::apply`) is the follow-up that closes the window. Not covered by a test
   (the race needs a scheduler hook).
+* **Reads never create, with a residual race (RR-2).** Brain's `Store::open` has no
+  non-creating mode, so Desktop checks that the file exists and then opens it; the two steps
+  are not atomic. If another process removes the file in between, that open creates a new
+  empty database. The window is the same kind as the schema-check/open race above and has no
+  test (it needs a scheduler hook). The follow-up is a non-creating open in Brain.
 * **An older Brain migrates forward.** Brain's runner accepts and ignores recorded versions it
   does not know (`symbrain_memory_alone_accepts_a_newer_schema_so_desktop_must_refuse`). Desktop
   and Brain are acceptable together only in one release. A mixed install (new symdesk, older

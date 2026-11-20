@@ -328,6 +328,7 @@ mod tests {
             servers,
             audit: AuditConfig::default(),
             warnings: Vec::new(),
+            server_options: BTreeMap::new(),
         };
         assert!(profile_allows_activity(&allowed));
 

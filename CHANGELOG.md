@@ -36,7 +36,13 @@ Notable changes to this repository. The format follows
 - OCR children (tesseract, pdftoppm, sips) run in their own process group. A timeout or an
   OCR cancellation kills the child and every process it started, so a helper that inherits
   the output pipes no longer holds the call. This applies to the CLI and `worker` OCR too;
-  the CLI OCR stays unbounded.
+  the CLI OCR stays unbounded. The group is also killed after a child that ended normally,
+  after it has been reaped.
+- SIGINT and SIGTERM stop `symdesk mcp` and `symdesk paperless migrate` together with their OCR
+  children, which a terminal's Ctrl-C no longer reaches because each one leads its own process
+  group: the OCR runs are cancelled, the children are killed with their groups, and the process
+  ends with status 130 (SIGINT) or 143 (SIGTERM). `kill -9` cannot be handled and leaves a
+  running OCR child to finish. A cancel does not abort a vision (Ollama) request already sent.
 - `symdesk mcp` removes the download residue of killed imports (`symingest-import-<digits>.tmp`,
   optionally with an extension) older than six hours from the temporary directory at the
   start of each import. Only regular files owned by the user are removed, never links or

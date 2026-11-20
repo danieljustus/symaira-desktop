@@ -21,6 +21,7 @@ use std::{
 };
 
 /// The effective user id: the owner of the files this process creates.
+#[cfg(unix)]
 pub(crate) fn effective_uid() -> u32 {
     // SAFETY: geteuid takes no arguments, has no preconditions and cannot fail.
     unsafe { libc::geteuid() }
@@ -32,9 +33,12 @@ static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 static WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 #[cfg(unix)]
 static READ_FD: AtomicI32 = AtomicI32::new(-1);
+#[cfg(unix)]
+static LAST_SIGNAL: AtomicI32 = AtomicI32::new(0);
 
 #[cfg(unix)]
-extern "C" fn on_signal(_signal: libc::c_int) {
+extern "C" fn on_signal(signal: libc::c_int) {
+    LAST_SIGNAL.store(signal, Ordering::SeqCst);
     SHUTDOWN.store(true, Ordering::SeqCst);
     let fd = WRITE_FD.load(Ordering::SeqCst);
     if fd >= 0 {
@@ -110,6 +114,57 @@ pub fn wait_for_shutdown(timeout: Duration) -> bool {
         libc::poll(&raw mut poll, 1, millis);
     }
     shutdown_requested()
+}
+
+/// How long a stopping command waits for its OCR children to be gone.
+#[cfg(unix)]
+const OCR_STOP_GRACE: Duration = Duration::from_secs(10);
+
+/// Makes SIGINT and SIGTERM stop the OCR children, then the process.
+///
+/// Every OCR child leads a process group of its own (`symdesk_ingest::ocr`), so a
+/// terminal's Ctrl-C reaches `symdesk` alone and nothing else would stop them. A
+/// watcher thread waits for the signal, calls `on_signal` (to stop the command's
+/// own work) and then [`exit_after_shutdown`]. A command whose main thread can end
+/// first calls [`exit_if_shutdown_requested`] before it reports its result.
+///
+/// Children that are not OCR children (`magika`, the vault helper) stay in the
+/// foreground group and still receive a terminal Ctrl-C, but not a `kill` of
+/// `symdesk` alone; they are short-lived and neither holds a temporary file.
+#[cfg(unix)]
+pub fn stop_ocr_on_shutdown(on_signal: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    install_shutdown_handlers()?;
+    std::thread::spawn(move || {
+        while !wait_for_shutdown(Duration::from_secs(3600)) {}
+        // The command's own work first, so a document that the aborted OCR fails
+        // is seen as cancelled rather than as failed.
+        on_signal();
+        exit_after_shutdown()
+    });
+    Ok(())
+}
+
+/// Ends the process after a shutdown signal: cancels every OCR run (each running
+/// child is killed with its group, none starts), waits until no OCR child is left
+/// (at most [`OCR_STOP_GRACE`]) and exits with the status a shell reports for death
+/// by that signal (128 + signal number).
+#[cfg(unix)]
+fn exit_after_shutdown() -> ! {
+    symdesk_ingest::ocr::abort_all();
+    let until = std::time::Instant::now() + OCR_STOP_GRACE;
+    while symdesk_ingest::ocr::children_running() > 0 && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::process::exit(128 + LAST_SIGNAL.load(Ordering::SeqCst))
+}
+
+/// [`exit_after_shutdown`] when a shutdown signal has arrived, so that a command
+/// that was stopped by it ends with the signal's status, not with its own error.
+#[cfg(unix)]
+pub fn exit_if_shutdown_requested() {
+    if shutdown_requested() {
+        exit_after_shutdown();
+    }
 }
 
 /// Terminates the process the way a failed write to descriptor 1 or 2 does in

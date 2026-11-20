@@ -6,14 +6,18 @@
 //! the symingest configuration (vault, store, archive, OCR engine) exactly
 //! like `ingest.PaperlessMigrate`.
 //!
-//! Declared differences from Go: cancellation by signal is not wired (the run
-//! always completes); `time.Parse` wording for `--since` is reproduced for
-//! the RFC 3339 layout only.
+//! Declared differences from Go: `time.Parse` wording for `--since` is
+//! reproduced for the RFC 3339 layout only. SIGINT and SIGTERM stop the OCR
+//! children (each leads a process group of its own, so a terminal's Ctrl-C does
+//! not reach them) and end the run with status 128 plus the signal number.
 
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -418,6 +422,13 @@ fn run_migrate(args: &ArgMatches, json: bool) -> ExitCode {
             }
         }
     }
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Err(error) = crate::lifecycle::stop_ocr_on_shutdown({
+        let stop = Arc::clone(&stop);
+        move || stop.store(true, Ordering::SeqCst)
+    }) {
+        return emit_error(error.to_string(), json);
+    }
     let dry_run = args.get_flag("dry-run");
     let concurrency = usize::try_from(int_flag(args, "concurrency").max(0)).unwrap_or(0);
     let limit = usize::try_from(int_flag(args, "limit").max(0)).unwrap_or(0);
@@ -452,6 +463,7 @@ fn run_migrate(args: &ArgMatches, json: bool) -> ExitCode {
             target_vault: resolved.vault.clone(),
             target_archive: resolved.archive.clone(),
             log: Arc::new(slog_info),
+            cancel: Some(Arc::clone(&stop)),
             ..Options::default()
         };
         let outcome = run_import(&options, &pipeline);
@@ -467,7 +479,10 @@ fn run_migrate(args: &ArgMatches, json: bool) -> ExitCode {
             warnings: stats.warnings,
         })
     };
-    let stats = match migrate() {
+    let outcome = migrate();
+    // A run stopped by SIGINT or SIGTERM ends with the signal's status.
+    crate::lifecycle::exit_if_shutdown_requested();
+    let stats = match outcome {
         Ok(stats) => stats,
         Err(error) => return emit_error(format!("paperless migration failed: {error}"), json),
     };

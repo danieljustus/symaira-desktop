@@ -13,7 +13,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use symdesk_core::textnorm;
@@ -37,6 +37,45 @@ pub const KIND_TIFF: &str = "image/tiff";
 pub const KIND_WEBP: &str = "image/webp";
 pub const KIND_HEIC: &str = "image/heic";
 pub const KIND_PDF: &str = "application/pdf";
+
+/// Raised by [`abort_all`]: every [`Context`] reports itself cancelled.
+static ABORT: AtomicBool = AtomicBool::new(false);
+/// OCR child processes (and their groups) that have not been cleaned up yet.
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// Cancels every OCR run of this process, current and future.
+///
+/// A terminal's Ctrl-C does not reach an OCR child: each one leads a process group of
+/// its own. A command that stops on SIGINT or SIGTERM calls this first. Each running
+/// child is then killed with its group within a few milliseconds, and no new one
+/// starts. Poll [`children_running`] to learn when that is done. There is no way back;
+/// the process is meant to exit.
+pub fn abort_all() {
+    ABORT.store(true, Ordering::SeqCst);
+}
+
+/// The number of OCR child processes still running or not yet cleaned up (killed,
+/// reaped, pipes collected).
+#[must_use]
+pub fn children_running() -> usize {
+    RUNNING.load(Ordering::SeqCst)
+}
+
+/// Counts one OCR child in [`children_running`] until dropped.
+struct RunningChild;
+
+impl RunningChild {
+    fn new() -> Self {
+        RUNNING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for RunningChild {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// Cancellation/deadline context (Go `context.Context` subset).
 #[derive(Clone, Default)]
@@ -78,7 +117,7 @@ impl Context {
     /// Go `ctx.Err()` text, when done.
     #[must_use]
     pub fn err(&self) -> Option<&'static str> {
-        if self.flags.iter().any(|f| f.load(Ordering::SeqCst)) {
+        if ABORT.load(Ordering::SeqCst) || self.flags.iter().any(|f| f.load(Ordering::SeqCst)) {
             return Some("context canceled");
         }
         if self.deadline.is_some_and(|d| Instant::now() >= d) {
@@ -554,6 +593,10 @@ pub(crate) fn run_process(
     if lacks_exec_format(exec) {
         return Err(format!("fork/exec {orig_name}: exec format error"));
     }
+    // Counted from before the spawn until the group is killed and the pipes are
+    // collected, so a shutdown that sees no child left (`children_running`) has
+    // not missed one that is just starting.
+    let counted = RunningChild::new();
     let mut cmd = Command::new(exec);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -571,6 +614,7 @@ pub(crate) fn run_process(
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("fork/exec {orig_name}: {}", io_message(&e)))?;
+    let _counted = counted;
     // A process group's id is the pid of its leader.
     let group = child.id();
     let mut so = child.stdout.take().unwrap();
@@ -602,7 +646,12 @@ pub(crate) fn run_process(
         }
     };
     // Helpers the child left in its group still hold the pipes open. They go
-    // too, so the readers end with the child rather than with the helpers.
+    // too, so the readers end with the child rather than with the helpers. This
+    // runs after every exit, not only after a timeout or a cancel, and after the
+    // child has been reaped: a group that emptied by itself in between could in
+    // theory have its id reused, so the kill relies on the group id staying
+    // unused for the few microseconds between the reap and this call. (Killing
+    // before the reap would need `waitid(WNOWAIT)`, which std does not offer.)
     kill_group(group);
     let [stdout, stderr] = collect_pipes(&pipes_rx, PIPE_GRACE);
     if (stdout.is_none() || stderr.is_none()) && ctx.err().is_none() {

@@ -80,6 +80,11 @@ A link inside the vault that leads out is refused the same way, because the loca
 judged after links are followed, and `..` is resolved before the check (`vault/../x` is
 outside). Nothing is written when the call is refused.
 
+The check compares path components literally. On a case-insensitive volume (the macOS
+default), a path that spells the vault directory in another case (`/Vault/x` for the vault
+`/vault`) is refused although it names the same directory. That fails closed and is not tested
+(a link case and the `..` case are); use the vault's own spelling.
+
 Without `output_dir`, a `split_pdf` call by the legacy tool name, or by a canonical name
 that uses a legacy argument name, writes `<input without extension>.parts`, the same
 directory as Go's default. The default is a sibling of the input, so it stays inside
@@ -151,6 +156,10 @@ vision engine alike. A vision request waits no longer than that bound (and no lo
 the engine's five-minute default); a request cut off at the deadline leaves no time for the
 tesseract fallback, so that document fails. So a document that starts before the deadline
 can end up to 660 seconds after it: 600 seconds of download and the 60-second OCR floor.
+A cancel (the server stops, or the call is cancelled) does not abort a vision request
+already sent: the Ollama client has no abort, so the call waits for the answer or for the
+bound above, at most 300 seconds. It is checked before each request, so no new one starts
+after the cancel.
 When the call stops early, the answer is a success with the counts of what was imported
 so far, `"interrupted": true` and `"reason": "deadline"` or `"reason": "cancelled"` (a
 write failed, the input could not be read, or the server cancelled the call). The OCR
@@ -162,6 +171,21 @@ killed together with every process the child started. A helper that leaves that 
 example with `setsid`) is not waited for past two seconds after the child has gone: the
 readers stop waiting and the OCR fails. The CLI `paperless migrate` and `worker` share this
 runner and get the same group kill; the CLI OCR stays unbounded.
+
+The group is also killed after a child that ended normally, to take down a helper it left
+behind that still holds the output pipes. That kill runs after the child has been reaped, so
+it relies on the process group id not being reused within the microseconds in between; the
+kill is a no-op for a group that has gone.
+
+**Interrupts.** A terminal's Ctrl-C goes to the foreground process group, and an OCR child
+is not in it. So `symdesk mcp` and `symdesk paperless migrate` handle SIGINT and SIGTERM
+themselves (`worker` and `events` already did): the signal cancels every OCR run of the
+process (each running child is killed with its group, none starts), stops the import at the
+next check, waits up to 10 seconds for the children to be gone and ends the process with
+status 128 plus the signal number (130 for SIGINT, 143 for SIGTERM). SIGKILL cannot be handled:
+a `kill -9` of `symdesk` leaves a running OCR child to finish. Other helper processes
+(`magika`, the vault helper) stay in the foreground group; they get a terminal Ctrl-C and
+are short-lived, but a `kill` of `symdesk` alone does not reach them.
 
 A rerun is idempotent: documents the earlier run recorded as imported are skipped
 (`skipped`), so the second call completes the import. A clean end of the input (EOF)

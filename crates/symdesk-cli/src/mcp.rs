@@ -206,15 +206,47 @@ pub fn serve(vault: Option<String>, allow_write: bool) -> io::Result<()> {
     };
     #[cfg(not(unix))]
     let writer = io::stdout();
-    let (_writer, result) = serve_io(reader, writer, vault, allow_write);
+    // SIGINT and SIGTERM stop the OCR children (each leads a process group of its
+    // own, which a terminal's Ctrl-C does not reach), cancel the calls and end the
+    // process with the status of death by that signal.
+    let cancelled = Arc::new(AtomicBool::new(false));
+    #[cfg(unix)]
+    crate::lifecycle::stop_ocr_on_shutdown({
+        let cancelled = Arc::clone(&cancelled);
+        move || cancelled.store(true, Ordering::SeqCst)
+    })?;
+    let (_writer, result) = serve_io_with(reader, writer, vault, allow_write, cancelled);
     result
 }
 
+#[cfg(test)]
 fn serve_io<R, W>(
     reader: R,
     writer: W,
     vault: Option<String>,
     allow_write: bool,
+) -> (W, io::Result<()>)
+where
+    R: BufRead + Send + 'static,
+    W: Write + Send + 'static,
+{
+    serve_io_with(
+        reader,
+        writer,
+        vault,
+        allow_write,
+        Arc::new(AtomicBool::new(false)),
+    )
+}
+
+/// `serve_io` with the flag that cancels the running calls: `serve` raises it on
+/// a shutdown signal.
+fn serve_io_with<R, W>(
+    reader: R,
+    writer: W,
+    vault: Option<String>,
+    allow_write: bool,
+    cancelled: Arc<AtomicBool>,
 ) -> (W, io::Result<()>)
 where
     R: BufRead + Send + 'static,
@@ -229,7 +261,7 @@ where
         write_error: Mutex::new(None),
         sidecar_anchor: Mutex::new(None),
         room: symroom_cli::McpRoom::from_environment(),
-        cancelled: Arc::new(AtomicBool::new(false)),
+        cancelled,
     });
     let mut calls = Vec::new();
     let mut terminal_error = None;

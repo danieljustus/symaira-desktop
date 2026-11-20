@@ -173,7 +173,10 @@ fn embedded_related_answers_from_an_existing_store() {
     let output = sandbox.run(Some("embedded"), &["related", NOTE, "--json"]);
     let (stdout, stderr) = text(&output);
     assert!(output.status.success(), "{stdout} {stderr}");
-    assert!(sandbox.database().exists(), "the seeded store is still there");
+    assert!(
+        sandbox.database().exists(),
+        "the seeded store is still there"
+    );
 }
 
 /// Creates the shared store the way Desktop does: by a first write.
@@ -184,7 +187,10 @@ fn seed_store(sandbox: &Sandbox) {
     );
     let (stdout, stderr) = text(&output);
     assert!(output.status.success(), "seed: {stdout} {stderr}");
-    assert!(sandbox.database().exists(), "the first write creates the store");
+    assert!(
+        sandbox.database().exists(),
+        "the first write creates the store"
+    );
 }
 
 #[test]

@@ -191,6 +191,7 @@ impl Scratch {
         ));
         std::fs::create_dir_all(root.join("home")).expect("scratch home");
         std::fs::create_dir_all(root.join("vault")).expect("scratch vault");
+        std::fs::create_dir_all(root.join("tmp")).expect("scratch temporary directory");
         Self(root)
     }
 }
@@ -202,15 +203,19 @@ impl Drop for Scratch {
 }
 
 /// Runs the child body `test` against a fresh fake Paperless and returns the
-/// number of document downloads the fake served.
-fn run_child(test: &str, label: &str) -> usize {
+/// number of document downloads the fake served. `prepare` sees the scratch
+/// temporary directory, which the child uses as `TMPDIR`, before the child starts.
+fn run_child(test: &str, label: &str, prepare: &dyn Fn(&Path)) -> usize {
     let fake = fake_instance();
     let scratch = Scratch::new(label);
     let home = scratch.0.join("home");
+    let tmp = scratch.0.join("tmp");
+    prepare(&tmp);
     let output = Command::new(std::env::current_exe().expect("the test binary"))
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
         .env(CHILD_MARKER, "1")
         .env(CHILD_VAULT, scratch.0.join("vault"))
+        .env("TMPDIR", &tmp)
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_DATA_HOME", home.join("data"))
@@ -238,15 +243,19 @@ fn child_vault() -> String {
     vault.to_string_lossy().into_owned()
 }
 
-/// The import answered with an interrupted, cancelled partial report that
-/// covers fewer documents than the instance holds.
-fn assert_import_cancelled(output: &[u8]) {
-    let text = String::from_utf8_lossy(output);
-    let answer = text
+/// The answer frame of request 1.
+fn import_answer(output: &[u8]) -> Value {
+    String::from_utf8_lossy(output)
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .find(|frame| frame["id"] == 1)
-        .expect("the import answered");
+        .expect("the import answered")
+}
+
+/// The import answered with an interrupted, cancelled partial report that
+/// covers fewer documents than the instance holds.
+fn assert_import_cancelled(output: &[u8]) {
+    let answer = import_answer(output);
     assert_ne!(answer["result"]["isError"], true, "{answer}");
     let body: Value = serde_json::from_str(
         answer["result"]["content"][0]["text"]
@@ -273,6 +282,7 @@ fn a_fatal_read_error_cancels_a_running_import() {
     let downloads = run_child(
         "mcp::serve_tests::body_fatal_read_cancels_import",
         "fatal-read",
+        &|_| {},
     );
     assert!(downloads < DOCUMENTS, "{downloads} downloads of {DOCUMENTS}");
 }
@@ -300,6 +310,7 @@ fn a_non_epipe_write_error_cancels_a_running_import() {
     let downloads = run_child(
         "mcp::serve_tests::body_write_error_cancels_import",
         "write-error",
+        &|_| {},
     );
     assert!(downloads < DOCUMENTS, "{downloads} downloads of {DOCUMENTS}");
 }
@@ -323,4 +334,74 @@ fn body_write_error_cancels_import() {
     let error = result.expect_err("the refused write is the call's error");
     assert!(error.to_string().contains("device not ready"), "{error}");
     assert_import_cancelled(&writer.written);
+}
+
+/// Residue of killed imports in the temporary directory: an old residue file is
+/// removed by the next import, a young one, a link and a foreign name are kept.
+#[test]
+fn an_import_removes_old_residue_from_the_temporary_directory() {
+    let downloads = run_child(
+        "mcp::serve_tests::body_import_sweeps_residue",
+        "residue",
+        &|tmp| {
+            let old = tmp.join("symingest-import-501.tmp.pdf");
+            std::fs::write(&old, b"%PDF-1.4 killed download").expect("old residue");
+            let an_hour_ago = SystemTime::now() - Duration::from_secs(3600);
+            std::fs::File::options()
+                .write(true)
+                .open(&old)
+                .expect("reopen")
+                .set_modified(SystemTime::now() - Duration::from_secs(7 * 3600))
+                .expect("age the residue");
+            std::fs::write(tmp.join("symingest-import-502.tmp"), b"young").expect("young");
+            std::fs::File::options()
+                .write(true)
+                .open(tmp.join("symingest-import-502.tmp"))
+                .expect("reopen young")
+                .set_modified(an_hour_ago)
+                .expect("age the young residue");
+            std::fs::write(tmp.join("keep.pdf"), b"target").expect("link target");
+            std::os::unix::fs::symlink(tmp.join("keep.pdf"), tmp.join("symingest-import-503.tmp"))
+                .expect("link");
+            std::fs::File::options()
+                .write(true)
+                .open(tmp.join("keep.pdf"))
+                .expect("reopen target")
+                .set_modified(SystemTime::now() - Duration::from_secs(7 * 3600))
+                .expect("age the target");
+            std::fs::write(tmp.join("symingest-import-notes.txt"), b"foreign").expect("foreign");
+        },
+    );
+    assert_eq!(downloads, 0, "a dry run downloads nothing");
+}
+
+#[test]
+fn body_import_sweeps_residue() {
+    if !in_child() {
+        return;
+    }
+    let input = Script::new(vec![
+        Step::Send(frame(
+            1,
+            "tools/call",
+            json!({"name": "import_paperless", "arguments": {"dry_run": true}}),
+        )),
+        Step::Eof,
+    ]);
+    let (output, result) = serve_io(input, Vec::new(), Some(child_vault()), true);
+    result.expect("the import ends");
+    let answer = import_answer(&output);
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    let tmp = std::env::temp_dir();
+    assert!(
+        std::fs::symlink_metadata(tmp.join("symingest-import-501.tmp.pdf")).is_err(),
+        "the old residue is removed"
+    );
+    assert!(tmp.join("symingest-import-502.tmp").exists(), "the young residue stays");
+    assert!(
+        std::fs::symlink_metadata(tmp.join("symingest-import-503.tmp")).is_ok(),
+        "the link stays"
+    );
+    assert!(tmp.join("keep.pdf").exists(), "the link target stays");
+    assert!(tmp.join("symingest-import-notes.txt").exists(), "a foreign name stays");
 }

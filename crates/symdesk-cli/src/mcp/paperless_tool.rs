@@ -28,12 +28,12 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use serde_json::{Value, json};
 use symdesk_ingest::{
-    paperless_run::{CANCELED, Options, RunOutcome, Sink, run},
+    paperless_run::{CANCELED, Options, RunOutcome, Sink, run, sweep_import_residue},
     secretref,
 };
 
@@ -269,6 +269,14 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
     let stop = Arc::new(AtomicBool::new(false));
     let mut options = options;
     options.cancel = Some(Arc::clone(&stop));
+    // The residue an earlier import left when it was killed (see the module
+    // notes in docs/mcp-ingest-migration.md).
+    let _removed = sweep_import_residue(
+        &std::env::temp_dir(),
+        effective_uid(),
+        SystemTime::now(),
+        Duration::from_secs(u64::try_from(MAX_DEADLINE_SECONDS).unwrap_or(0)),
+    );
     let deadline_at = Instant::now() + Duration::from_secs(u64::try_from(deadline_seconds).unwrap_or(0));
     let (outcome, reason) = bounded_run(&stop, &config.cancelled, deadline_at, || {
         run(&options, &pipeline)
@@ -301,6 +309,13 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
         result["warnings"] = json!(stats.warnings);
     }
     encoded(&result)
+}
+
+/// The effective user id: the owner of the files this process creates.
+#[allow(unsafe_code)]
+fn effective_uid() -> u32 {
+    // SAFETY: geteuid takes no arguments, has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
 }
 
 /// Sets a flag when dropped.

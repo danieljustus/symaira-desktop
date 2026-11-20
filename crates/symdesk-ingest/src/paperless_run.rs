@@ -15,9 +15,10 @@ use crate::report_json::{GoFloat, go_indent, go_seconds, go_time};
 use crate::writer::{NoteLayout, PaperlessMeta, sanitize_storage_path};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 use time::OffsetDateTime;
 
 /// A line sink standing in for Go's `os.Stderr` / `log` / progress writers.
@@ -347,6 +348,71 @@ fn temp_path(extension: &str) -> Result<(String, std::fs::File), String> {
         }
     }
     Err("could not allocate a temporary file".to_owned())
+}
+
+/// Whether `name` is the download residue of an import: `temp_path`'s
+/// `symingest-import-<digits>.tmp`, or that file under the extension it is
+/// renamed to (`.tmp.pdf`). Only that exact shape counts.
+pub fn is_import_download_residue(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("symingest-import-") else {
+        return false;
+    };
+    let Some((digits, tail)) = rest.split_once(".tmp") else {
+        return false;
+    };
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    tail.is_empty()
+        || tail.strip_prefix('.').is_some_and(|extension| {
+            !extension.is_empty()
+                && extension.len() <= 16
+                && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
+}
+
+/// Removes the download residue of imports that were killed before their drop
+/// guards ran (a SIGPIPE ends the process without unwinding). Only regular files
+/// that are not symbolic links, that are owned by `owner` and that are older than
+/// `max_age` at `now` are removed; a younger file may belong to an import that
+/// is still running. Returns how many were removed.
+pub fn sweep_import_residue(
+    dir: &Path,
+    owner: u32,
+    now: SystemTime,
+    max_age: Duration,
+) -> usize {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !is_import_download_residue(&name) {
+            continue;
+        }
+        let path = entry.path();
+        // The link itself is judged, never its target.
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_file() || meta.uid() != owner {
+            continue;
+        }
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        if now.duration_since(modified).unwrap_or_default() <= max_age {
+            continue;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 struct Removal<'a> {
@@ -986,4 +1052,138 @@ pub fn write_migration_report(path: &str, report: &MigrationReport) -> Result<()
 #[must_use]
 pub fn document_source_uri(id: i64) -> String {
     source_uri(id)
+}
+
+#[cfg(test)]
+mod residue_tests {
+    use std::fs::{self, File};
+    use std::os::unix::fs::{MetadataExt, symlink};
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use super::{is_import_download_residue, sweep_import_residue};
+
+    const HOUR: Duration = Duration::from_secs(3600);
+    const CAP: Duration = Duration::from_secs(6 * 3600);
+
+    fn scratch(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "symingest-residue-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("scratch directory");
+        dir
+    }
+
+    /// A regular file of `age` at `now`, written by this process.
+    fn file(dir: &Path, name: &str, age: Duration, now: SystemTime) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, b"%PDF-1.4 downloaded original").expect("file");
+        File::options()
+            .write(true)
+            .open(&path)
+            .expect("reopen")
+            .set_modified(now - age)
+            .expect("set mtime");
+        path
+    }
+
+    fn owner_of(dir: &Path) -> u32 {
+        let probe = file(dir, "owner-probe", Duration::ZERO, SystemTime::now());
+        let uid = fs::metadata(&probe).expect("probe").uid();
+        fs::remove_file(probe).expect("remove probe");
+        uid
+    }
+
+    #[test]
+    fn residue_names_have_exactly_the_writers_shape() {
+        for name in [
+            "symingest-import-1234567.tmp",
+            "symingest-import-1234567.tmp.pdf",
+            "symingest-import-9.tmp.bin",
+        ] {
+            assert!(is_import_download_residue(name), "{name} is residue");
+        }
+        for name in [
+            "symingest-import-.tmp",
+            "symingest-import-12a.tmp",
+            "symingest-import-12.tmpx",
+            "symingest-import-12.tmp.",
+            "symingest-import-12.tmp.pdf.gz",
+            "symingest-import-12.tmp.p df",
+            "symingest-import-12.txt",
+            "other-import-12.tmp",
+            "symingest-import-12.tmp-3456",
+            "symingest-import-12.tmp/../x",
+        ] {
+            assert!(!is_import_download_residue(name), "{name} is not residue");
+        }
+    }
+
+    #[test]
+    fn an_old_regular_residue_file_is_removed_and_a_young_one_is_kept() {
+        let dir = scratch("old-young");
+        let now = SystemTime::now();
+        let owner = owner_of(&dir);
+        let old = file(&dir, "symingest-import-101.tmp", 7 * HOUR, now);
+        let old_extension = file(&dir, "symingest-import-102.tmp.pdf", 7 * HOUR, now);
+        let young = file(&dir, "symingest-import-103.tmp", HOUR, now);
+        let swept = sweep_import_residue(&dir, owner, now, CAP);
+        assert_eq!(swept, 2, "two old residue files");
+        assert!(!old.exists() && !old_extension.exists());
+        assert!(young.exists(), "a file younger than the cap may be in use");
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_symbolic_link_named_like_residue_is_never_touched() {
+        let dir = scratch("symlink");
+        let now = SystemTime::now();
+        let owner = owner_of(&dir);
+        let target = file(&dir, "keep-target.pdf", 7 * HOUR, now);
+        let link = dir.join("symingest-import-201.tmp");
+        symlink(&target, &link).expect("symlink");
+        let swept = sweep_import_residue(&dir, owner, now, CAP);
+        assert_eq!(swept, 0, "a link is not residue");
+        assert!(fs::symlink_metadata(&link).is_ok(), "the link is kept");
+        assert!(target.exists(), "its target is kept");
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_foreign_name_is_never_touched() {
+        let dir = scratch("foreign");
+        let now = SystemTime::now();
+        let owner = owner_of(&dir);
+        let names = [
+            "symingest-import-notes.txt",
+            "symingest-import-301.tmpx",
+            "other-import-302.tmp",
+            "symingest-import-303.tmp-3456",
+            "paperless-import-304.tmp",
+        ];
+        let paths: Vec<PathBuf> = names
+            .iter()
+            .map(|name| file(&dir, name, 7 * HOUR, now))
+            .collect();
+        assert_eq!(sweep_import_residue(&dir, owner, now, CAP), 0);
+        assert!(paths.iter().all(|path| path.exists()));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_file_of_another_owner_is_never_touched() {
+        let dir = scratch("owner");
+        let now = SystemTime::now();
+        let owner = owner_of(&dir);
+        let path = file(&dir, "symingest-import-401.tmp", 7 * HOUR, now);
+        let other = owner.wrapping_add(1);
+        assert_eq!(sweep_import_residue(&dir, other, now, CAP), 0);
+        assert!(path.exists());
+        fs::remove_dir_all(dir).ok();
+    }
 }

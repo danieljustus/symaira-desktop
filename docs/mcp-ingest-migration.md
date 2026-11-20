@@ -36,7 +36,7 @@ symdesk keys.
 | `delete_rule` | `delete_rule` = `desk_rules_delete` | `--allow-write` | present (alias) | `id`, or the legacy `rule_id` (integer) |
 | `import_paperless` | `import_paperless` | `--allow-write` | **added** (declared addition) | `since`, `limit`, `ids`, `preserve_storage_paths`, `dry_run`, `deadline_seconds` (new). `base_url`, `token`, `vault_path`, `archive_path`, `db_path`, `report_path` are refused, see below |
 | `ingest_file` | `ingest_file` = `desk_ingest` | `--allow-write` | present (alias) | `source_path`, or the legacy `path`; presets `category`, `tags`, `correspondent`, `document_type`; `vault_path` and `archive_path` only when they name the configured vault and archive, otherwise refused |
-| `list_jobs` | `list_jobs` = `desk_ingest_jobs` | both modes | present (alias) | the legacy `limit` (a positive value caps the list; absent or 0 lists all jobs; a value that is not an integer is a tool error, as in Go). The canonical `desk_ingest_jobs` keeps its first page of 100 |
+| `list_jobs` | `list_jobs` = `desk_ingest_jobs` | both modes | present (alias) | the legacy `limit` (a positive value caps the list; absent, `null`, 0 or a negative value lists all jobs; a value that is neither an integer nor `null` is a tool error, as in Go, e.g. `json: cannot unmarshal string into Go struct field .limit of type int`). The canonical `desk_ingest_jobs` takes no arguments and keeps its first page of 100. An earlier symdesk build ignored `limit` and answered the first 100 jobs. |
 | `list_rules` | `list_rules` = `desk_rules_list` | both modes | present (alias) | none |
 | `merge_pdf` | `merge_pdf` = `desk_merge_pdf` | `--allow-write` | present (alias) | `inputs` or the legacy `input_paths` (at least two); `output` or the legacy `output_path`; the legacy `ingest`; a call with a legacy name keeps its paths in the vault; needs `qpdf` on `PATH` |
 | `reocr` | `reocr` = `desk_ingest_reocr` | `--allow-write` | present (alias) | `document_id`, `source`, `archive_path`; the legacy `lang` (Tesseract language, e.g. `deu+eng`) is honoured; `vault_path` must name the configured vault |
@@ -58,13 +58,31 @@ registered in `ingest/internal/mcp/pdf_tools.go`, recovered from
 write tool is absent from `tools/list` and `tools/call` answers
 `-32601 Unknown tool: <name>`.
 
-**PDF names.** Go accepted any path for the PDF tools. A call that uses a legacy
-name (`input_path`, `split_at`, `input_paths`, `output_path`, or the flag `ingest`,
-or a legacy tool name) keeps its input and output inside the configured vault: a
-path outside it is a tool error, and a link inside the vault that leads out is
-refused, because the location is judged after links are followed. A call with only
-the symdesk names is not restricted, as before. Without `output_dir` a legacy
-`split_pdf` writes `<input without extension>.parts`, as Go did.
+**PDF names (deliberate divergence from Go).** Go accepted any path for the PDF tools.
+Here a call that uses a legacy name (`input_path`, `split_at`, `input_paths`,
+`output_path`, the flag `ingest`, or a legacy tool name) keeps its input and output
+inside the configured vault. A legacy harness that passes a path outside it gets a
+tool error (`isError: true`) with this text, where `<path>` is the argument as sent and
+`<vault>` the configured vault:
+
+```
+<path> must be inside the configured vault (<vault>): the PDF tools read and write only there
+```
+
+A link inside the vault that leads out is refused the same way, because the location is
+judged after links are followed. Nothing is written when the call is refused. A call with
+only the symdesk names (`input`, `at`, `output`, `inputs`, `output_dir`) is not restricted,
+as before.
+
+Without `output_dir` a legacy `split_pdf` writes `<input without extension>.parts`, the
+same directory as Go's default. The default is a sibling of the input, so it stays inside
+the vault whenever the input does. `default_parts_dir` is pinned by the unit test
+`legacy_default_parts_dir_matches_go_input_without_extension` for a dot in a directory, a
+leading dot, a double extension, and `..` and `//` in the path.
+
+The Go tool definitions of the three PDF tools (names, descriptions, input schemas and
+the verbatim registrations, from `197b49d1a^`) are in
+`evidence/symaira/umbau-2026-11/d7/symingest-mcp-pdf.go.txt`.
 
 ### Response envelopes: what differs from `symingest`
 
@@ -178,10 +196,35 @@ deadline cap. A younger file may belong to an import still running, and a foreig
 never touched. The sweep runs in the MCP import only; the CLI does not sweep, so a residue
 from a CLI run stays until an MCP import runs.
 
-Vault residue is not swept. The atomic note writer creates `<note>.md.tmp-<digits>` next
-to the note and renames it, so a kill between those steps leaves that file in the note
-directory. The name is derived from the note's, so a user file of the same shape cannot be
-told apart without walking the whole vault. The notes themselves are never half-written. A
+**Vault residue is not swept.** Two atomic writers put temporary files inside the vault,
+and the import sweep above covers neither:
+
+| Writer | Temporary name | Where | Used for |
+|---|---|---|---|
+| `symdesk-vault` `write_atomic` (`mutations.rs`) and `desk_asset_store` (`mcp/write.rs`) | `.symdesk-frontmatter-<pid>-<n>.tmp` | the note's directory; for `desk_asset_store` the `assets/` folder | frontmatter, tag and base rewrites; stored assets |
+| `symdesk-ingest` `writer::atomic_write_file` (`writer.rs`) | `<basename>.tmp-<digits>` | the target's directory, e.g. `<note>.md.tmp-<digits>` | notes written by the import pipeline, replaced meeting notes, mail-rule config, watcher error files |
+
+The first name is unambiguous: a dot-prefixed name with this tool's own prefix, and the
+pid and counter make it unique. The second is not: it is a visible name with a numeric
+suffix that a user file can share, so it is not swept either.
+
+A kill (`SIGKILL`, a crash or power loss) between creating a temporary file and renaming
+it leaves that file behind. The final note is not affected: the rename is what publishes
+the content, so a note is either the old version or the new one. The leftover holds the
+write that was not published, so deleting it discards that pending write and nothing else.
+To find and remove leftovers, with no `symdesk` process running (`pgrep -fl symdesk` shows
+none):
+
+```
+VAULT="/path/to/vault"
+find "$VAULT" \( -name '.symdesk-frontmatter-*.tmp' -o -name '*.tmp-[0-9]*' \) -print
+# review each path (ls -l, head), then remove only the ones that are leftovers:
+rm -- "<path>"
+```
+
+Nothing sweeps these automatically. A sweep inside the vault was not added: a sweep would
+delete files at scan time while a desktop app may be writing, and the second name cannot
+be told apart from a user file. The notes themselves are never half-written. A
 kill between the note's rename and the import-state write leaves a note without a state
 row; a rerun then writes `<base>-2.md` unless the store's content-hash dedupe catches it.
 That dedupe has not been verified.
@@ -231,6 +274,11 @@ more tests per tool:
   and `list_rules` and refuses the other write tools with `-32601`; annotations.
 - legacy argument names end to end (`legacy_*`): `path`, `job_id`, `rule_id`,
   `limit`, `lang`, `vault_path`; the presets; a disagreeing pair is a tool error.
+- `list_jobs` `limit`: a wrong-typed value (string, bool, fraction, integer-valued float,
+  array) is a tool error on `list_jobs` and ignored by `desk_ingest_jobs`; `null` lists
+  all; no limit lists all jobs (101 queued), `desk_ingest_jobs` the first 100
+  (`list_jobs_refuses_a_wrong_typed_limit_and_the_canonical_name_ignores_it`,
+  `list_jobs_without_a_limit_lists_every_job_and_the_canonical_name_the_first_hundred`).
 - the PDF names (`legacy_pdf_*`, `legacy_split_pdf_*`): `input_path`, `split_at`,
   `input_paths`, `output_path`, `ingest`, the default `<input>.parts` directory, the vault
   containment (including a link inside the vault that leads out) and the disagreeing

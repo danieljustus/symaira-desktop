@@ -150,7 +150,6 @@ type IndexHook = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 type ExtractHook =
     Box<dyn Fn(&IngestResult, &[StoredExtraction]) -> Result<(), String> + Send + Sync>;
 
-/// Orchestrates extraction, persistence and Markdown output.
 /// The time one document's OCR may take on a call that has a deadline: what is
 /// left until `deadline`, but no more than `ceiling` and no less than `floor`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,6 +170,7 @@ impl OcrBudget {
     }
 }
 
+/// Orchestrates extraction, persistence and Markdown output.
 pub struct Pipeline {
     pub engine: Option<Arc<dyn Engine>>,
     /// Bounds the OCR of each document when set; `None` leaves OCR unbounded

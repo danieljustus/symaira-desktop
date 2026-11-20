@@ -12,13 +12,18 @@ import Foundation
 //
 // - `DockBadgePolicy` decides what the badge should show and which writes move it there. It
 //   clears only what it showed itself: a job's label only when the job showed it, and a review
-//   count only when the review count showed it.
+//   count only when the review count showed it. A job that takes over a shown count clears the
+//   count first (re-review I-1); a job that ends restores the count if one is set.
 // - `DockBadgeArbiter` is the only writer of the badge. It keeps the last content it wrote, so an
-//   unchanged content writes nothing: the idle emission at launch and after every job cannot wipe
-//   a review count, and a refresh with the same count does not rewrite it.
+//   unchanged content writes nothing, and it writes the review count once at the first report of
+//   the review queue, zero included (re-review I-2). The idle emission at launch writes nothing
+//   before that report, so a count left by an earlier launch survives until the queue is read.
+// - `DockBadgeCountChannel` delivers the count writes to the notification center one at a time
+//   and in the order they were sent (re-review M-2).
 
-/// What the badge shows.
+/// What the badge shows. `unknown` is the state before the arbiter has written anything.
 enum DockBadgeContent: Equatable {
+    case unknown
     case empty
     case review(Int)
     case job(String)
@@ -30,6 +35,11 @@ enum DockBadgeWrite: Equatable {
     case label(String?)
     /// The review count through the notification center; `0` clears it.
     case reviewCount(Int)
+
+    var isReviewCount: Bool {
+        if case .reviewCount = self { return true }
+        return false
+    }
 }
 
 enum DockBadgePolicy {
@@ -43,16 +53,23 @@ enum DockBadgePolicy {
     /// The writes that move the badge from `shown` to `desired`. Nothing is written when the
     /// content is unchanged.
     static func writes(from shown: DockBadgeContent, to desired: DockBadgeContent) -> [DockBadgeWrite] {
-        guard shown != desired else { return [] }
+        // Nothing shown yet means nothing to clear. The first write of the count is the arbiter's
+        // rule (`DockBadgeArbiter.refresh`), not this policy's.
+        let previous: DockBadgeContent = shown == .unknown ? .empty : shown
+        guard previous != desired else { return [] }
         switch desired {
+        case .unknown:
+            return []
         case .review(let count):
             // The job's label is ours to clear; the count replaces whatever else is shown.
-            if case .job = shown { return [.label(nil), .reviewCount(count)] }
+            if case .job = previous { return [.label(nil), .reviewCount(count)] }
             return [.reviewCount(count)]
         case .job(let label):
+            // A count shown until now is ours to clear before the label takes the badge (I-1).
+            if case .review = previous { return [.reviewCount(0), .label(label)] }
             return [.label(label)]
         case .empty:
-            if case .job = shown { return [.label(nil)] }
+            if case .job = previous { return [.label(nil)] }
             return [.reviewCount(0)]
         }
     }
@@ -76,12 +93,16 @@ enum DockBadgePolicy {
 final class DockBadgeArbiter {
     static let shared = DockBadgeArbiter()
 
-    /// The last review count requested (0 = none).
+    /// The last review count requested (0 = none). Meaningful once `countReported`.
     private var reviewCount = 0
+    /// True once the review queue has reported a count, zero included.
+    private var countReported = false
+    /// True once the count has been written. The first report is always written (re-review I-2).
+    private var countWritten = false
     /// The label the running job wants now, `nil` when none.
     private var jobLabel: String?
-    /// What the badge shows, as last written.
-    private var shown: DockBadgeContent = .empty
+    /// What the badge shows, as last written. `.unknown` until the first write.
+    private var shown: DockBadgeContent = .unknown
     private let labelWriter: (String?) -> Void
     /// Writes the review count; set by `NotificationManager`, which owns the notification center.
     var countWriter: (@MainActor (Int) -> Void)?
@@ -97,6 +118,7 @@ final class DockBadgeArbiter {
     /// The review count the notification logic wants (0 clears it).
     func setReviewCount(_ count: Int) {
         reviewCount = max(0, count)
+        countReported = true
         refresh()
     }
 
@@ -108,15 +130,46 @@ final class DockBadgeArbiter {
 
     private func refresh() {
         let desired = DockBadgePolicy.desired(reviewCount: reviewCount, jobLabel: jobLabel)
-        for write in DockBadgePolicy.writes(from: shown, to: desired) {
+        var writes = DockBadgePolicy.writes(from: shown, to: desired)
+        // The first report of the count is written even when the policy has nothing to change
+        // (a zero over a job, or a zero over nothing): a count the notification center kept from an
+        // earlier launch must not survive the report. Before a report, a job alone never writes it.
+        if countReported, !countWritten, !writes.contains(where: \.isReviewCount) {
+            writes.append(.reviewCount(reviewCount))
+        }
+        for write in writes {
             switch write {
             case .label(let label):
                 labelWriter(label)
             case .reviewCount(let count):
                 countWriter?(count)
+                countWritten = true
             }
         }
         shown = desired
+    }
+}
+
+/// Delivers review-count writes to the notification center in the order they were sent. Each
+/// write is awaited before the next one starts, so the center ends on the arbiter's last value.
+/// (One unstructured Task per write, as before, could finish out of order: re-review M-2.)
+/// The stream is never finished: the channel lives as long as its owner, one per process.
+@MainActor
+final class DockBadgeCountChannel {
+    private let continuation: AsyncStream<Int>.Continuation
+
+    init(write: @escaping @MainActor (Int) async -> Void) {
+        let (stream, continuation) = AsyncStream<Int>.makeStream()
+        self.continuation = continuation
+        Task {
+            for await value in stream {
+                await write(value)
+            }
+        }
+    }
+
+    func send(_ value: Int) {
+        continuation.yield(value)
     }
 }
 

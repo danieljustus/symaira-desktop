@@ -37,10 +37,12 @@ final class NotificationManager: NSObject, ObservableObject {
     ) {
         self.center = center
         self.badge = badge
-        super.init()
-        badge.countWriter = { [center] count in
-            Task { try? await center.setBadgeCount(count) }
+        // One ordered channel for the count writes: each is awaited before the next (re-review M-2).
+        let countChannel = DockBadgeCountChannel { count in
+            _ = try? await center.setBadgeCount(count)
         }
+        super.init()
+        badge.countWriter = { countChannel.send($0) }
         UNUserNotificationCenter.current().delegate = self
     }
 

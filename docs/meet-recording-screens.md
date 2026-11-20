@@ -171,9 +171,14 @@ Behaviour outside the card:
   neither clears or overwrites the other. Priority: the review count. The job's
   label shows only while no review count is set; a count that arrives during a
   job takes the badge. When the job ends, the badge shows the review count again
-  if one is set; otherwise it clears the job's own label and nothing else. The
-  idle emission at launch and after every job writes nothing, so it cannot wipe a
-  count. The label is re-evaluated when the activity, the recorder's active state
+  if one is set; otherwise it clears the job's own label and nothing else. A job
+  that takes over a count the badge showed clears that count first (re-review
+  I-1), so the count the arbiter wrote never outlives its display. Before the
+  review queue has reported a count, a job's label writes no count, so nothing is
+  wiped at launch; the first report is always written, zero included, which
+  clears a count an earlier launch left behind (re-review I-2). Count writes reach
+  the notification center one at a time, in the order they were sent (re-review
+  M-2). The label is re-evaluated when the activity, the recorder's active state
   or the two menu bar preferences change. Quit: the badge goes with the process;
   a quit during processing asks first and stops the job (see the quit flow).
   Tests: `DockBadgeTests` (policy and arbiter with fake writers, feed with

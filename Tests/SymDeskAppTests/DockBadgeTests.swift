@@ -114,6 +114,90 @@ final class DockBadgeTests: XCTestCase {
         XCTAssertEqual(writes.counts, [2])
     }
 
+    /// Re-review I-1: a job that takes over a shown review count clears the count it wrote.
+    func testAJobTakingOverAShownReviewCountClearsTheCount() {
+        XCTAssertEqual(
+            DockBadgePolicy.writes(from: .review(3), to: .job("42 %")),
+            [.reviewCount(0), .label("42 %")])
+    }
+
+    func testCountThenLabelThenEndWithoutCountLeavesNoCountBehind() {
+        let (arbiter, writes) = arbiter()
+        arbiter.setReviewCount(3)
+        arbiter.setJobLabel("42 %")
+        arbiter.setReviewCount(0)
+        arbiter.setJobLabel(nil)
+        XCTAssertEqual(writes.counts, [3, 0])
+        XCTAssertEqual(writes.labels, ["42 %", nil])
+    }
+
+    func testCountThenLabelThenEndWithCountRestoresTheCount() {
+        let (arbiter, writes) = arbiter()
+        arbiter.setReviewCount(3)
+        arbiter.setJobLabel("42 %")
+        arbiter.setReviewCount(0)
+        arbiter.setReviewCount(2)
+        arbiter.setJobLabel(nil)
+        XCTAssertEqual(writes.counts, [3, 0, 2], "the count set during the job is shown and kept")
+        XCTAssertEqual(writes.labels, ["42 %", nil])
+    }
+
+    func testACountArrivingMidJobAfterAnEarlierCountWasClearedTakesTheBadge() {
+        let (arbiter, writes) = arbiter()
+        arbiter.setReviewCount(3)
+        arbiter.setJobLabel("42 %")
+        arbiter.setReviewCount(0)
+        arbiter.setReviewCount(2)
+        XCTAssertEqual(writes.counts, [3, 0, 2])
+        XCTAssertEqual(writes.labels, ["42 %", nil], "the label is let go when the count takes the badge")
+    }
+
+    /// Re-review I-2: the first count the review queue reports is always written, zero included,
+    /// so a count the notification center kept from an earlier launch is cleared at launch.
+    func testAFreshArbiterWritesTheFirstZeroCount() {
+        let (arbiter, writes) = arbiter()
+        arbiter.setReviewCount(0)
+        XCTAssertEqual(writes.counts, [0])
+        arbiter.setReviewCount(0)
+        XCTAssertEqual(writes.counts, [0], "a later zero is not rewritten")
+    }
+
+    /// Re-review I-2 with a job first: a job label that starts before the first count report must
+    /// not swallow the first count write.
+    func testTheFirstZeroCountIsWrittenEvenWhenAJobShowedFirst() {
+        let (arbiter, writes) = arbiter()
+        arbiter.setJobLabel("42 %")
+        arbiter.setReviewCount(0)
+        XCTAssertEqual(writes.counts, [0])
+        XCTAssertEqual(writes.labels, ["42 %"])
+    }
+
+    // MARK: Ordered count writes (re-review M-2)
+
+    @MainActor
+    final class WriteLog {
+        var values: [Int] = []
+    }
+
+    /// The first write is slow. With unstructured tasks the later writes finish first, so the
+    /// center would end on a stale value; the channel must deliver them in the order sent.
+    func testCountWritesReachTheCenterInTheOrderTheyWereSent() async {
+        let log = WriteLog()
+        let channel = DockBadgeCountChannel { value in
+            if value == 3 { try? await Task.sleep(for: .milliseconds(40)) }
+            log.values.append(value)
+        }
+        channel.send(3)
+        channel.send(0)
+        channel.send(5)
+        var polls = 0
+        while log.values.count < 3, polls < 2000 {
+            polls += 1
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        XCTAssertEqual(log.values, [3, 0, 5])
+    }
+
     // MARK: Feed
 
     func testTheFeedFollowsTheJobAndTheMenuBarItem() {

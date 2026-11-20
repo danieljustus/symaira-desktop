@@ -299,3 +299,111 @@ is about Brain *installing* `symdesk` as a managed core, which K3 decides (see
   `docs/BACKUP.md` file name.
 * Not run: no build, no test, no `cargo update` in the repository; scratch resolution
   experiments lived under the Hermes scratch directory only.
+
+## 11. Build, selection, resolution and known limits (P3 review fixes)
+
+Status: implementation notes for the opt-in embedded backend. Brain's `graph_neighbors`
+start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same branch).
+
+### 11.1 Build
+
+* Default (shipped) build: `cargo build -p symdesk-cli`. No embedded memory; `SYMDESK_MEMORY=embedded`
+  fails with a message naming the feature.
+* Opt-in: `cargo build -p symdesk-cli --features embedded-memory` (forwards to
+  `symdesk-service/embedded-memory`). Tests for the embedded arms run with
+  `cargo test -p symdesk-service --features embedded-memory`.
+* CI runs the default configuration (`cargo test -p symdesk-service -p symdesk-core
+  -p symdesk-contacts -p symdesk-cli --locked`) and the `--all-features` workspace run.
+
+### 11.2 Selection (`SYMDESK_MEMORY`)
+
+* `process` (default, and unset): unchanged; the `symmemory` process adapter.
+* `embedded`: validates an existing database (refuses a newer schema, migrates an older one)
+  and creates nothing at selection. Reads of a missing database are empty (`list` returns no
+  rows; `show`/`related` of a name are "not found"); the first write creates it.
+* `auto`: embedded only when the database file already exists and opens; otherwise process
+  when `symmemory` is on PATH; otherwise unavailable with the frozen text. `auto` never
+  creates a database. A refused or unopenable existing database falls back to process,
+  and the reason is appended to the unavailable text when neither backend is usable.
+
+### 11.3 Database resolution (matches `symbrain mcp`)
+
+Desktop opens the database `symbrain mcp` opens (`symdesk_service::memory_store::default_database`):
+
+1. `SYMBRAIN_MEMORY_DB` if set and non-empty (the gateway also checks it first; the gateway
+   would fail on an empty value, Desktop treats an empty value as unset);
+2. otherwise `symbrain_core::paths::resolve_memory_db_path` in the same precedence the gateway
+   uses: configured `database.path` (`$XDG_CONFIG_HOME/symmemory/config.toml`, then
+   `./.symmemory.toml`, then `SYMMEMORY_DATABASE_PATH`), then `SYMBRAIN_MEMORY_DB_PATH`, then
+   `$XDG_DATA_HOME/symbrain/memory/default.db`.
+
+Deviations, deliberate: the gateway caches its configuration once per process; Desktop loads
+it on every call (`resolve_memory_db_path_uncached`), so a long-lived `symdesk serve` or
+`symdesk mcp` follows config edits. Project config (`.symmemory.toml`) is read from the
+current working directory, as the gateway reads it, so the database follows the directory the
+process was started in. `crates/symdesk-service/tests/memory_resolution.rs` checks the two
+resolvers in fresh child processes for: no configuration, `SYMBRAIN_MEMORY_DB`,
+`SYMBRAIN_MEMORY_DB_PATH`, the global config file, the precedence between them, and the
+project config file.
+
+### 11.4 Known limits
+
+* **Schema check and migrating open are not atomic (review I-5, I-7).** Desktop checks the
+  recorded migrations read-only, opens the store (which migrates), then checks again. A newer
+  Brain that records its migration between the first check and the open is detected by the
+  second check: the handle is refused and not cached, but the open's writes (the known
+  migrations, idempotent) are not undone. Brain's checked open (refuse inside the same
+  transaction as `runner::apply`) is the follow-up that closes the window. Not covered by a test
+  (the race needs a scheduler hook).
+* **An older Brain migrates forward.** Brain's runner accepts and ignores recorded versions it
+  does not know (`symbrain_memory_alone_accepts_a_newer_schema_so_desktop_must_refuse`). Desktop
+  and Brain are acceptable together only in one release. A mixed install (new symdesk, older
+  symbrain) has no guarantee until a Brain release refuses newer schemas. Read commands migrate
+  an older database forward too (decision for the P4 flip: keep, or open read-only).
+* **Write failures after selection are not retried through process.** `auto` chooses a backend
+  before the command runs; a `set` or `relate` that fails in embedded mode (for example the
+  64 KiB validation limit, a busy timeout after 5 s) is reported, not re-run with `symmemory`.
+* **Non-transactional relate (M-1).** `relate_entities` runs three statements: ensure `from`,
+  ensure `to`, relate. A failure between them can leave endpoints without the relation. The
+  retry is idempotent. `relate_named` itself is one transaction.
+* **Implicit endpoints are typed `other` (M-2)** as in Brain's own writers. Whether the legacy
+  `symmemory` created typed endpoints is unverified (the binary is retired).
+* **Redaction (M-3).** The embedded `set` redacts the fact content, the metadata and the
+  `entities` list it links by (Brain `write.rs`). Entity names passed to `ensure_entity` and
+  `relate_entities` are stored as given. The process path does not redact in Desktop; whether
+  the retired `symmemory` redacted names is unverified, so no name redaction is added here.
+  The redaction test covers one pattern class.
+* **Provenance hash removed (I-3).** The store keeps `source` and `source_ref`. The note ledger's
+  `symmeet_published_facts` hash is the only fact hash; it is unchanged.
+* **Schema probe temp directory (M-4).** The known-migrations set is computed once per process
+  by creating a probe store in `std::env::temp_dir()`.
+* **Permission window (M-5).** A new database is created by Brain's `Store::open` with the umask
+  mode and chmod-ed to 0600 after migration; its schema is the only content in that window.
+  Brain follow-up: restrict before the first write.
+* **No per-call deadline for embedded calls (M-12).** Writes wait at most the 5 s busy timeout;
+  the process path has 5/10/15 s deadlines. Revisit for `serve` (P8).
+* **Reason swallowed in `related` (M-9).** In `auto`, an unavailable backend yields an empty
+  `related` result as before; the reason is not printed.
+* **Dependencies.** The Brain path dependencies carry no version (cargo-deny
+  `[bans] allow-wildcard-paths = true`, §11.5). The nine new lock packages add no new sources;
+  `deny.toml` has no entries for them (not needed; cargo-deny reports the sources as ok) (M-10,
+  M-11).
+* **Alias ties.** `graph_neighbors` starts at the entity `entity_by_name` returns, using the
+  same `cli_entity::resolve` (exact name, then `entities_aliases`). When two entities share an
+  alias, the first row in the store's index order wins, as it does for `entity_by_name`.
+* **Cached store across paths.** The process-wide store cache holds one database; a second
+  database in the same process reopens (runs the schema checks again).
+* **Schema probe busy timeout (review I-4, corrected).** The review found no busy timeout on
+  the read-only probe. `rusqlite` already sets a 5 s busy timeout on every connection it opens
+  (`rusqlite-0.41.1/src/inner_connection.rs`), so the probe waited before this change too. The
+  probe now sets 5 s explicitly. Test `the_schema_probe_waits_for_a_lock_holder_within_the_busy_timeout`
+  holds an exclusive rollback-journal lock for 1 s; with the timeout set to zero it fails
+  (`fix-desk-5-mutation-probe-busy-zero.log`). Setting it to zero is the only way to see
+  the failure; removing the explicit call alone stays green, because the crate default applies.
+
+### 11.5 Version pins
+
+The path dependencies on Brain carry no `version =` requirement. `deny.toml` sets
+`[bans] allow-wildcard-paths = true` (cargo-deny 0.20.2, the version CI installs). The
+alternative (adding `scripts/release/set_version.py` sites for the Desktop lock entries) was not
+needed; Brain's version moves with `brain/Cargo.toml` and a path dependency follows it.

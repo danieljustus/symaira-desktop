@@ -211,6 +211,10 @@ make port-contract  # Go-free: fixture checksums + frozen replay of every Go-rec
 docker compose build # multi-architecture-compatible Linux server/worker image
 ```
 
+Opt-in embedded memory (off by default): `cargo build -p symdesk-cli --features embedded-memory`, then
+`SYMDESK_MEMORY=embedded` or `SYMDESK_MEMORY=auto`; the default `process` mode uses the `symmemory` binary.
+See `docs/one-core/k1-memory.md` §11 for selection, the database location and the known limits.
+
 The committed Go-recorded fixtures under `testdata/port/` are replayed by the Rust tests without Go;
 `python3 scripts/rust-port/provenance_check.py [--history]` verifies their checksums and, with the
 full git history, their recorded Go source hashes.

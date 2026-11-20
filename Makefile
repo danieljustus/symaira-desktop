@@ -220,6 +220,9 @@ FUZZ_RUNS ?= 10000
 # copies it to bin/. The project journal is linked into symdesk (`symdesk room
 # ...`); bin/symroom is a symlink to symdesk that answers as `symroom`
 # (product contract revision 8).
+# Default features (embedded memory off). The opt-in build is
+# `cargo build -p symdesk-cli --features embedded-memory`; see README.md and
+# docs/one-core/k1-memory.md §11.
 build:
 	SYMDESK_VERSION="$(if $(VERSION),$(VERSION),devel)" SYMROOM_VERSION="$(if $(VERSION),$(VERSION),dev)" \
 		$(CARGO) build --release --locked -p symdesk-cli --bin symdesk

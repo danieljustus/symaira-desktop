@@ -44,9 +44,30 @@ final class MeetingProcessorTests: XCTestCase {
         /// The records `makeEngine(verified:)` was given: the proof of the model check.
         var engineRecords: [VerifiedModelRecord] { lock.withLock { _engineRecords } }
 
-        /// What `ModelStore.verify` / the install return for the `tiny` model.
-        static let record = VerifiedModelRecord(
-            descriptor: ModelCatalog.beta.descriptor(for: "tiny")!, installedAt: nil, sha256: nil)
+        /// The record `ModelStore` returns for the `tiny` model, made once per fake by publishing and
+        /// verifying a small payload in a scratch store. `VerifiedModelRecord` has a fileprivate
+        /// initializer, so the fake cannot build one itself.
+        private var _proof: VerifiedModelRecord?
+
+        /// The fake's own proof, or `nil` before the first check or install.
+        var proof: VerifiedModelRecord? { lock.withLock { _proof } }
+
+        func proofRecord() async throws -> VerifiedModelRecord {
+            if let proof { return proof }
+            let root = FileManager.default.temporaryDirectory.appending(
+                path: "proof-\(UUID().uuidString)", directoryHint: .isDirectory)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let store = ModelStore(root: root)
+            let staging = try await store.prepareDownload(for: "tiny")
+            let payload = staging.appending(path: "payload", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: true)
+            try Data("weights".utf8).write(to: payload.appending(path: "weights.bin"))
+            let record = try await store.publish("tiny", from: staging)
+            return lock.withLock {
+                if _proof == nil { _proof = record }
+                return _proof!
+            }
+        }
         func setFailInstall(_ value: Bool) { lock.withLock { _failInstall = value } }
         func setVerifies(_ value: Bool) { lock.withLock { _verifies = value } }
         func setInstallDelay(_ value: Duration) { lock.withLock { _installDelay = value } }
@@ -61,10 +82,12 @@ final class MeetingProcessorTests: XCTestCase {
         }
 
         func verifyModel() async -> VerifiedModelRecord? {
-            lock.withLock {
+            let proceed = lock.withLock { () -> Bool in
                 _verifyCalls += 1
-                return _installed && _verifies ? Self.record : nil
+                return _installed && _verifies
             }
+            guard proceed else { return nil }
+            return try? await proofRecord()
         }
 
         func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> VerifiedModelRecord {
@@ -75,7 +98,7 @@ final class MeetingProcessorTests: XCTestCase {
             if lock.withLock({ _failInstall }) { throw InstallBoom() }
             progress(1)
             lock.withLock { _installed = true }
-            return Self.record
+            return try await proofRecord()
         }
 
         func makeEngine(verified record: VerifiedModelRecord) async throws -> PreparedTranscriptionEngine {
@@ -477,7 +500,8 @@ final class MeetingProcessorTests: XCTestCase {
         await processor.refresh()
         processor.beginTranscription(id)
         await processor.waitUntilSettled()
-        XCTAssertEqual(backend.engineRecords, [FakeBackend.record])
+        XCTAssertEqual(backend.engineRecords, [backend.proof].compactMap { $0 })
+        XCTAssertEqual(backend.engineRecords.count, 1)
         XCTAssertEqual(backend.verifyCalls, 1)
 
         // A model that had to be downloaded: the install's own record is the proof.
@@ -488,7 +512,8 @@ final class MeetingProcessorTests: XCTestCase {
         other.beginTranscription(second)
         await other.waitUntilSettled()
         XCTAssertEqual(missing.installCalls, 1)
-        XCTAssertEqual(missing.engineRecords, [FakeBackend.record])
+        XCTAssertEqual(missing.engineRecords, [missing.proof].compactMap { $0 })
+        XCTAssertEqual(missing.engineRecords.count, 1)
     }
 
     // MARK: A stop that lands while the job is starting (review I-1)

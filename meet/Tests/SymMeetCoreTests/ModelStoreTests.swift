@@ -50,6 +50,33 @@ final class ModelStoreTests: XCTestCase {
     XCTAssertEqual(record?.status, .corrupt)
   }
 
+  /// Re-review MIN-3: a record without a stored SHA-256 was never hashed, so verify refuses it.
+  func testVerifyRefusesAModelWhoseRecordHasNoSHA256() async throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appending(path: "download")
+    try FileManager.default.createDirectory(
+      at: source.appending(path: "payload"), withIntermediateDirectories: true)
+    try Data("model".utf8).write(to: source.appending(path: "payload/weights.bin"))
+    let store = ModelStore(root: root.appending(path: "models"))
+    _ = try await store.publish("tiny", from: source)
+
+    // Rewrite the metadata without its hash, as a folder put in place by hand would look.
+    let hashless = ModelRecord(
+      descriptor: ModelCatalog.beta.descriptor(for: "tiny")!, status: .installed,
+      installedAt: nil, sha256: nil)
+    let data = try ContractCodec.encoder(prettyPrinted: true).encode(hashless)
+    try data.write(to: root.appending(path: "models/tiny/model.json"))
+
+    do {
+      let record = try await store.verify(id: "tiny")
+      XCTFail("a hashless record must not verify, got \(record)")
+    } catch ModelError.corruptModel {
+    } catch {
+      XCTFail("expected corruptModel, got \(error)")
+    }
+  }
+
   func testConcurrentInstallAttemptsProduceOneArtifact() async throws {
     let root = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }

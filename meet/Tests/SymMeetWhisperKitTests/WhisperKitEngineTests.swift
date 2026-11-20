@@ -235,15 +235,29 @@ final class WhisperKitEngineTests: XCTestCase {
 }
 
 /// Re-review N-3: the engine that skips the payload hash takes a `VerifiedModelRecord`, which only
-/// `ModelStore.verify` and `ModelStore.publish` create. A presence-only `ModelStore.list()` record is a
-/// different type and does not compile here; no runtime test can express that, so it is enforced by the
-/// type alone. The refusal tests below fabricate records with `@testable` and are refused before any model
-/// is loaded, so nothing is downloaded or read.
+/// `ModelStore.verify` creates. The initializer is fileprivate to ModelStore.swift, so a test cannot
+/// fabricate a record either: the refusal tests publish a real model into a store and verify it. They
+/// are refused before any model is loaded, so nothing is downloaded or read.
 final class WhisperKitEngineVerifiedInitTests: XCTestCase {
   private var tiny: ModelDescriptor { ModelCatalog.beta.descriptor(for: "tiny")! }
 
-  private func emptyStore(catalog: ModelCatalog = .beta) -> ModelStore {
-    ModelStore(root: FileManager.default.temporaryDirectory, catalog: catalog)
+  private func emptyStore(root: URL, catalog: ModelCatalog = .beta) -> ModelStore {
+    ModelStore(root: root, catalog: catalog)
+  }
+
+  /// A real record of `descriptor`: published under a fresh root into a store whose catalog holds
+  /// only that descriptor, then verified there. The root is removed afterwards; the engine refuses
+  /// before it reads anything, and the root is compared as a path only.
+  private func publishedRecord(_ descriptor: ModelDescriptor) async throws -> VerifiedModelRecord {
+    let root = FileManager.default.temporaryDirectory.appending(
+      path: "refusal-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = ModelStore(root: root, catalog: ModelCatalog(descriptors: [descriptor]))
+    let staging = try await store.prepareDownload(for: descriptor.id)
+    let folder = staging.appending(path: "payload", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("weights".utf8).write(to: folder.appending(path: "weights.bin"))
+    return try await store.publish(descriptor.id, from: staging)
   }
 
   /// A record whose descriptor differs from the catalog's: the engine would load other files.
@@ -255,9 +269,9 @@ final class WhisperKitEngineVerifiedInitTests: XCTestCase {
       expectedSHA256: base.expectedSHA256, upstreamRevision: "some-other-revision",
       supportedArchitectures: base.supportedArchitectures)
     do {
+      let record = try await publishedRecord(altered)
       _ = try await WhisperKitEngine(
-        verified: VerifiedModelRecord(descriptor: altered, installedAt: nil, sha256: nil),
-        modelStore: emptyStore())
+        verified: record, modelStore: emptyStore(root: record.root))
       XCTFail("a descriptor that differs from the catalog must not load")
     } catch WhisperKitEngineError.modelUnavailable {
     } catch {
@@ -274,9 +288,9 @@ final class WhisperKitEngineVerifiedInitTests: XCTestCase {
       expectedSHA256: base.expectedSHA256, upstreamRevision: base.upstreamRevision,
       supportedArchitectures: base.supportedArchitectures)
     do {
+      let record = try await publishedRecord(unknown)
       _ = try await WhisperKitEngine(
-        verified: VerifiedModelRecord(descriptor: unknown, installedAt: nil, sha256: nil),
-        modelStore: emptyStore())
+        verified: record, modelStore: emptyStore(root: record.root))
       XCTFail("a model the catalog does not know must not load")
     } catch WhisperKitEngineError.modelUnavailable {
     } catch {
@@ -290,13 +304,82 @@ final class WhisperKitEngineVerifiedInitTests: XCTestCase {
       id: "tiny", engineID: "parakeet", displayName: "Tiny", source: "test", license: "MIT",
       expectedSizeBytes: 1, upstreamRevision: "parakeet-tiny", supportedArchitectures: ["arm64"])
     do {
+      let record = try await publishedRecord(parakeet)
       _ = try await WhisperKitEngine(
-        verified: VerifiedModelRecord(descriptor: parakeet, installedAt: nil, sha256: nil),
-        modelStore: emptyStore(catalog: ModelCatalog(descriptors: [parakeet])))
+        verified: record,
+        modelStore: emptyStore(root: record.root, catalog: ModelCatalog(descriptors: [parakeet])))
       XCTFail("a model of another engine must not load")
     } catch WhisperKitEngineError.unsupportedModel {
     } catch {
       XCTFail("expected unsupportedModel, got \(error)")
     }
+  }
+}
+
+/// Records the store root each load was asked to read. Stands in for WhisperKit, so no model loads.
+private actor LoadRecorder {
+  private(set) var folders: [URL] = []
+
+  func load(_ descriptor: ModelDescriptor, _ root: URL) -> any WhisperKitTranscribing {
+    folders.append(root)
+    return StubTranscriber()
+  }
+}
+
+/// Re-review R-2: the verified record names the store root whose payload was hashed, and the
+/// engine loads only from that root. A record from store A must not load store B's unhashed files.
+final class WhisperKitEngineRootBindingTests: XCTestCase {
+  private var base: URL!
+
+  override func setUpWithError() throws {
+    base = FileManager.default.temporaryDirectory.appending(
+      path: "root-binding-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+  }
+
+  override func tearDownWithError() throws {
+    try? FileManager.default.removeItem(at: base)
+  }
+
+  /// Publishes a `tiny` model with the given payload bytes into `store` and returns its record.
+  private func installTiny(into store: ModelStore, payload: String) async throws -> VerifiedModelRecord {
+    let staging = try await store.prepareDownload(for: "tiny")
+    let folder = staging.appending(path: "payload", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data(payload.utf8).write(to: folder.appending(path: "weights.bin"))
+    return try await store.publish("tiny", from: staging)
+  }
+
+  func testARecordFromAnotherStoreRootIsRefusedBeforeAnyLoad() async throws {
+    let storeA = ModelStore(root: base.appending(path: "a"))
+    let storeB = ModelStore(root: base.appending(path: "b"))
+    let record = try await installTiny(into: storeA, payload: "weights-a")
+    _ = try await installTiny(into: storeB, payload: "weights-b")
+    let recorder = LoadRecorder()
+    let loader: WhisperKitEngine.TranscriberLoader = { descriptor, root in
+      await recorder.load(descriptor, root)
+    }
+    do {
+      _ = try await WhisperKitEngine(verified: record, modelStore: storeB, load: loader)
+      XCTFail("a record that hashed store A must not load from store B")
+    } catch WhisperKitEngineError.modelUnavailable {
+    } catch {
+      XCTFail("expected modelUnavailable, got \(error)")
+    }
+    let loaded = await recorder.folders
+    XCTAssertEqual(loaded, [], "nothing is loaded from a root the record did not hash")
+  }
+
+  func testARecordLoadsFromTheRootThatHashedIt() async throws {
+    let store = ModelStore(root: base.appending(path: "a"))
+    let record = try await installTiny(into: store, payload: "weights-a")
+    let recorder = LoadRecorder()
+    let loader: WhisperKitEngine.TranscriberLoader = { descriptor, root in
+      await recorder.load(descriptor, root)
+    }
+    _ = try await WhisperKitEngine(verified: record, modelStore: store, load: loader)
+    let loaded = await recorder.folders.map { $0.standardizedFileURL.path }
+    let expected = await store.root.standardizedFileURL.path
+    XCTAssertEqual(loaded, [expected], "the load reads the root the record hashed")
   }
 }

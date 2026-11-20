@@ -64,38 +64,59 @@ public actor WhisperKitEngine: TranscriptionEngine {
     } catch {
       throw WhisperKitEngineError.modelUnavailable
     }
-    self.transcriber = try await Self.loadTranscriber(
-      descriptor: record.descriptor, modelStore: modelStore)
+    self.transcriber = try await Self.checkedTranscriber(
+      verified: record, modelStore: modelStore, load: Self.loadWhisperKit)
     self.modelID = modelID
   }
 
   /// Loads a model without hashing the payload again. The parameter is the proof of the check: a
-  /// ``VerifiedModelRecord``, which only `ModelStore.verify` and `ModelStore.publish` create, so an
-  /// id nobody verified cannot be passed and a presence-only `ModelStore.list()` record does not
-  /// compile here. A job that checked the model at its start uses this so the check runs once per job.
+  /// ``VerifiedModelRecord``, which only `ModelStore.verify` creates, so an id nobody verified
+  /// cannot be passed and a presence-only `ModelStore.list()` record does not compile here. A job
+  /// that checked the model at its start uses this so the check runs once per job.
   ///
-  /// The record names a descriptor, and the engine loads the files that descriptor selects, so the
-  /// descriptor is checked against the store's catalog before anything loads: a descriptor the
-  /// catalog does not know, or one that differs from the catalog's, fails as
-  /// ``WhisperKitEngineError/modelUnavailable``. A model that is missing or changed after the check
-  /// fails the same way.
+  /// The engine loads only from the root the record hashed. The store passed here must have that
+  /// same root (compared resolved and standardized), and the record's descriptor must equal the
+  /// store's catalog entry. Otherwise the call fails as ``WhisperKitEngineError/modelUnavailable``
+  /// before anything loads. A payload changed after the check is not detected here: the engine
+  /// does not hash it again.
   public init(verified record: VerifiedModelRecord, modelStore: ModelStore = ModelStore()) async throws {
-    guard await modelStore.catalog.descriptor(for: record.descriptor.id) == record.descriptor else {
-      throw WhisperKitEngineError.modelUnavailable
-    }
-    self.transcriber = try await Self.loadTranscriber(
-      descriptor: record.descriptor, modelStore: modelStore)
+    self.transcriber = try await Self.checkedTranscriber(
+      verified: record, modelStore: modelStore, load: Self.loadWhisperKit)
     self.modelID = record.descriptor.id
   }
 
-  private static func loadTranscriber(
-    descriptor: ModelDescriptor, modelStore: ModelStore
+  /// Loads the upstream transcriber for a descriptor from a store root. Injected by tests.
+  internal typealias TranscriberLoader =
+    @Sendable (ModelDescriptor, URL) async throws -> any WhisperKitTranscribing
+
+  /// The checks every verified path shares, then the load. Nothing loads before they pass.
+  private static func checkedTranscriber(
+    verified record: VerifiedModelRecord, modelStore: ModelStore, load: TranscriberLoader
   ) async throws -> any WhisperKitTranscribing {
-    guard descriptor.engineID == "whisperkit" else {
+    guard await modelStore.catalog.descriptor(for: record.descriptor.id) == record.descriptor else {
+      throw WhisperKitEngineError.modelUnavailable
+    }
+    guard record.descriptor.engineID == "whisperkit" else {
       throw WhisperKitEngineError.unsupportedModel
     }
+    // The bytes that were hashed are at the record's root. A store with another root would load
+    // another folder's files, which no check covered (re-review R-2).
+    guard sameLocation(record.root, await modelStore.root) else {
+      throw WhisperKitEngineError.modelUnavailable
+    }
+    return try await load(record.descriptor, record.root)
+  }
 
-    let root = await modelStore.root
+  /// The same folder once symlinks are resolved and the path is standardized.
+  private static func sameLocation(_ lhs: URL, _ rhs: URL) -> Bool {
+    lhs.resolvingSymlinksInPath().standardizedFileURL.path
+      == rhs.resolvingSymlinksInPath().standardizedFileURL.path
+  }
+
+  /// The production loader: WhisperKit from the payload folder under `root`.
+  private static func loadWhisperKit(
+    _ descriptor: ModelDescriptor, _ root: URL
+  ) async throws -> any WhisperKitTranscribing {
     let modelFolder = root.appending(path: descriptor.id, directoryHint: .isDirectory)
       .appending(path: "payload", directoryHint: .isDirectory)
     let config = WhisperKitConfig(
@@ -113,6 +134,16 @@ public actor WhisperKitEngine: TranscriptionEngine {
       throw WhisperKitEngineError.modelUnavailable
     }
     return WhisperKitTranscriberAdapter(whisperKit: whisperKit)
+  }
+
+  /// Test seam: the verified initializer with an injected loader, so a test sees which root the
+  /// engine would load from. The same checks as the public initializer run before the loader.
+  internal init(
+    verified record: VerifiedModelRecord, modelStore: ModelStore, load: @escaping TranscriberLoader
+  ) async throws {
+    self.transcriber = try await Self.checkedTranscriber(
+      verified: record, modelStore: modelStore, load: load)
+    self.modelID = record.descriptor.id
   }
 
   /// Test seam: builds the engine around a stubbed upstream transcriber so

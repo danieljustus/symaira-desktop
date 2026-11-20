@@ -54,6 +54,31 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
         try await backend.discardDamagedModel()  // nothing there: no error
     }
 
+    /// Every spelling of a verified-initializer call: `WhisperKitEngine(`, `WhisperKitEngine.init(`,
+    /// `Self(` and a bare or `.init(` call, with any whitespace or line break. A declaration has
+    /// `verified record:` and so does not match.
+    static let verifiedCallPattern =
+        #"\b(?:WhisperKitEngine|Self)\s*(?:\.\s*init\s*)?\(\s*verified\s*:|\binit\s*\(\s*verified\s*:"#
+
+    /// Re-review MIN-2: every spelling of the verified call is matched, including `Self(` and a bare
+    /// `.init(`, with whitespace and line breaks between the tokens.
+    func testTheScanPatternCatchesEverySpellingOfTheVerifiedCall() throws {
+        let pattern = try NSRegularExpression(pattern: Self.verifiedCallPattern)
+        let spellings = [
+            "WhisperKitEngine(verified: record, modelStore: store)",
+            "try await WhisperKitEngine(\n    verified: record, modelStore: store)",
+            "WhisperKitEngine.init(verified: record)",
+            "WhisperKitEngine . init ( verified : record )",
+            "Self(verified: record, modelStore: store)",
+            "let engine = try await .init(verified: record, modelStore: store)",
+            "init(verified: record, modelStore: store)",
+        ]
+        for text in spellings {
+            let hits = pattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
+            XCTAssertEqual(hits, 1, "not caught: \(text)")
+        }
+    }
+
     /// Re-review N-3: the engine that skips the payload hash is built only from the record a
     /// verification returned. Only the backend may call the initializer, so a caller cannot pass
     /// an id nobody verified. The scan covers every Swift source of the app and of the meet package.
@@ -62,8 +87,7 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         // Every spelling of the call: the type name, the initializer name, any whitespace or line
         // break between the tokens. Counted per match, so a second call in the same file counts too.
-        let pattern = try NSRegularExpression(
-            pattern: #"\bWhisperKitEngine\s*(?:\.\s*init\s*)?\(\s*verified\s*:"#)
+        let pattern = try NSRegularExpression(pattern: Self.verifiedCallPattern)
         var scanned = 0
         var calls: [String] = []
         for folder in ["Sources", "meet/Sources"] {

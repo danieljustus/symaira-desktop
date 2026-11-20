@@ -1,6 +1,30 @@
 import CryptoKit
 import Foundation
 
+/// The proof that `ModelStore` hashed a model's payload and found it intact, and the store root it
+/// hashed. Only `ModelStore.verify` creates one (`publish` ends in a verify). The initializer is
+/// `fileprivate` to this file, so no other code can build one, not even inside SymMeetCore. The type
+/// is not `Codable`, and `ModelStore.list()` returns presence-only `ModelRecord`s. The verified
+/// initializer of `WhisperKitEngine` takes this type, so a `list()` record does not compile there.
+public struct VerifiedModelRecord: Equatable, Sendable {
+  public let descriptor: ModelDescriptor
+  public let installedAt: Date?
+  /// The SHA-256 that `verify` compared with the payload. A record without one is never created.
+  public let sha256: String?
+  /// The store root whose payload was hashed. The engine loads only from this root (re-review R-2).
+  public let root: URL
+
+  /// Always installed: a record of a model that failed the check is never created.
+  public var status: ModelStatus { .installed }
+
+  fileprivate init(descriptor: ModelDescriptor, installedAt: Date?, sha256: String, root: URL) {
+    self.descriptor = descriptor
+    self.installedAt = installedAt
+    self.sha256 = sha256
+    self.root = root
+  }
+}
+
 public actor ModelStore {
   public let root: URL
   public let catalog: ModelCatalog
@@ -94,16 +118,17 @@ public actor ModelStore {
     guard FileManager.default.fileExists(atPath: payload.path) else {
       throw ModelError.corruptModel
     }
-    if let storedSHA = metadata.sha256 {
-      let computedSHA = try sha256OfDirectory(at: payload)
-      guard computedSHA == storedSHA else {
-        throw ModelError.corruptModel
-      }
+    // A record without its hash was never hashed (re-review MIN-3): it cannot be verified.
+    guard let storedSHA = metadata.sha256 else { throw ModelError.corruptModel }
+    let computedSHA = try sha256OfDirectory(at: payload)
+    guard computedSHA == storedSHA else {
+      throw ModelError.corruptModel
     }
     return VerifiedModelRecord(
       descriptor: descriptor,
       installedAt: metadata.installedAt,
-      sha256: metadata.sha256)
+      sha256: storedSHA,
+      root: root)
   }
 
   public func markInUse(_ id: String) throws {

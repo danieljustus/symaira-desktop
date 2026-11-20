@@ -257,6 +257,15 @@ jobs:
           cargo test --workspace --all-features --locked --no-fail-fast
           cargo test --workspace --doc --all-features --locked
 
+      # The shipped build has default features (no embedded memory). The
+      # workspace run above is --all-features, so this step covers the default
+      # configuration that users get.
+      - name: Test the default feature configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p symdesk-service -p symdesk-core -p symdesk-contacts -p symdesk-cli --locked --no-fail-fast
+
       - name: Run native vault write differential
         shell: bash
         run: make vault-write-differential

@@ -270,13 +270,10 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
     let stop = Arc::new(AtomicBool::new(false));
     let mut options = options;
     options.cancel = Some(Arc::clone(&stop));
-    let (outcome, reason) = bounded_run(
-        &options,
-        &pipeline,
-        &stop,
-        &config.cancelled,
-        Duration::from_secs(u64::try_from(deadline_seconds).unwrap_or(0)),
-    );
+    let deadline_at = Instant::now() + Duration::from_secs(u64::try_from(deadline_seconds).unwrap_or(0));
+    let (outcome, reason) = bounded_run(&stop, &config.cancelled, deadline_at, || {
+        run(&options, &pipeline)
+    });
     if let Some(error) = outcome.error.as_deref()
         && reason.is_none()
     {
@@ -307,20 +304,28 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
     encoded(&result)
 }
 
+/// Sets a flag when dropped.
+struct RaiseOnDrop<'a>(&'a AtomicBool);
+
+impl Drop for RaiseOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Runs the import until it ends or stops early. The stop flag `stop` is raised
 /// when the server is cancelled (`server`: a write failed or input could not be
 /// read) or when `deadline` has passed. Returns the outcome and, when the import
 /// stopped because of that flag, why (`"cancelled"` or `"deadline"`).
+/// A panic in the import propagates to the caller once the monitor has ended.
 fn bounded_run(
-    options: &Options,
-    pipeline: &Pipeline,
     stop: &Arc<AtomicBool>,
     server: &AtomicBool,
-    deadline: Duration,
+    deadline_at: Instant,
+    run_import: impl FnOnce() -> RunOutcome,
 ) -> (RunOutcome, Option<&'static str>) {
     let finished = AtomicBool::new(false);
     let expired = AtomicBool::new(false);
-    let started = Instant::now();
     thread::scope(|scope| {
         scope.spawn(|| {
             while !finished.load(Ordering::SeqCst) {
@@ -328,7 +333,7 @@ fn bounded_run(
                     stop.store(true, Ordering::SeqCst);
                     return;
                 }
-                if started.elapsed() >= deadline {
+                if Instant::now() >= deadline_at {
                     expired.store(true, Ordering::SeqCst);
                     stop.store(true, Ordering::SeqCst);
                     return;
@@ -336,8 +341,10 @@ fn bounded_run(
                 thread::sleep(Duration::from_millis(20));
             }
         });
-        let outcome = run(options, pipeline);
-        finished.store(true, Ordering::SeqCst);
+        // Ends the monitor on every exit from this closure, a panic included;
+        // `thread::scope` joins the monitor before it propagates the panic.
+        let _release_monitor = RaiseOnDrop(&finished);
+        let outcome = run_import();
         let interrupted = outcome
             .error
             .as_deref()
@@ -353,4 +360,52 @@ fn bounded_run(
         });
         (outcome, reason)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        panic::{AssertUnwindSafe, catch_unwind},
+        sync::mpsc,
+    };
+
+    use symdesk_ingest::paperless_run::Stats;
+
+    use super::*;
+
+    /// A panic inside the import ends the call promptly: the monitor does not
+    /// wait for the deadline, and the next call runs normally.
+    #[test]
+    fn a_panicking_import_releases_the_monitor_before_the_deadline() {
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let stop = Arc::new(AtomicBool::new(false));
+            let server = Arc::new(AtomicBool::new(false));
+            let far = Instant::now() + Duration::from_secs(3600);
+            let panicked = catch_unwind(AssertUnwindSafe(|| {
+                bounded_run(&stop, &server, far, || -> RunOutcome {
+                    panic!("import panicked")
+                })
+            }));
+            let next = bounded_run(&stop, &server, far, || RunOutcome {
+                stats: Some(Stats::default()),
+                error: None,
+            });
+            let _ = sender.send((panicked.is_err(), next.0.stats.is_some()));
+        });
+        let (panicked, next_answered) = receiver
+            .recv_timeout(Duration::from_secs(10))
+            .expect("bounded_run did not return within 10 s of its import panicking");
+        assert!(panicked, "the panic reached the caller");
+        assert!(next_answered, "the next import ran after the panic");
+    }
+
+    /// The bounds the import contract states: a download and a default call
+    /// deadline of an hour, a six-hour cap, and the OCR bound of the MCP path.
+    #[test]
+    fn default_bounds_are_pinned() {
+        assert_eq!(DEFAULT_DEADLINE_SECONDS, 3600);
+        assert_eq!(MAX_DEADLINE_SECONDS, 21_600);
+        assert_eq!(symdesk_ingest::paperless::DOWNLOAD_TIMEOUT, Duration::from_secs(600));
+    }
 }

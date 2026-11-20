@@ -7,9 +7,9 @@ mod paperless_tool;
 mod pdf;
 #[cfg(test)]
 mod pdf_tests;
+pub(crate) mod read;
 #[cfg(test)]
 mod serve_tests;
-pub(crate) mod read;
 mod service_tools;
 mod strict;
 pub(crate) mod write;

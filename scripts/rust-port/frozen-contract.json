@@ -696,7 +696,7 @@
     },
     "cargo test -p symdesk-ingest --locked": {
       "ignored": 0,
-      "passed": 74,
+      "passed": 81,
       "retries": 4
     },
     "cargo test -p symdesk-ingest --test barcode_contracts --locked": {

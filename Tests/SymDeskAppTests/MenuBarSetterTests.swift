@@ -2,11 +2,12 @@ import XCTest
 
 @testable import SymDesk
 
-/// The `isInserted` setter of the menu bar item must be idempotent: SwiftUI
-/// calls it with `false` on every reconcile of an item that is not inserted,
-/// and a write (even of the same value) re-evaluates the `App` body, which
-/// reconciles again. Before the fix this pinned the main thread at 100 %
-/// with the default settings (A2.3 review, CPU spin).
+/// The `isInserted` setter of the menu bar item must not write on a no-op:
+/// SwiftUI calls it with `false` on every reconcile of an item that is not
+/// inserted, and a write (even of the same value) re-evaluates the `App` body.
+/// This is defence in depth against that write loop. It is not the CPU fix:
+/// the measured spin (A2.3 review) came from focused scene values, and the
+/// setter guard alone still spun at 88-97 % (`docs/one-app/screens.md`, "CPU spin").
 final class MenuBarSetterTests: XCTestCase {
     private func write(inserted: Bool, recording: Bool = false, dictation: Bool = false, current: Bool) -> Bool? {
         LifecyclePolicy.menuBarSettingWrite(

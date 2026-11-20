@@ -39,7 +39,7 @@ struct AreaSwitcher: View {
 /// them, and a changed one re-evaluates the whole `App` body (commands
 /// included). A `Binding(get:set:)` or a closure is new on every evaluation, so
 /// publishing one makes every evaluation look like a change and the scene
-/// re-evaluates in a loop at 100 % CPU (A2.3 fix, `docs/one-app/screens.md`).
+/// re-evaluates in a loop at 100 % CPU (`docs/one-app/screens.md`, "CPU spin").
 /// This type compares by `selected` only; `select` must act through state or
 /// reference types, never on a captured snapshot.
 struct FocusedSelection<Value: Hashable>: Equatable {

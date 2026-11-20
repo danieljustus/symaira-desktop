@@ -1,9 +1,12 @@
 //! Canonical Go PDF tool handlers; filesystem/process policy stays in pdfops.
 //!
 //! The symingest names (`split_pdf`, `merge_pdf`, `rotate_pdf`) are the same
-//! tools with their own argument names. A call that uses one of those names
-//! keeps its paths in the configured vault: Go accepted any path, and the server
-//! does not widen what an agent can read or write.
+//! tools with their own argument names. Go accepted any path for them, and the
+//! server does not widen what an agent can read or write: a call that names one
+//! of those tools keeps its paths in the configured vault whatever argument names
+//! it uses, and so does a call that uses a symingest argument name. The canonical
+//! `desk_*` names keep the symdesk rule: their paths are used as given, unless the
+//! call uses a symingest argument name.
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json, value::RawValue};
@@ -154,7 +157,9 @@ const LEGACY_SYNONYMS: [(&str, &str, &str); 6] = [
 const INGEST_KEY: &str = "ingest";
 
 /// A call with its symingest names read as synonyms: the arguments in the
-/// symdesk names, whether the call used a symingest name, and the flag.
+/// symdesk names, whether the call keeps its paths in the vault (`legacy`), and
+/// the flag. `legacy` is set by a legacy tool name, by a legacy argument name, or
+/// by the `ingest` flag.
 struct Shape {
     raw: Option<String>,
     legacy: bool,
@@ -162,12 +167,13 @@ struct Shape {
 }
 
 /// A value given under both names must agree, as the symdesk and symingest
-/// names of the same argument: the same value twice is accepted.
-fn shape(name: &str, raw: Option<&str>) -> Result<Shape, String> {
+/// names of the same argument: the same value twice is accepted. `legacy_tool`
+/// is whether the tool was called by a legacy name.
+fn shape(name: &str, raw: Option<&str>, legacy_tool: bool) -> Result<Shape, String> {
     let Some(text) = raw.filter(|text| text.trim_start().starts_with('{')) else {
         return Ok(Shape {
             raw: raw.map(str::to_owned),
-            legacy: false,
+            legacy: legacy_tool,
             ingest: false,
         });
     };
@@ -182,7 +188,7 @@ fn shape(name: &str, raw: Option<&str>) -> Result<Shape, String> {
             })
             .map(|(_, token)| token.get().to_owned())
     };
-    let mut legacy = false;
+    let mut legacy = legacy_tool;
     let mut renamed: Vec<(&str, String)> = Vec::new();
     let mut dropped: Vec<&str> = Vec::new();
     for (legacy_key, canonical_key) in LEGACY_SYNONYMS
@@ -255,9 +261,14 @@ fn member(key: &str, token: &str) -> String {
     format!("{}:{token}", serde_json::to_string(key).unwrap_or_default())
 }
 
-pub(super) fn call(name: &str, raw: Option<&str>, config: &ServerConfig) -> Result<Value, String> {
-    let name = canonical_name(name).ok_or_else(|| format!("Unknown tool: {name}"))?;
-    let shape = shape(name, raw)?;
+pub(super) fn call(
+    called: &str,
+    raw: Option<&str>,
+    config: &ServerConfig,
+) -> Result<Value, String> {
+    let name = canonical_name(called).ok_or_else(|| format!("Unknown tool: {called}"))?;
+    // The tool name that was called decides the containment, not only the argument names.
+    let shape = shape(name, raw, name != called)?;
     let mut args = arguments(name, shape.raw.as_deref())?;
     let tools = Tools::default();
     let ctx = &config.pdf_context;

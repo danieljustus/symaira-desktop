@@ -1059,6 +1059,148 @@ fn legacy_split_pdf_without_output_dir_writes_next_to_the_input() {
     finish_clean(session);
 }
 
+/// A legacy tool name keeps its paths in the vault whatever argument names the
+/// call uses: the symdesk names on `split_pdf`, `merge_pdf` and `rotate_pdf` are
+/// refused outside the vault, `..` included, and nothing is written there.
+#[test]
+fn legacy_tool_names_with_symdesk_arguments_keep_their_paths_in_the_vault() {
+    let fixture = Fixture::new("ingest-legacy-tool-symdesk-args");
+    fs::create_dir_all(&fixture.vault).expect("vault");
+    let outside = fixture.cwd().join("outside.pdf");
+    fs::write(&outside, pdf(3)).expect("outside pdf");
+    // The same file, reached through the vault and a `..` element.
+    let through_dots = format!("{}/../cwd/outside.pdf", text(&fixture.vault));
+    let parts = fixture.cwd().join("parts");
+    let out = fixture.cwd().join("out.pdf");
+    let mut session = fixture.write();
+    let mut cases = vec![
+        (
+            "merge_pdf",
+            json!({"inputs": [text(&outside), text(&outside)], "output": text(&out)}),
+        ),
+        (
+            "rotate_pdf",
+            json!({"input": text(&outside), "output": text(&out), "degrees": 90}),
+        ),
+    ];
+    if pdf_tools_installed() {
+        cases.extend([
+            (
+                "split_pdf",
+                json!({"input": text(&outside), "at": "1", "output_dir": text(&parts)}),
+            ),
+            ("split_pdf", json!({"input": text(&outside), "at": "1"})),
+            (
+                "split_pdf",
+                json!({"input": through_dots, "at": "1", "output_dir": text(&parts)}),
+            ),
+        ]);
+    }
+    for (name, arguments) in cases {
+        let message = failed(&mut session, name, arguments);
+        assert!(
+            message.contains("must be inside the configured vault"),
+            "{name}: {message}"
+        );
+    }
+    assert!(!parts.exists(), "nothing was written outside the vault");
+    assert!(!out.exists(), "nothing was written outside the vault");
+    finish_clean(session);
+}
+
+/// With the symdesk names, a legacy tool name works inside the vault. Without
+/// `output_dir` its `split_pdf` writes `<input without extension>.parts`, the
+/// directory symingest used, inside the vault.
+#[test]
+fn legacy_tool_names_with_symdesk_arguments_work_inside_the_vault() {
+    let fixture = Fixture::new("ingest-legacy-tool-symdesk-inside");
+    let input = vault_pdf(&fixture, "doc.pdf", 3);
+    let other = vault_pdf(&fixture, "other.pdf", 2);
+    let mut session = fixture.write();
+    if pdf_tools_installed() {
+        let explicit = fixture.vault.join("explicit");
+        let split = ok(
+            &mut session,
+            "split_pdf",
+            json!({"input": text(&input), "at": "1", "output_dir": text(&explicit)}),
+        );
+        assert_eq!(
+            split["parts"].as_array().expect("parts").len(),
+            2,
+            "{split}"
+        );
+
+        let split = ok(
+            &mut session,
+            "split_pdf",
+            json!({"input": text(&input), "at": "2"}),
+        );
+        let outputs = split["parts"].as_array().expect("parts");
+        assert_eq!(outputs.len(), 2, "{split}");
+        let directory = fixture.vault.join("doc.parts");
+        for part in outputs {
+            assert!(
+                Path::new(part.as_str().unwrap()).starts_with(&directory),
+                "{part}"
+            );
+        }
+
+        let merged = fixture.vault.join("merged.pdf");
+        let merge = ok(
+            &mut session,
+            "merge_pdf",
+            json!({"inputs": [text(&input), text(&other)], "output": text(&merged)}),
+        );
+        assert_eq!(merge, json!({"output": text(&merged)}));
+        assert_eq!(page_count(&fixture, &merged), 5);
+
+        let rotated = fixture.vault.join("rotated.pdf");
+        ok(
+            &mut session,
+            "rotate_pdf",
+            json!({"input": text(&input), "output": text(&rotated), "degrees": 90}),
+        );
+        assert_eq!(page_count(&fixture, &rotated), 3);
+    } else {
+        without_pdf_tools(
+            &mut session,
+            "split_pdf",
+            json!({"input": text(&input), "at": "1"}),
+        );
+    }
+    finish_clean(session);
+}
+
+/// The canonical `desk_*` names keep their rules: with the symdesk arguments a
+/// path outside the vault is used as given, as before; a legacy argument name on
+/// a canonical name keeps the vault rule, as before.
+#[test]
+fn canonical_pdf_names_keep_their_containment_rules() {
+    let fixture = Fixture::new("ingest-canonical-pdf-containment");
+    let outside = fixture.cwd().join("outside.pdf");
+    fs::write(&outside, pdf(2)).expect("outside pdf");
+    let rotated = fixture.cwd().join("rotated.pdf");
+    let mut session = fixture.write();
+    let arguments = json!({"input": text(&outside), "output": text(&rotated), "degrees": 90});
+    if pdf_tools_installed() {
+        let outcome = ok(&mut session, "desk_rotate_pdf", arguments);
+        assert_eq!(outcome, json!({"output": text(&rotated)}));
+        assert_eq!(page_count(&fixture, &rotated), 2);
+    } else {
+        without_pdf_tools(&mut session, "desk_rotate_pdf", arguments);
+    }
+    let message = failed(
+        &mut session,
+        "desk_rotate_pdf",
+        json!({"input_path": text(&outside), "output_path": text(&fixture.cwd().join("x.pdf")), "degrees": 90}),
+    );
+    assert!(
+        message.contains("must be inside the configured vault"),
+        "{message}"
+    );
+    finish_clean(session);
+}
+
 // ---------------------------------------------------------- import_paperless
 
 fn paperless(documents: &[(i64, &str, &str)]) -> PaperlessFake {

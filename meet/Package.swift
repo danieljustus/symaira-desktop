@@ -15,10 +15,8 @@ let package = Package(
     .library(name: "SymMeetWhisperKit", targets: ["SymMeetWhisperKit"]),
     .library(name: "SymMeetSpeakerKit", targets: ["SymMeetSpeakerKit"]),
     .library(name: "SymMeetParakeet", targets: ["SymMeetParakeet"]),
-    .executable(name: "symmeet", targets: ["symmeet"]),
   ],
   dependencies: [
-    .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     .package(url: "https://github.com/argmaxinc/argmax-oss-swift", exact: "1.1.1"),
     .package(url: "https://github.com/danieljustus/symaira-corekit.git", exact: "0.23.0"),
     // Pinned to 0.18.3 (revision c8b41f98eae668794dd0083bbe028fe7e6585051); Apache-2.0.
@@ -65,33 +63,12 @@ let package = Package(
       ],
       resources: [.copy("THIRD_PARTY_NOTICES.md")]
     ),
-    .executableTarget(
-      name: "symmeet",
-      dependencies: [
-        "SymMeetCore",
-        "SymMeetCapture",
-        "SymMeetMCP",
-        "SymMeetWhisperKit",
-        "SymMeetSpeakerKit",
-        .product(name: "ArgumentParser", package: "swift-argument-parser"),
-        .product(name: "SymairaUpdateCheck", package: "symaira-corekit"),
-      ],
-      exclude: ["Info.plist"],
-      linkerSettings: [
-        .unsafeFlags([
-          "-Xlinker", "-sectcreate",
-          "-Xlinker", "__TEXT",
-          "-Xlinker", "__info_plist",
-          "-Xlinker", "Sources/symmeet/Info.plist",
-        ]),
-      ]
-    ),
     .testTarget(
       name: "SymMeetCoreTests",
       dependencies: ["SymMeetCore"],
       path: "Tests",
       exclude: [
-        "SymMeetCLITests", "SymMeetMCPTests", "SymMeetWhisperKitTests",
+        "SymMeetMCPTests", "SymMeetWhisperKitTests",
         "SymMeetCaptureTests", "SymMeetSpeakerKitTests", "SymDictationCoreTests",
         "SymMeetParakeetTests",
       ],
@@ -115,7 +92,6 @@ let package = Package(
         .product(name: "SymairaMCP", package: "symaira-corekit"),
       ]
     ),
-    .testTarget(name: "SymMeetCLITests", dependencies: ["SymMeetCore"]),
     .testTarget(name: "SymMeetWhisperKitTests", dependencies: ["SymMeetWhisperKit"]),
     .testTarget(
       name: "SymMeetSpeakerKitTests",

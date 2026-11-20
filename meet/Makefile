@@ -1,5 +1,3 @@
-BINARY := symmeet
-
 # Coverage floor enforced by scripts/coverage-report.sh (see `make coverage`).
 # Override per invocation: make coverage COVERAGE_FLOOR=60
 COVERAGE_FLOOR ?= 55

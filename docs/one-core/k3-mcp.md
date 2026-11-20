@@ -1,6 +1,6 @@
 # K3 — One MCP entry point with profiles
 
-Status: design inventory (package I3), implemented as package P7 on `umbau/p7-desk-alias`: the core `desk` alias, its universe and the `vault_health` rename are in `brain/`, operator notes in `brain/README.md` ("Document tools: the `desk` alias"). Desktop is unchanged. Base `8ef52ba83`. Contract: §10 step 4 "one MCP
+Status: design inventory (package I3), implemented as package P7 on `umbau/p7-desk-alias`: the core `desk` alias, its universe and the `vault_health` rename are in `brain/`, operator notes in `brain/README.md` ("Document tools: the `desk` alias"). Desktop is unchanged. Base `582b48ecf`. P7-fix (review findings) is on the same branch: it records the binary lookup order, the drift-group rule, the data-egress note and the minors. Contract: §10 step 4 "one MCP
 entry point", "exposure policy still decides what each agent profile may see, now
 including document tools, and call-time enforcement stays a separate layer behind a
 module boundary"; retained names `symdesk`, `symbrain`, all MCP tool names.
@@ -13,7 +13,7 @@ Make `symdesk mcp` a **bundled worker of the Brain gateway under a new core alia
 `brain/rust/symbrain-cli/src/mcp_cli.rs:406`): the gateway spawns
 `symdesk mcp` (read-only; `--allow-write` only when the profile explicitly asks for write
 tools), the document tools become catalog entries of alias `desk`, a closed universe
-(the 29/57 recorded names) is **default-deny with an explicit `tools_allow`**, and
+(the 29/57 recorded names plus the 8 room additions: 65) is **default-deny with an explicit `tools_allow`**, and
 nothing on the Desktop side changes (its tool list is byte-pinned). Do not link the MCP
 code in-process yet. Two concrete problems must be solved first: **(1) a hard name
 collision** — Desktop's `vault_health` and the credential vault's `health`
@@ -30,7 +30,7 @@ tools as ordinary MCP calls.
 * Profile = `brain/rust/symbrain-policy`: per-alias `ServerConfig { enabled, mode,
   tools_allow, tools_deny, command, args, url, access, tools_read, tools_write }`
   (`profile/mod.rs:66-96`). **Core aliases** (`CORE_SERVER_ALIASES`:
-  `vault, memory, skills, usage, operate, scope`, `constants.rs:14`) are evaluated
+  `vault, memory, skills, usage, operate, scope, desk`, `constants.rs:14`) are evaluated
   against closed tool universes/presets (`policy/presets.rs`, `policy/eval.rs`);
   everything else is a **foreign server** evaluated by filter (`policy/foreign.rs`):
   `access` read|write (default write), classification via `tools_read`/`tools_write` →
@@ -41,10 +41,7 @@ tools as ordinary MCP calls.
 * Backends (`mcp_cli.rs` `build_backends`): `vault` → `symvault serve --stdio --agent
   <a> --allow-locked` (`vault_child_args`, :319); bundled workers `operate`/`scope` → `<bin> serve`;
   foreign servers → `command`+`args` through `symbrain_broker::discover` (url-only
-  entries are skipped with a stderr warning). Binary search order: configured
-  `binary_path`, then for `symbrowse|symoperate|symscope` the directory of the running
-  executable (symlinks resolved), then `~/.symaira/bin`, then `PATH`
-  (`symbrain-broker/src/locate.rs:13-60`, `client.rs:81-110`). `env: None` means the child
+  entries are skipped with a stderr warning). Binary search order: for bundled workers (`symbrowse|symoperate|symscope|symdesk`) the configured `binary_path` override, then a verified `setup --from-source` build in `~/.symaira/bin`, then the directory of the running executable (symlinks resolved), then `PATH` (absolute entries only), and only last `~/.symaira/bin` (a stale managed copy never shadows the shipped or `PATH` copy). Other children (`symvault`, foreign servers) keep `~/.symaira/bin` ahead of `PATH` (`symbrain-broker/src/locate.rs`, `client.rs:81-110`). `env: None` means the child
   **inherits** the environment (`client.rs:235` clears only for `Some`).
 * Memory, skills, usage and activity are **not** children: `Gateway::with_memory_db`
   opens `symbrain_memory::Store` in-process at `resolve_db_path` (`lib.rs:149-170`,
@@ -99,9 +96,7 @@ tools as ordinary MCP calls.
   representative-recording,read-process,write-process,calls-process}.json`,
   `render/v2/symdesk-tools.json`; replay counts `mcp_protocol 2, mcp_calls 3,
   mcp_write 3, mcp_representative 3`; `provenance.json` `surface_counts.symdesk_mcp_tools
-  = 57`. **The additions mechanism for MCP does not exist**: `docs/rust-port/mcp-additions.md`
-  is absent (`git ls-files | grep -i additions` → only `cli-additions.*`). The plan
-  must not add or rename a Desktop tool; everything below is gateway-side.
+  = 57`. **The additions mechanism for MCP exists** (verified at `582b48ecf`): `crates/symdesk-cli/src/mcp/assets/tools-additions.json` (schema 1, 8 `room_*` entries: 4 read-only, 4 write) and `docs/rust-port/mcp-additions.md`. The recorded 29/57 catalogs stay byte-pinned. The 4 read-only additions are advertised without `--allow-write`, and the 4 write additions with it. The plan must not add or rename a Desktop tool; everything below is gateway-side.
 
 ## 4. How a profile exposes document tools
 
@@ -250,15 +245,15 @@ Interaction with K1–K4:
   unified release exists** (the `symbrowse` entry pins sha256 of a *published* release,
   `manifest-drift.yml`; inventory risk 8), and before K3 ships the `desk` worker lookup
   next to `symbrain`, otherwise a user who lost the managed download has no `symdesk`.
-  Until then `symdesk` keeps its manifest entry and works as a PATH/managed child.
+  R4 has landed (`adac36fa7`, before P7): `symdesk` is no longer in `manifest.json` and is a bundled sibling worker (`BUNDLED_WORKERS` in `locate.rs`).
 
 ## 9. Frozen-catalog constraints, summarised
 
 | Side | Constraint | Consequence |
 |---|---|---|
-| Desktop | tools/list bytes (29/57), counts in `provenance.json` and `frozen-contract.json`, no MCP-additions mechanism | no Desktop MCP change in K3; gateway adapts |
+| Desktop | tools/list bytes (29/57), counts in `provenance.json` and `frozen-contract.json`, MCP additions declared in `tools-additions.json` (8 room tools; the 29/57 catalogs unchanged) | no Desktop MCP change in K3; gateway adapts |
 | Brain | `policy/catalog/gateway/mcp/cli/init` oracles are sealed; none contains alias `desk` | adding `SERVER_DESK`, a universe and an evaluator arm is additive; tests for it go into **new** files/registry groups, not into sealed fixtures |
-| Brain | `CORE_SERVER_ALIASES` is a fixed `[&str; 6]` used for canonical alias order (`profile/mod.rs:42-61`) | extend to 7; verify `profile show` / `init` bytes unchanged (default profiles do not name `desk`) |
+| Brain | `CORE_SERVER_ALIASES` is `[&str; 7]` since P7 (`desk` appended), used for canonical alias order (`profile/mod.rs:42-61`) | `profile show` / `init` bytes verified unchanged (default profiles do not name `desk`) |
 | Both | `initialize`/`serverInfo` of the gateway is sealed (`gateway_cases.json`) | desk tools appear only in `tools/list`; no change to `initialize` |
 
 ## 10. Verification plan for the K3 slices

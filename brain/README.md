@@ -389,21 +389,31 @@ is a security decision, not a config tweak.
 
 ### Document tools: the `desk` alias
 
-`[servers.desk]` exposes Symaira Desktop's document tools through the same gateway. `symbrain mcp` starts the bundled `symdesk mcp` worker when the profile enables `desk` (lookup: the copy beside `symbrain`, then `PATH`, then `~/.symaira/bin`; `servers.desk.binary_path` overrides it). Like Operate and Scope, enabling `desk` grants no tool: each tool must be listed in `tools_allow` under its gateway-side name.
+`[servers.desk]` exposes Symaira Desktop's document tools through the same gateway. `symbrain mcp` starts the bundled `symdesk mcp` worker when the profile enables `desk`. Like Operate and Scope, enabling `desk` grants no tool: each tool must be listed in `tools_allow` under its gateway-side name.
 
 ```toml
 [servers.desk]
-enabled    = true
-vault      = "/Users/you/Documents/Vault"   # optional: passed as --vault
-call_timeout = 120                           # optional: seconds per call (default 120)
-tools_allow = ["desk_status", "desk_search", "desk_docs"]
+enabled      = true
+vault        = "~/Documents/Vault"   # optional: passed as --vault; a leading ~/ is expanded
+call_timeout = 120                   # optional: seconds per call (default 120)
+tools_allow  = ["desk_status", "desk_search", "desk_docs"]   # least privilege: list only what the profile needs
 ```
 
+* **Binary lookup.** The worker is found in this order: the copy beside the running `symbrain` (symlinks resolved), then `PATH` (absolute entries only), then `~/.symaira/bin`. A stale copy in `~/.symaira/bin` never shadows the shipped or the `PATH` copy. The one exception is a worker that `symbrain setup --from-source` built there on purpose, while its provenance sidecar still matches the binary. `binary_path` under `[servers.desk]` in the config overrides the lookup.
 * **Universe.** The 65 names of `symdesk mcp`: 33 read-only and 32 write-class (the 29/57 recorded catalog plus the 8 `room_*` additions). The list is pinned in `symbrain-policy` and checked against Desktop's catalog files by a test that reads files only, so a Desktop addition fails until the list is updated. `import_paperless` is not in the universe yet.
+* **Drift.** A Desktop universe change needs a NEW oracle-freeze group with its own fixture, the pinned list updated, and `desk_universe_drift_tests.rs` pointed at that group (`DESK_UNIVERSE_GROUP`, `DESK_UNIVERSE_FIXTURE`). The sealed fixture of `desk-universe-oracle` is never edited. A test fails if the constants and the registry disagree.
 * **Write tools.** `symdesk` is started with `--allow-write` only when `tools_allow` names a write-class tool that `tools_deny` does not remove. A read-only allowlist never gets a write-capable worker.
+* **Unknown entries.** A `tools_allow` entry that names no desk tool (for example the child name `vault_health`, or a typo) exposes nothing. `symbrain mcp` prints one warning per such name on stderr and runs on.
 * **`vault_health` is `desk_vault_health`** in the gateway. The credential vault keeps `vault_health`, so both can be enabled at once. The worker itself is unchanged.
 * **`desk_related` follows memory.** It reads the entity graph, so it is listed and callable only while `[servers.memory]` serves `entity_list` and `graph_neighbors` for the profile. Otherwise it is hidden and calls to it are refused.
-* **Timeouts.** Document tools can run for minutes (`desk_ask` with a local model, ingest, PDF). Every backend's `call_timeout` is set per alias; the default is 120 s for `desk` and 30 s for the other backends.
+* **Timeouts.** Document tools can run for minutes (`desk_ask` with a local model, ingest, PDF). Every backend's `call_timeout` is set per alias; the default is 120 s for `desk` and 30 s for the other backends. A timed-out call is returned as a tool error and is not retried.
+* **Environment and stderr.** The worker inherits the gateway's environment, and its stderr goes to the harness's stderr, as for the other backends. Its stdout is a pipe, so it cannot write into the MCP stream.
+* **Data egress: decide before you allow.** Some desk tools send document text to a language model, the one configured in symdesk (a local Ollama or an external provider, as set in symdesk's AI config):
+  * `desk_ask` sends the query and the retrieved passages. `notebook_ask` calls `desk_ask`, so it does the same.
+  * `desk_transform` sends the text you pass, to the configured provider when one is set.
+  * `desk_autofill` (write-class) sends the body of each note it reads, to fill a property.
+  Nothing from the vault reaches a model unless the profile allowlists one of these tools. The transcript and people-bearing tools (`meeting_get`, `meeting_list`, `notebook_ask`, `desk_ask`) are default-deny like every desk tool, and `desk_related` is hidden without memory.
+* **Least privilege.** Allowlist only the tools a profile needs, prefer read-only tools, and add a write-class tool only when the profile must write. Do not give a profile `desk_ask`, `notebook_ask` or the meeting tools unless its harness may see that document content.
 * **Migration.** A profile that declared a foreign server named `desk` (`command = "symdesk"`) still loads. The alias now means the bundled worker, so `command`, `args` and `url` are ignored and `symbrain mcp` prints `servers.desk: a foreign server named "desk", which is now the core desk alias …` on stderr. Move the tool names into `tools_allow` (the foreign `access` setting no longer applies), and rename `vault_health` to `desk_vault_health`.
 
 ### Building module binaries from Brain sources

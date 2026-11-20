@@ -28,11 +28,19 @@ is untrusted. The separate credential process is defense-in-depth alongside serv
 Symbrain is explicitly **not**:
 
 - **A generic MCP hub or aggregator.** Symbrain is not a convenience bundle —
-  aggregation without a policy gain is out (ADR 0001). It bundles the state
-  cores and, where a profile explicitly names a foreign server, passes it
-  through for exposure control and audit. Other tools (`symdesk`, `symbrowse`,
-  `symcockpit`, `symfritz`, …) are bound directly to the harness by the user
-  unless a profile declares them.
+  aggregation without a policy gain is out (ADR 0001). The gateway runs the
+  state cores (`vault` as the `symvault` child; memory, skills and usage
+  in-process) and, as default-deny gateway workers, the optional Operate and
+  Scope modules and Symaira Desktop's document tools (`symdesk mcp`) behind the
+  core `desk` alias. A worker starts only when its profile enables it; a tool is
+  exposed only when the profile lists it in `tools_allow`; `desk` starts with
+  `--allow-write` only for a write-class entry, and `desk_related` is hidden
+  without memory. Where a profile explicitly names a foreign server, the gateway
+  passes it through for exposure control and audit. Browse (`symbrowse`),
+  Cockpit (`symcockpit`), `symfritz` and other tools are not gateway workers:
+  `symbrain browse` passes through to the Browse binary, and any other tool is
+  bound to the harness by the user unless a profile declares it as a foreign
+  server.
 - **A second `symguard`.** See "Brain ↔ Guard Boundary" below.
 - **A second `symskills`.** Skill rendering/installation was absorbed on
   2026-08-21 and now runs in-process through `rust/symbrain-skills` (driven by

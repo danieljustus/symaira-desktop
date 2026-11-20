@@ -412,7 +412,9 @@ tools_allow  = ["desk_status", "desk_search", "desk_docs"]   # least privilege: 
   * `desk_ask` sends the query and the retrieved passages. `notebook_ask` calls `desk_ask`, so it does the same.
   * `desk_transform` sends the text you pass, to the configured provider when one is set.
   * `desk_autofill` (write-class) sends the body of each note it reads, to fill a property.
-  Nothing from the vault reaches a model unless the profile allowlists one of these tools. The transcript and people-bearing tools (`meeting_get`, `meeting_list`, `notebook_ask`, `desk_ask`) are default-deny like every desk tool, and `desk_related` is hidden without memory.
+  * `desk_ingest` and `desk_ingest_reocr` (write-class) send page images to the Ollama vision model when the vision OCR engine is configured (endpoint from symdesk's ingest config, `http://localhost:11434` by default).
+  * `desk_search` sends the query text to the embedding model of hybrid retrieval (endpoint from symdesk's retrieval config, `http://localhost:11434/api/embeddings` by default).
+  Nothing from the vault reaches a model unless the profile allowlists one of the tools above. The transcript and people-bearing tools (`meeting_get`, `meeting_list`, `notebook_ask`, `desk_ask`) are default-deny like every desk tool, and `desk_related` is hidden without memory.
 * **Least privilege.** Allowlist only the tools a profile needs, prefer read-only tools, and add a write-class tool only when the profile must write. Do not give a profile `desk_ask`, `notebook_ask` or the meeting tools unless its harness may see that document content.
 * **Migration.** A profile that declared a foreign server named `desk` (`command = "symdesk"`) still loads. The alias now means the bundled worker, so `command`, `args` and `url` are ignored and `symbrain mcp` prints `servers.desk: a foreign server named "desk", which is now the core desk alias …` on stderr. Move the tool names into `tools_allow` (the foreign `access` setting no longer applies), and rename `vault_health` to `desk_vault_health`.
 

@@ -490,14 +490,22 @@ fn an_import_bounds_the_ocr_of_each_document() {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let marker = format!("symdesk-import-ocr-probe-{}-{nanos}", std::process::id());
+    // Outside the child's scratch tree, which the helper removes before the
+    // survivors are looked up.
+    let probe = std::env::temp_dir().join(format!(
+        "symdesk-import-ocr-probe-{}-{nanos}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&probe).expect("probe directory");
     let downloads = run_child_on(
         &png_instance(),
         "mcp::serve_tests::body_import_bounds_ocr",
         "ocr-bound",
         &|tmp| {
-            // The wrapper is not exec'ed: its helper inherits the output pipes
-            // and carries the marker, so a survivor is visible to `ps`.
+            // The wrapper is not exec'ed: its helper shell inherits the output
+            // pipes and starts a `sleep`. The wrapper's pid is also its process
+            // group id; the pid of the `sleep` is recorded too, so a survivor is
+            // found by pid and by group, whatever its command line says.
             let tool = tmp.join("bin").join("tesseract");
             let script = format!(
                 "#!/bin/sh\n\
@@ -505,18 +513,30 @@ fn an_import_bounds_the_ocr_of_each_document() {
                    printf 'List of available languages (2):\\neng\\ndeu\\n'\n\
                    exit 0\n\
                  fi\n\
-                 sh -c 'sleep 200; :' {marker} &\n\
-                 wait\n"
+                 echo $$ > '{dir}/wrapper.pid'\n\
+                 sh -c 'sleep 200 & echo $! > \"{dir}/sleep.pid\"; wait' &\n\
+                 wait\n",
+                dir = probe.display()
             );
             std::fs::write(&tool, script).expect("fake tesseract");
             std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755))
                 .expect("executable");
         },
     );
-    let left = import_probe_survivors(&marker);
-    let _ = std::process::Command::new("pkill")
-        .args(["-f", &marker])
+    let pid = |name: &str| -> u32 {
+        std::fs::read_to_string(probe.join(name))
+            .unwrap_or_else(|error| panic!("the fake OCR child never started ({name}): {error}"))
+            .trim()
+            .parse()
+            .expect("a pid")
+    };
+    let (wrapper, sleep) = (pid("wrapper.pid"), pid("sleep.pid"));
+    let left = import_probe_survivors(wrapper, sleep);
+    let _ = std::process::Command::new("kill")
+        .args(["-KILL", "--", &format!("-{wrapper}")])
+        .stderr(std::process::Stdio::null())
         .status();
+    let _ = std::fs::remove_dir_all(&probe);
     assert!(downloads <= 1, "{downloads} downloads of one document");
     assert_eq!(
         left,
@@ -525,18 +545,24 @@ fn an_import_bounds_the_ocr_of_each_document() {
     );
 }
 
-/// The processes whose command line carries `marker`, once the bound has ended
-/// the OCR; a helper that is still being killed gets a short grace.
-fn import_probe_survivors(marker: &str) -> Vec<String> {
+/// What is left of the fake OCR child once the bound has ended the OCR: the
+/// wrapper, its `sleep` and every process of the wrapper's group. A process that
+/// is still being killed gets a short grace.
+fn import_probe_survivors(wrapper: u32, sleep: u32) -> Vec<String> {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         let output = std::process::Command::new("ps")
-            .args(["-A", "-o", "command="])
+            .args(["-A", "-o", "pid=,pgid=,command="])
             .output()
             .expect("ps");
         let found: Vec<String> = String::from_utf8_lossy(&output.stdout)
             .lines()
-            .filter(|line| line.contains(marker))
+            .filter(|line| {
+                let mut fields = line.split_whitespace();
+                let pid = fields.next().and_then(|f| f.parse::<u32>().ok());
+                let group = fields.next().and_then(|f| f.parse::<u32>().ok());
+                pid == Some(wrapper) || pid == Some(sleep) || group == Some(wrapper)
+            })
             .map(str::to_owned)
             .collect();
         if found.is_empty() || Instant::now() >= until {

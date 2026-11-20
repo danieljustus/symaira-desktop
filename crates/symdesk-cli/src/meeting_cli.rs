@@ -1278,10 +1278,7 @@ fn publish(root: &Path, command: &ArgMatches, json: bool) -> Result<ExitCode, St
                 value,
                 "project",
                 std::slice::from_ref(&meeting_name),
-                Provenance {
-                    source_ref: &note,
-                    fact_sha256: &hash,
-                },
+                Provenance { source_ref: &note },
             )
             .map_err(|error| format!("failed to publish fact {}: {error}", go_quote(value)))?;
         result

@@ -77,7 +77,6 @@ fn process_port_sends_the_frozen_argv_and_ignores_provenance() {
             &entities,
             Provenance {
                 source_ref: "meetings/confirmed.md",
-                fact_sha256: "abc",
             },
         )
         .expect("port set");

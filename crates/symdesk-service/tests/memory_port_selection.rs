@@ -139,7 +139,7 @@ fn auto_with_the_feature_compiled_out_is_process() {
 }
 
 #[test]
-fn embedded_with_the_feature_selects_the_embedded_port_and_opens_the_database() {
+fn embedded_with_the_feature_selects_the_port_without_creating_the_database() {
     if !EMBEDDED_COMPILED {
         return;
     }
@@ -153,21 +153,71 @@ fn embedded_with_the_feature_selects_the_embedded_port_and_opens_the_database() 
     )
     .expect("select");
     assert_eq!(backend(&selected), "embedded");
-    assert!(database.exists(), "selection opens (creates) the store");
+    assert!(
+        !database.exists(),
+        "selection must not create the database; the first write does"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
-fn auto_with_the_feature_prefers_embedded_even_when_the_tool_exists() {
+fn auto_with_the_feature_and_no_database_uses_process_and_creates_nothing() {
+    if !EMBEDDED_COMPILED {
+        return;
+    }
+    let root = scratch("auto-no-database");
+    with_tool(&root.join("bin"));
+    let database = root.join("data").join("memory.db");
+    let selected = select_at(
+        Mode::Auto,
+        resolver(&root.join("bin")),
+        Some(database.clone()),
+    )
+    .expect("select");
+    assert_eq!(backend(&selected), "process");
+    assert!(
+        !database.exists() && !root.join("data").exists(),
+        "auto never creates a database"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn auto_with_the_feature_and_no_database_or_tool_is_unavailable_and_creates_nothing() {
+    if !EMBEDDED_COMPILED {
+        return;
+    }
+    let root = scratch("auto-nothing");
+    let database = root.join("data").join("memory.db");
+    let selected = select_at(
+        Mode::Auto,
+        resolver(&root.join("none")),
+        Some(database.clone()),
+    )
+    .expect("select");
+    assert_eq!(
+        backend(&selected),
+        format!("unavailable: {PROCESS_UNAVAILABLE}"),
+        "the frozen unavailable text, without the embedded reason"
+    );
+    assert!(!database.exists(), "auto never creates a database");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn auto_with_the_feature_uses_an_existing_database_even_when_the_tool_exists() {
     if !EMBEDDED_COMPILED {
         return;
     }
     let root = scratch("auto-on");
     with_tool(&root.join("bin"));
+    let database = root.join("memory.db");
+    drop(symdesk_service::memory_store::open(&database).expect("existing database"));
     let selected = select_at(
         Mode::Auto,
         resolver(&root.join("bin")),
-        Some(root.join("memory.db")),
+        Some(database.clone()),
     )
     .expect("select");
     assert_eq!(backend(&selected), "embedded");
@@ -193,7 +243,7 @@ fn auto_falls_back_to_process_when_the_database_cannot_be_opened() {
 }
 
 #[test]
-fn auto_without_a_database_or_a_tool_is_unavailable_not_an_error() {
+fn auto_with_a_refused_database_and_no_tool_is_unavailable_with_the_reason() {
     if !EMBEDDED_COMPILED {
         return;
     }

@@ -24,8 +24,10 @@
 //!   type are compared;
 //! * `SetMemory` entities: the recording returns fixed ids; content and scope
 //!   are compared;
-//! * `GetNeighbors` edges: compared by relation type and count only, because
-//!   the recording's edge ids do not match its node list;
+//! * `GetNeighbors` edges: compared as `from -[relation]-> to` triples by name.
+//!   The recording's edge ids do not match its node list, so the expected
+//!   triples are the seeded graph (see `seeded_edges`), and the recorded edge
+//!   count must match them;
 //! * `RelateEntities` on missing endpoints: the recording's fake creates
 //!   nothing; the embedded relate creates missing endpoints as `other` (the
 //!   implicit-creation rule of the store's own writers). Only success is
@@ -42,7 +44,7 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use symbrain_memory::Store;
 use symdesk_service::{
-    memory::{CandidateMatch, MemoryEntity, MemoryNeighbors},
+    memory::{CandidateMatch, MemoryEntity, MemoryNeighbors, MemoryRelation},
     memory_port::{MemoryPort, Provenance},
     memory_store::{self, EmbeddedPort},
 };
@@ -191,6 +193,43 @@ fn sorted_by_name(mut items: Vec<Value>) -> Value {
     json!(items)
 }
 
+/// Entity id to name, for the endpoints of an edge.
+fn names_by_id(store: &Store) -> std::collections::BTreeMap<String, String> {
+    store
+        .entities()
+        .expect("list entities")
+        .iter()
+        .filter_map(|row| {
+            Some((
+                row["id"].as_str()?.to_owned(),
+                row["name"].as_str()?.to_owned(),
+            ))
+        })
+        .collect()
+}
+
+/// `from -[relation]-> to` by name. An id missing from the listing is shown
+/// as `?id`, so a dangling endpoint cannot match an expectation.
+fn triple(names: &std::collections::BTreeMap<String, String>, edge: &MemoryRelation) -> String {
+    let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| format!("?{id}"));
+    format!(
+        "{} -[{}]-> {}",
+        name(&edge.from_entity_id),
+        edge.relation_type,
+        name(&edge.to_entity_id)
+    )
+}
+
+/// The seeded edges of the recorded `GetNeighbors` calls with an `ok` result
+/// (calls 6 and 7; the seed is `prepare`).
+fn seeded_edges(index: usize) -> Vec<String> {
+    match index {
+        6 => vec!["Ada Lovelace -[worked_with]-> Babbage".to_owned()],
+        7 => vec!["--odd name -[worked_with]-> Babbage".to_owned()],
+        other => panic!("no seeded edges for recorded call {other}"),
+    }
+}
+
 fn neighbours(nodes: Vec<Value>, edges: Vec<String>) -> Value {
     let mut nodes: Vec<Value> = nodes.iter().map(entity_name_type).collect();
     nodes.sort_by_key(|node| node["name"].as_str().unwrap_or_default().to_owned());
@@ -200,7 +239,12 @@ fn neighbours(nodes: Vec<Value>, edges: Vec<String>) -> Value {
 }
 
 /// Runs one recorded operation through the port, normalised.
-fn observe(port: &dyn MemoryPort, function: &str, args: &[String]) -> Result<Value, String> {
+fn observe(
+    port: &dyn MemoryPort,
+    store: &Store,
+    function: &str,
+    args: &[String],
+) -> Result<Value, String> {
     match function {
         "ListEntities" => port.list_entities().map(|listed| {
             let rows = listed
@@ -217,11 +261,12 @@ fn observe(port: &dyn MemoryPort, function: &str, args: &[String]) -> Result<Val
                 .iter()
                 .map(entity_json)
                 .collect();
+            let names = names_by_id(store);
             let edges = found
                 .edges
                 .unwrap_or_default()
                 .iter()
-                .map(|edge| edge.relation_type.clone())
+                .map(|edge| triple(&names, edge))
                 .collect();
             neighbours(nodes, edges)
         }),
@@ -245,7 +290,6 @@ fn observe(port: &dyn MemoryPort, function: &str, args: &[String]) -> Result<Val
                 &args[2..],
                 Provenance {
                     source_ref: "meetings/differential.md",
-                    fact_sha256: "differential",
                 },
             )
             .map(|record| json!({ "content": record.content, "scope": record.scope })),
@@ -267,7 +311,7 @@ fn candidate(found: &CandidateMatch) -> Value {
 }
 
 /// The recorded value, normalised the way [`observe`] normalises a result.
-fn expected(function: &str, recorded: &Value) -> Value {
+fn expected(function: &str, index: usize, recorded: &Value) -> Value {
     match function {
         "ListEntities" => sorted_by_name(
             recorded
@@ -278,16 +322,19 @@ fn expected(function: &str, recorded: &Value) -> Value {
                 .map(full_entity)
                 .collect(),
         ),
-        "GetNeighbors" => neighbours(
-            recorded["nodes"].as_array().cloned().unwrap_or_default(),
-            recorded["edges"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|edge| edge["relation_type"].as_str().map(str::to_owned))
-                .collect(),
-        ),
+        "GetNeighbors" => {
+            let seeded = seeded_edges(index);
+            let recorded_edges = recorded["edges"].as_array().map_or(0, Vec::len);
+            assert_eq!(
+                recorded_edges,
+                seeded.len(),
+                "recorded call {index}: edge count"
+            );
+            neighbours(
+                recorded["nodes"].as_array().cloned().unwrap_or_default(),
+                seeded,
+            )
+        }
         "ResolveCandidates" => match recorded.as_array() {
             None => Value::Null,
             Some(matches) => json!(
@@ -379,12 +426,12 @@ fn the_thirty_recorded_calls_agree_with_the_embedded_store() {
         let store = memory_store::open(&database).expect("open temp store");
         let port = EmbeddedPort::new(store.clone());
         prepare(index, &port, &store, &database);
-        let observed = observe(&port, function, &args);
+        let observed = observe(&port, &store, function, &args);
 
         match class {
             Class::Compare => {
                 compared += 1;
-                let want = expected(function, &recorded_value(index));
+                let want = expected(function, index, &recorded_value(index));
                 match observed {
                     Ok(got) if got == want => {}
                     other => failures.push(format!(
@@ -402,7 +449,7 @@ fn the_thirty_recorded_calls_agree_with_the_embedded_store() {
             }
             Class::ToolAbsent(twin) => {
                 absent += 1;
-                let want = expected(function, &recorded_value(twin));
+                let want = expected(function, twin, &recorded_value(twin));
                 match observed {
                     Ok(got) if got == want => {}
                     other => failures.push(format!(

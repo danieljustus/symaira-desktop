@@ -72,12 +72,13 @@ pub fn mode_from_env() -> Result<Mode, String> {
 
 /// Provenance of a published fact. The process adapter has no place to record
 /// it and ignores it; the embedded backend stores it as memory metadata.
+///
+/// No hash of the fact is stored: the note ledger keeps the only one, and a
+/// plain sha256 of a short fact can be guessed.
 #[derive(Clone, Copy, Debug)]
 pub struct Provenance<'a> {
     /// The vault-relative note the fact was published from.
     pub source_ref: &'a str,
-    /// sha256 of the trimmed fact: the hash the note ledger already keeps.
-    pub fact_sha256: &'a str,
 }
 
 /// One memory backend with the operations Desktop uses.
@@ -219,13 +220,18 @@ pub fn select(mode: Mode, resolver: Resolver) -> Result<Selected, String> {
 /// [`select`] with an explicit database path. `None` resolves the location the
 /// `symbrain` CLI and gateway use.
 ///
-/// Selecting the embedded backend opens the store, which is the first point at
-/// which a memory command touches the database. A command that never selects
-/// a port never creates the file.
+/// Selecting the embedded backend validates an existing database (the schema
+/// check, and the migrating open) but never creates one: reads of a missing
+/// database are empty, and the first write creates it.
+///
+/// `auto` uses the embedded store only when the database file already exists.
+/// It never creates a database; without one it is the process backend, or
+/// unavailable when no `symmemory` is installed.
 ///
 /// # Errors
 ///
-/// As [`select`].
+/// `embedded` when the feature is compiled out or an existing database is
+/// refused or cannot be opened.
 pub fn select_at(
     mode: Mode,
     resolver: Resolver,
@@ -238,12 +244,18 @@ pub fn select_at(
     }
 }
 
-/// With the feature compiled in, `auto` is embedded when the store opens and
-/// process otherwise. It never fails where process would succeed: an
-/// embedded store that cannot be used falls back to the process port.
+/// With the feature compiled in, `auto` is embedded when an existing database
+/// opens, and process otherwise. An existing database that is refused or cannot
+/// be opened falls back to process, with the reason kept for the unavailable
+/// text. Failures after selection (a write that fails) are not retried through
+/// the process backend; see `docs/one-core/k1-memory.md`, Known limits.
 #[cfg(feature = "embedded-memory")]
 fn auto(resolver: Resolver, database: Option<PathBuf>) -> Result<Selected, String> {
-    match embedded(database) {
+    let path = database.unwrap_or_else(crate::memory_store::default_database);
+    if !path.exists() {
+        return Ok(process_or_unavailable(resolver));
+    }
+    match embedded_at(path) {
         Ok(selected) => Ok(selected),
         Err(error) => match process_or_unavailable(resolver) {
             Selected::Port(port) => Ok(Selected::Port(port)),
@@ -274,10 +286,16 @@ fn process_or_unavailable(resolver: Resolver) -> Selected {
 
 #[cfg(feature = "embedded-memory")]
 fn embedded(database: Option<PathBuf>) -> Result<Selected, String> {
-    let path = database.unwrap_or_else(crate::memory_store::default_database);
-    let store = crate::memory_store::open(&path)?;
+    embedded_at(database.unwrap_or_else(crate::memory_store::default_database))
+}
+
+/// Validates an existing database at `path` (refusing a newer schema, migrating
+/// an older one) and returns the port. A missing file stays missing.
+#[cfg(feature = "embedded-memory")]
+fn embedded_at(path: PathBuf) -> Result<Selected, String> {
+    crate::memory_store::open_existing(&path)?;
     Ok(Selected::Port(Box::new(
-        crate::memory_store::EmbeddedPort::new(store),
+        crate::memory_store::EmbeddedPort::at(path),
     )))
 }
 

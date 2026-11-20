@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use symbrain_memory::Store;
 use symdesk_service::{
     memory_port::{MemoryPort, Provenance},
@@ -41,7 +41,6 @@ fn scratch(name: &str) -> PathBuf {
 fn provenance() -> Provenance<'static> {
     Provenance {
         source_ref: "meetings/2026-11-20-weekly.md",
-        fact_sha256: "5f0c2e7a9b1d4c6e8f00112233445566778899aabbccddeeff0011223344aa55",
     }
 }
 
@@ -102,9 +101,10 @@ fn set_records_provenance_metadata_and_the_fact_actor() {
         stored.metadata["source_ref"],
         "meetings/2026-11-20-weekly.md"
     );
-    assert_eq!(
-        stored.metadata["fact_sha256"],
-        "5f0c2e7a9b1d4c6e8f00112233445566778899aabbccddeeff0011223344aa55"
+    assert!(
+        stored.metadata.get("fact_sha256").is_none(),
+        "no hash of the fact is stored: {:?}",
+        stored.metadata
     );
     assert_eq!(stored.created_by, "desk:meeting");
     assert_eq!(stored.kind, "project");
@@ -222,6 +222,147 @@ fn neighbours_of_an_unknown_entity_are_an_error_like_the_process_adapter() {
         .get_neighbors("Nobody Here")
         .expect_err("unknown entity");
     assert!(error.contains("Nobody Here"), "{error}");
+}
+
+/// Inserts an entity row without alias resolution (the store's own API resolves
+/// an existing alias to its owner, so a same-named entity needs a raw row).
+fn insert_entity(database: &Path, id: &str, name: &str) {
+    let connection = Connection::open(database).expect("insert connection");
+    connection
+        .execute(
+            "INSERT INTO entities(id,name,type,aliases,description,created_by,created_at,updated_at) VALUES(?1,?2,'person','[]','','test','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+            params![id, name],
+        )
+        .expect("insert entity");
+}
+
+/// Gives the entity named `name` the alias `alias` in both places the store
+/// keeps aliases (the JSON column and the rows that name resolution reads).
+fn add_alias(database: &Path, name: &str, alias: &str) {
+    let connection = Connection::open(database).expect("alias connection");
+    let id: String = connection
+        .query_row("SELECT id FROM entities WHERE name=?1", [name], |row| {
+            row.get(0)
+        })
+        .expect("entity id");
+    connection
+        .execute(
+            "UPDATE entities SET aliases=?1 WHERE id=?2",
+            params![serde_json::json!([alias]).to_string(), id],
+        )
+        .expect("alias column");
+    connection
+        .execute(
+            "INSERT INTO entities_aliases(entity_id,alias) VALUES(?1,?2)",
+            params![id, alias],
+        )
+        .expect("alias row");
+}
+
+#[test]
+fn neighbours_start_at_the_named_entity_even_when_an_alias_row_came_first() {
+    // Babbage is created first and carries the alias "Ada Lovelace". The walk
+    // must start at the entity named "Ada Lovelace" and report only her edges.
+    let (database, store) = fresh("neighbours-alias-first");
+    let port = EmbeddedPort::new(store);
+    port.ensure_entity("Babbage", "person").expect("babbage");
+    add_alias(&database, "Babbage", "Ada Lovelace");
+    // `ensure_entity` resolves the alias to Babbage, so Ada is inserted directly.
+    insert_entity(&database, "ada-lovelace", "Ada Lovelace");
+    port.relate_entities("Ada Lovelace", "worked_with", "Countess")
+        .expect("ada edge");
+    port.relate_entities("Babbage", "knows", "Charles")
+        .expect("babbage edge");
+    let ada_id = port.show_entity("Ada Lovelace").expect("ada").id;
+
+    let found = port.get_neighbors("Ada Lovelace").expect("neighbours");
+
+    let names: Vec<String> = found
+        .nodes
+        .unwrap_or_default()
+        .into_iter()
+        .map(|node| node.name)
+        .collect();
+    assert_eq!(names, vec!["Countess".to_owned()]);
+    let edges = found.edges.unwrap_or_default();
+    assert_eq!(edges.len(), 1, "only Ada's edge");
+    assert_eq!(edges[0].from_entity_id, ada_id);
+    assert_eq!(edges[0].relation_type, "worked_with");
+}
+
+#[test]
+fn reads_of_a_missing_database_are_empty_and_create_nothing() {
+    let root = scratch("lazy-reads");
+    let database = root.join("data").join("memory.db");
+    let port = EmbeddedPort::at(database.clone());
+
+    let listed = port.list_entities().expect("list");
+    assert_eq!(listed.map(|rows| rows.len()), Some(0));
+    assert!(port.get_neighbors("Nobody").is_err());
+    assert!(port.show_entity("Nobody").is_err());
+    assert!(
+        port.resolve_candidates("Nobody")
+            .expect("candidates")
+            .is_none()
+    );
+    assert!(!database.exists(), "a read must not create the database");
+    assert!(
+        !root.join("data").exists(),
+        "a read must not create its directory"
+    );
+}
+
+#[test]
+fn the_first_write_creates_the_database() {
+    let root = scratch("lazy-write");
+    let database = root.join("data").join("memory.db");
+    let port = EmbeddedPort::at(database.clone());
+    assert!(!database.exists());
+
+    port.ensure_entity("Ann", "person").expect("first write");
+
+    assert!(database.exists(), "the first write creates the database");
+    assert_eq!(port.show_entity("Ann").expect("written").kind, "person");
+}
+
+#[test]
+fn the_schema_probe_waits_for_a_lock_holder_within_the_busy_timeout() {
+    let database = scratch("probe-busy").join("memory.db");
+    drop(Store::open(&database).expect("create the database"));
+    // Rollback-journal mode: a reader needs a SHARED lock, which an EXCLUSIVE
+    // transaction refuses at once. (Under WAL, readers are not blocked by a
+    // writer, so the rollback journal is what exercises the probe's own wait.)
+    let holder = Connection::open(&database).expect("holder");
+    let mode: String = holder
+        .pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))
+        .expect("rollback journal mode");
+    assert_eq!(
+        mode.to_lowercase(),
+        "delete",
+        "the probe must meet a rollback-journal database"
+    );
+    holder
+        .execute_batch("BEGIN EXCLUSIVE")
+        .expect("take the exclusive lock");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1_000));
+        drop(holder);
+    });
+
+    let started = Instant::now();
+    let opened = memory_store::open_existing(&database);
+    let waited = started.elapsed();
+    release.join().expect("release thread");
+
+    assert!(
+        opened.is_ok(),
+        "the probe must wait for the lock, not fail: {:?}",
+        opened.err()
+    );
+    assert!(
+        waited >= Duration::from_millis(800),
+        "the probe waited {waited:?}"
+    );
 }
 
 #[test]

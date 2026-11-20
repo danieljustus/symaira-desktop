@@ -177,7 +177,7 @@ fn embedded_publish_writes_provenance_and_records_the_ledger_on_the_note() {
     assert!(!stdout.contains("FactsPublished:[]"), "{stdout}");
 
     let connection = rusqlite::Connection::open(sandbox.database()).expect("inspect store");
-    let (source, source_ref, sha): (String, String, String) = connection
+    let (source, source_ref, fact_hash): (String, String, Option<String>) = connection
         .query_row(
             "SELECT json_extract(metadata,'$.source'), json_extract(metadata,'$.source_ref'), json_extract(metadata,'$.fact_sha256') FROM memories WHERE content=?1",
             [fact],
@@ -186,12 +186,9 @@ fn embedded_publish_writes_provenance_and_records_the_ledger_on_the_note() {
         .expect("the fact is stored");
     assert_eq!(source, "symdesk");
     assert_eq!(source_ref, NOTE);
-    assert_eq!(sha.len(), 64, "sha256 hex: {sha}");
-
-    let note = fs::read_to_string(sandbox.vault().join(NOTE)).expect("note");
-    assert!(
-        note.contains(&sha),
-        "the note ledger keeps the same hash the store records"
+    assert_eq!(
+        fact_hash, None,
+        "the store keeps no hash of the fact; the note ledger is the only one"
     );
 }
 

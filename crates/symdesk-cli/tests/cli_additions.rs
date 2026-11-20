@@ -392,9 +392,13 @@ fn untouched_documents_are_byte_identical_and_touched_ones_differ_by_declared_li
 }
 
 fn scratch() -> PathBuf {
+    // The clock alone can repeat within one process (macOS keeps microseconds),
+    // and parallel tests sharing a root delete each other's files on cleanup.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
-        "symdesk-additions-{}-{}",
+        "symdesk-additions-{}-{}-{}",
         std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()

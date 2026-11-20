@@ -37,12 +37,7 @@
 //! throw `speakerNotFound` on them and poison the log. A speaker that was merged
 //! away is edited through the speaker it lives on as, and a split segment must
 //! currently belong to the named speaker.
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    io::Write,
-    path::Path,
-    process::ExitCode,
-};
+use std::{collections::BTreeMap, io::Write, path::Path, process::ExitCode};
 
 use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
@@ -113,17 +108,9 @@ pub(super) fn run(inv: &Invocation, root: &Path, json: bool) -> Result<ExitCode,
     };
     let (_, id) = note_recording(root, note)?;
     let recording = load_recording(&id)?;
-    let edits = load_edits(&recording.dir).map_err(|error| format!("recording {id}: {error}"))?;
-    let (event, done) = plan(&request, &edits, &id)?;
     let meeting = id.to_ascii_uppercase();
-    let sequence = commit(
-        &recording.dir,
-        &event,
-        &meeting,
-        &edits.turn_speakers,
-        &segment_ids(&edits.raw_segments),
-    )
-    .map_err(|error| format!("recording {id}: {error}"))?;
+    let (sequence, done) = commit(&recording.dir, &request, &id, &meeting)
+        .map_err(|error| format!("recording {id}: {error}"))?;
 
     let mut answer: BTreeMap<&str, String> = BTreeMap::new();
     answer.insert("path", note.to_owned());
@@ -379,21 +366,23 @@ fn empty_map(meeting: &str) -> String {
 /// still replays with the new event, whatever hand edits it has. Two writers
 /// therefore never write the same number, and the later rename cannot drop the
 /// earlier event. Returns the sequence number written.
-fn commit(
-    dir: &Dir,
-    planned: &Planned,
-    meeting: &str,
-    turn_speakers: &BTreeSet<String>,
-    segments: &BTreeSet<String>,
-) -> Result<i64, String> {
+fn commit(dir: &Dir, request: &Edit, id: &str, meeting: &str) -> Result<(i64, Done), String> {
     let lock = dir
         .open(".")
-        .map_err(|error| format!("{EDITS_FILE}: {error}"))?
+        .map_err(|error| format!("cannot open the recording directory: {error}"))?
         .into_std();
     lock.lock()
-        .map_err(|error| format!("{EDITS_FILE}: cannot lock the recording: {error}"))?;
+        .map_err(|error| format!("cannot lock the recording directory: {error}"))?;
     // Held until this function returns; closing the descriptor unlocks it.
     let _lock = lock;
+
+    // Validation reads the log and the recording, so it runs under the lock too.
+    // A check made on a snapshot taken before the lock could pass for a merged
+    // speaker or a segment another writer has just moved.
+    let edits = load_edits(dir).map_err(|error| format!("recording {id}: {error}"))?;
+    let (planned, done) = plan(request, &edits, id)?;
+    let turn_speakers = &edits.turn_speakers;
+    let segments = &segment_ids(&edits.raw_segments);
 
     let mut log = read_member(dir, EDITS_FILE, LOG_LIMIT)?.unwrap_or_default();
     let mut events = parse_edit_log(&log)?;
@@ -403,7 +392,7 @@ fn commit(
         .max()
         .unwrap_or(0)
         + 1;
-    let line = encode_event(planned, meeting, sequence)?;
+    let line = encode_event(&planned, meeting, sequence)?;
     events.push(parse_event(&line)?);
     replay(&events, turn_speakers, segments)?;
 
@@ -419,7 +408,7 @@ fn commit(
     log.extend_from_slice(line.as_bytes());
     log.push(b'\n');
     write_atomic(dir, EDITS_FILE, &log)?;
-    Ok(sequence)
+    Ok((sequence, done))
 }
 
 /// `AtomicFileWriter.write`: `0600` temporary file next to the target, fsync,
@@ -436,7 +425,12 @@ fn commit(
 /// that file is read before it is replaced (`read_member`).
 fn write_atomic(dir: &Dir, name: &str, data: &[u8]) -> Result<(), String> {
     let temporary = format!(".{name}.{}.tmp", new_uuid()?);
-    let result = (|| -> std::io::Result<()> {
+    // Each failing step names the file it acted on: the temporary file for
+    // create/write/sync, the destination pair for the rename.
+    let step = |operation: &str, path: &str, error: std::io::Error| {
+        format!("cannot {operation} {path}: {error}")
+    };
+    let result = (|| -> Result<(), String> {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -444,11 +438,16 @@ fn write_atomic(dir: &Dir, name: &str, data: &[u8]) -> Result<(), String> {
             use cap_std::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let mut file = dir.open_with(&temporary, &options)?;
-        file.write_all(data)?;
-        file.sync_all()?;
+        let mut file = dir
+            .open_with(&temporary, &options)
+            .map_err(|error| step("create", &temporary, error))?;
+        file.write_all(data)
+            .map_err(|error| step("write", &temporary, error))?;
+        file.sync_all()
+            .map_err(|error| step("sync", &temporary, error))?;
         drop(file);
         dir.rename(&temporary, dir, name)
+            .map_err(|error| format!("cannot rename {temporary} to {name}: {error}"))
     })();
     match result {
         Ok(()) => {
@@ -456,9 +455,9 @@ fn write_atomic(dir: &Dir, name: &str, data: &[u8]) -> Result<(), String> {
             let _ = dir.open(".").and_then(|handle| handle.sync_all());
             Ok(())
         }
-        Err(error) => {
+        Err(message) => {
             let _ = dir.remove_file(&temporary);
-            Err(format!("{name}: {error}"))
+            Err(message)
         }
     }
 }

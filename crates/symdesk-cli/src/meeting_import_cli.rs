@@ -1421,7 +1421,7 @@ fn replace_note(path: &Path, content: &str) -> Result<(), String> {
     let mode = {
         use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(path)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| format!("cannot stat {}: {error}", path.display()))?
             .permissions()
             .mode()
             & 0o600

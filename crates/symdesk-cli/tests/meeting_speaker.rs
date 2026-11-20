@@ -1168,6 +1168,132 @@ fn concurrent_writers_never_write_the_same_sequence_number_or_lose_an_event() {
 }
 
 #[test]
+fn mixed_label_merge_and_split_writers_keep_the_log_contiguous_and_replayable() {
+    // Labels, a merge and splits race on one recording. A child may be refused
+    // by validation (a merged-away speaker, a segment another writer moved), but
+    // none may fail on I/O, every accepted edit holds a distinct sequence number,
+    // and the whole log still replays.
+    let sandbox = Sandbox::new();
+    let note = sandbox.imported();
+    let mut jobs: Vec<Vec<String>> = Vec::new();
+    for round in 0..3 {
+        for (speaker, label) in [
+            ("speaker_0", "Alpha"),
+            ("speaker_1", "Beta"),
+            ("speaker_2", "Gamma"),
+        ] {
+            jobs.push(vec![
+                "label".into(),
+                note.clone(),
+                speaker.into(),
+                format!("{label} {round}"),
+            ]);
+        }
+    }
+    jobs.push(vec![
+        "merge".into(),
+        note.clone(),
+        "speaker_1".into(),
+        "speaker_0".into(),
+    ]);
+    for segment in [S1, S3] {
+        jobs.push(vec![
+            "split".into(),
+            note.clone(),
+            "speaker_0".into(),
+            "--segment".into(),
+            segment.into(),
+        ]);
+    }
+    let handles: Vec<_> = jobs
+        .into_iter()
+        .map(|job| {
+            let mut command = sandbox.command();
+            command
+                .args(["meeting", "speaker"])
+                .args(&job)
+                .args(["--vault", sandbox.vault().to_str().unwrap()]);
+            std::thread::spawn(move || command.output().expect("run symdesk"))
+        })
+        .collect();
+    let mut accepted: i64 = 0;
+    for handle in handles {
+        let output = handle.join().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        if output.status.success() {
+            accepted += 1;
+        } else {
+            assert!(!stderr.trim().is_empty(), "refused without a reason");
+            assert!(
+                !stderr.contains("os error"),
+                "I/O failure under concurrency: {stderr}"
+            );
+        }
+    }
+    assert!(accepted > 0, "no writer succeeded");
+    let mut sequences: Vec<i64> = sandbox
+        .edit_lines()
+        .iter()
+        .map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["sequence_number"]
+                .as_i64()
+                .unwrap()
+        })
+        .collect();
+    sequences.sort_unstable();
+    assert_eq!(sequences, (1..=accepted).collect::<Vec<_>>());
+    let run = sandbox.run(&["meeting", "speakers", &note, "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let run = sandbox.run(&["meeting", "segments", &note, "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+#[test]
+fn validation_waits_for_the_recording_lock() {
+    // A label is validated against the log as it stands when it is written,
+    // not as it stood when the command started. A merge that lands while the
+    // label waits for the lock must therefore refuse the label.
+    let sandbox = Sandbox::new();
+    let note = sandbox.imported();
+    let dir = sandbox.recording(ID);
+    let held = fs::File::open(&dir).expect("open recording directory");
+    held.lock().expect("hold the recording lock");
+    let mut command = sandbox.command();
+    command.args([
+        "meeting",
+        "speaker",
+        "label",
+        note.as_str(),
+        "speaker_1",
+        "Bob",
+        "--vault",
+        sandbox.vault().to_str().unwrap(),
+    ]);
+    // Piped, or the child's stderr goes to the harness and `wait_with_output`
+    // has nothing to report.
+    command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let child = command.spawn().expect("run symdesk");
+    // Give the child time to reach the lock; it has read nothing yet.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let merge = format!(
+        "{{\"event_id\":\"B1B1B1B1-0000-4000-8000-000000000001\",\"kind\":\"merge\",\"meeting_id\":\"{}\",\"occurred_at\":\"2026-11-20T10:00:00Z\",\"schema_version\":1,\"sequence_number\":1,\"speaker_id\":\"speaker_1\",\"target_id\":\"speaker_0\"}}\n",
+        ID.to_ascii_uppercase()
+    );
+    fs::write(dir.join("speaker_edits.jsonl"), merge).expect("record the merge");
+    held.unlock().expect("release the recording lock");
+    let output = child.wait_with_output().expect("wait for symdesk");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success(),
+        "a label for a merged speaker was accepted"
+    );
+    assert!(stderr.contains("was merged into"), "{stderr}");
+    assert_eq!(sandbox.edit_lines().len(), 1, "only the merge is recorded");
+}
+
+#[test]
 fn the_label_rule_and_the_transcript_rule_read_the_same_everywhere() {
     const RULE: &str = "1-128 characters, not blank, no control characters";
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

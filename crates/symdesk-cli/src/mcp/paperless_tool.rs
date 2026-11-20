@@ -334,7 +334,7 @@ impl Drop for RaiseOnDrop<'_> {
 
 /// Runs the import until it ends or stops early. The stop flag `stop` is raised
 /// when the server is cancelled (`server`: a write failed or input could not be
-/// read) or when `deadline` has passed. Returns the outcome and, when the import
+/// read) or when `deadline_at` has passed. Returns the outcome and, when the import
 /// stopped because of that flag, why (`"cancelled"` or `"deadline"`).
 /// A panic in the import propagates to the caller once the monitor has ended.
 fn bounded_run(

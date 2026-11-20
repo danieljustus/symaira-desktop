@@ -22,9 +22,10 @@ protocol RecordingTranscriptionBackend: Sendable {
     /// For the Meetings screen, the refresh after every job and the automatic-start decision,
     /// which all run often.
     func isModelPresent() async -> Bool
-    /// Checks that the cached model is complete (its SHA-256 matches) and returns the record that
-    /// proves it, or `nil`. Hashes the whole payload, so it runs once per job start
-    /// (`MeetingProcessor.run`) and nowhere else. Never touches the network.
+    /// Checks that the cached model is unchanged since install (its SHA-256 still matches the one
+    /// recorded then) and returns the record that proves it, or `nil`. Hashes the whole payload,
+    /// so it runs once per job start (`MeetingProcessor.run`) and nowhere else. Never touches the
+    /// network.
     func verifyModel() async -> VerifiedModelRecord?
     /// Downloads and publishes the model, and returns the record of its own verification. The one
     /// place that uses the network.

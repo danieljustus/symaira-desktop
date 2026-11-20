@@ -81,10 +81,14 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
         }
     }
 
-    /// Re-review M-A: a value reference to the initializer (`WhisperKitEngine.init` or `Self.init`
-    /// without a call) can build the engine too, once a caller holds it as a function. The reference
-    /// pattern matches those, and never a call (a call with a verified label is the call pattern's).
-    static let verifiedReferencePattern = #"\b(?:WhisperKitEngine|Self)\s*\.\s*init\b(?!\s*\()"#
+    /// Re-review M-A, N-1: a value reference to the initializer (`WhisperKitEngine.init`,
+    /// `WhisperKitEngine.self.init` or `Self.init` without a call, or an implicit `.init` after
+    /// `=`, `(`, `,`, `:`, `?` or `return`) can build the engine too, once a caller holds it as a
+    /// function. The reference pattern matches those, and never a call (a call with a verified
+    /// label is the call pattern's).
+    static let verifiedReferencePattern =
+        #"\b(?:WhisperKitEngine|Self)\s*(?:\.\s*self\s*)?\.\s*init\b(?!\s*\()"#
+        + #"|(?:[=(,:?]|\breturn)\s*\.\s*init\b(?!\s*\()"#
 
     func testTheScanCatchesAValueReferenceToTheInitializer() throws {
         let pattern = try NSRegularExpression(pattern: Self.verifiedReferencePattern)
@@ -93,6 +97,15 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
             "let make = Self.init",
             "items.map(WhisperKitEngine.init)",
             "let make = WhisperKitEngine . init\n",
+            // Re-review N-1: no type name (the type comes from the annotation), and `.self.init`.
+            "let make: (VerifiedModelRecord, ModelStore) async throws -> WhisperKitEngine = .init",
+            "let make: (VerifiedModelRecord, ModelStore) async throws -> WhisperKitEngine =\n    .init\n",
+            "items.map(.init)",
+            "apply(WhisperKitEngine.self, make: .init, other: 1)",
+            "return .init",
+            "flag ? .init : other",
+            "let make = WhisperKitEngine.self.init",
+            "let make = WhisperKitEngine . self . init\n",
         ]
         for text in references {
             let hits = pattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
@@ -101,6 +114,11 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
         let notReferences = [
             "WhisperKitEngine.init(modelID: \"tiny\")",
             "let engine = try await WhisperKitEngine.init(verified: record, modelStore: store)",
+            "let engine = try await .init(verified: record, modelStore: store)",
+            "let state: State = .init(count: 1)",
+            "let engine = try await WhisperKitEngine.self.init(verified: record)",
+            "// the .init is documented here",
+            "let make = parser.initialize",
         ]
         for text in notReferences {
             let hits = pattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))

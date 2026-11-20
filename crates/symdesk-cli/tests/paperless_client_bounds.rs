@@ -124,6 +124,20 @@ fn the_resolver_keeps_the_configured_origin() {
     assert!(client.resolve_next_url("//other.example/x").is_err());
 }
 
+/// A host that differs only by a trailing dot, or an IPv4 address in its
+/// IPv6-mapped form, is another origin: the link is refused, not normalised.
+#[test]
+fn a_next_link_with_an_equivalent_but_different_host_is_refused() {
+    let localhost = Client::new("http://localhost:8080", TOKEN);
+    assert!(localhost.resolve_next_url("http://localhost./x").is_err());
+    let loopback = Client::new("http://127.0.0.1:8080", TOKEN);
+    assert!(
+        loopback
+            .resolve_next_url("http://[::ffff:127.0.0.1]:8080/x")
+            .is_err()
+    );
+}
+
 /// The CLI shares the client: `paperless migrate` refuses the same link.
 #[test]
 fn the_cli_refuses_a_next_link_on_another_host() {

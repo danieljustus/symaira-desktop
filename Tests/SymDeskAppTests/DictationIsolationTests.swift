@@ -395,16 +395,11 @@ final class DictationIsolationTests: XCTestCase {
                 }
             }
         }
-        // While the Meet package still exists, its MCP server must not reach the dictation or
-        // capture libraries either.
-        let mcp = Self.root.appending(path: "meet/Sources/SymMeetMCP", directoryHint: .isDirectory)
-        if FileManager.default.fileExists(atPath: mcp.path) {
-            for url in try files(under: mcp, extensions: ["swift"]) {
-                let source = try text(url)
-                for module in ["SymDictationCore", "SymMeetCapture", "SymMeetParakeet"] {
-                    XCTAssertFalse(source.contains("import \(module)"), "\(relative(url)) imports \(module)")
-                }
-            }
+        // The retired Meet MCP server and `symmeet` program (D4) must not come back: no MCP, CLI or
+        // automation path may start dictation, recording or processing.
+        for retired in ["meet/Sources/SymMeetMCP", "meet/Sources/symmeet", "meet/Sources/SymMeetAgent"] {
+            let url = Self.root.appending(path: retired, directoryHint: .isDirectory)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "\(retired) is retired")
         }
     }
 

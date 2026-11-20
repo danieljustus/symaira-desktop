@@ -1433,8 +1433,8 @@ public final class DeskCore: ObservableObject {
 
 extension DeskCore {
     /// Lists every meeting note already imported into the vault. Unlike
-    /// `meetingsAvailable`, this always works even when `symmeet` is not on
-    /// PATH, since it only walks already-written vault notes.
+    /// `meetingsAvailable`, this only walks already-written vault notes and
+    /// needs no Meet store.
     public func meetingsList() async throws -> [MeetingNoteSummary] {
         try await runDecoding([MeetingNoteSummary].self, arguments: ["meeting", "list", "--json"] + vaultArgs)
     }
@@ -1446,15 +1446,14 @@ extension DeskCore {
         try await runDecoding(MeetingListResult.self, arguments: ["meeting", "list", "--include-errors", "--json"] + vaultArgs)
     }
 
-    /// Lists SymMeet meetings that have not yet been imported, for an
-    /// "Import Existing SymMeet Meeting" picker. Throws when `symmeet` is
-    /// not on PATH; callers should surface that as "unavailable", not as
-    /// note corruption.
+    /// Lists Meet recordings that have not yet been imported, for an
+    /// "Import Existing Meeting" picker. Throws when `symdesk` cannot read the Meet store;
+    /// callers should surface that as "unavailable", not as note corruption.
     public func meetingsAvailable() async throws -> [AvailableMeeting] {
         try await runDecoding([AvailableMeeting].self, arguments: ["meeting", "available", "--json"] + vaultArgs)
     }
 
-    /// Imports a SymMeet meeting into the vault and returns the new note's
+    /// Imports a Meet recording into the vault and returns the new note's
     /// vault-relative path.
     @discardableResult
     public func meetingImport(meetingID: String) async throws -> String {
@@ -1469,7 +1468,7 @@ extension DeskCore {
     }
 
     /// Previews (or, with `apply: true`, writes) a re-export of a meeting
-    /// note's transcript from SymMeet.
+    /// note's transcript from its Meet recording.
     public func meetingRefresh(path: String, apply: Bool) async throws -> MeetingRefreshOutcome {
         var args = ["meeting", "refresh", path, "--json"] + vaultArgs
         if apply { args.append("--apply") }
@@ -1477,15 +1476,15 @@ extension DeskCore {
     }
 
     /// Loads the time-coded transcript segments of a meeting note's source
-    /// artifact, for the synchronized review timeline. Throws when `symmeet`
-    /// is absent or the artifact is gone; callers show that as
+    /// artifact, for the synchronized review timeline. Throws when the
+    /// artifact is gone or unreadable; callers show that as
     /// "unavailable", never as note corruption.
     public func meetingSegments(path: String) async throws -> [MeetingSegment] {
         try await runDecoding([MeetingSegment].self, arguments: ["meeting", "segments", path, "--json"] + vaultArgs)
     }
 
     /// Lists the speakers of a meeting note's source artifact with their
-    /// current display labels from the symmeet edit layer.
+    /// current display labels from the recording's speaker-edit layer.
     public func meetingSpeakers(path: String) async throws -> [MeetingSpeaker] {
         try await runDecoding([MeetingSpeaker].self, arguments: ["meeting", "speakers", path, "--json"] + vaultArgs)
     }

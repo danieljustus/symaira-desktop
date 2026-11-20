@@ -4,8 +4,8 @@ import SymairaTheme
 
 /// Interactive speaker-correction panel: rename (label), merge into
 /// another speaker, and reset all speaker edits, each backed by the
-/// corresponding `symmeet speaker` command through the review model. All
-/// edits live in the symmeet edit layer; the raw artifact is never
+/// corresponding `symdesk meeting speaker` command through the review model. All
+/// edits live in the recording's speaker-edit layer; the raw artifact is never
 /// mutated, and the model refreshes the note's transcript projection
 /// after every applied correction.
 struct SpeakerReviewPanel: View {

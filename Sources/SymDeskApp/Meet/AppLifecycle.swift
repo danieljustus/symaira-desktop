@@ -5,7 +5,7 @@ import SwiftUI
 
 // App lifecycle for in-process recording: the menu bar item, keeping the app
 // running while it is needed, and the quit confirmation. Ported from the Meet
-// agent's `AppDelegate` (meet/Sources/SymMeetAgent/SymMeetAgentApp.swift).
+// agent's `AppDelegate` (the agent was removed in D4; see git history).
 //
 // The Dock policy stays regular (no accessory mode), there is no login item and
 // no helper process. Nothing here starts, confirms, pauses or stops a recording,

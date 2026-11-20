@@ -4,7 +4,7 @@ import SymMeetCapture
 import SymMeetCore
 
 // In-process meeting recording, hosted by the Desktop app. Ported from the
-// Meet agent's `AgentModel` (meet/Sources/SymMeetAgent/AgentModel.swift) with
+// Meet agent's `AgentModel` (the agent was removed in D4; see git history) with
 // the same states and transitions.
 //
 // Everything that imports a Meet module stays inside `Sources/SymDeskApp/Meet/`

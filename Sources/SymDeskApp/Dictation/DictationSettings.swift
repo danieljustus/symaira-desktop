@@ -2,8 +2,8 @@ import Combine
 import Foundation
 import SymDictationCore
 
-// Push-to-talk dictation, hosted by the Desktop app. Ported from the Meet
-// agent's Dictation folder (meet/Sources/SymMeetAgent/Dictation).
+// Push-to-talk dictation, hosted by the Desktop app. Ported from the former
+// Meet agent's Dictation folder (the agent was removed in D4; see git history).
 //
 // Dictation is the one place in the app that listens to the keyboard, writes
 // the pasteboard and posts key events. Nothing outside this folder starts it:

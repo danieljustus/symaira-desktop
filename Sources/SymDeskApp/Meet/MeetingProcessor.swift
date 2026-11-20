@@ -4,10 +4,9 @@ import OSLog
 import SymMeetCore
 
 // In-process transcription of stored recordings, hosted by the Desktop app. It turns a meeting
-// that `MeetingRecorder` stored (tracks, no transcript) into the artifacts `symmeet` writes, so
-// it reaches `symdesk meeting available` / `import` without the separate binary.
-//
-// It calls the same library code `symmeet` drives, in the same order:
+// that `MeetingRecorder` stored (tracks, no transcript) into the Meet artifacts, so it reaches
+// `symdesk meeting available` / `import`. The former `symmeet` program (removed in D4) drove the
+// same library code, in the same order:
 //
 //   1. `TranscriptionPipeline.transcribeRecording`: the job lifecycle, incremental
 //      `segments.raw.jsonl` writes and manifest publication of `symmeet transcribe`
@@ -15,11 +14,12 @@ import SymMeetCore
 //      sees the meeting as transcribed only when `manifest.job.state` becomes `completed`,
 //      which is written last, so a failed or cancelled job is never listed.
 //   2. `PostRecordingPipeline.run(meetingID:numberOfSpeakers:forceRediarize:onProgress:)` with no
-//      diarization engine: the call `symmeet process <id>` makes (`ProcessCommand.swift`).
+//      diarization engine: the call `symmeet process <id>` made.
 //
-// The speech model and language are `symmeet`'s defaults (`LocalWhisperKitBackend`). The data
-// root is `SymMeetPaths().dataDirectory`; the job runs under the same `DataRootLock`, so a
-// concurrently running `symmeet` cannot write into the store at the same time.
+// The speech model and language are the former `symmeet`'s defaults (`LocalWhisperKitBackend`).
+// The data root is `SymMeetPaths().dataDirectory`; the job runs under the `DataRootLock`, so a
+// concurrently running old `symmeet` (a user may still have it installed) cannot write into the
+// store at the same time.
 //
 // Rules this type keeps (guarded by `MeetingProcessingIsolationTests`):
 // - Only the entry points below start or stop a job, and only the Meetings screen's rows, the
@@ -234,7 +234,7 @@ final class MeetingProcessor: ObservableObject {
         await refresh()
     }
 
-    /// `symmeet process <id>`'s call. The transcript is complete and importable once the job
+    /// The call `symmeet process <id>` made. The transcript is complete and importable once the job
     /// has succeeded, so a problem here is logged and does not turn the job into a failure.
     private func finishProcessing(_ id: UUID) async {
         do {

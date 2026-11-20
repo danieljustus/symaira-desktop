@@ -13,9 +13,9 @@ final class MeetingReviewModel: ObservableObject {
         case idle
         case loading
         case loaded
-        /// A friendly, non-technical message. `symmeet` being absent or a
+        /// A friendly, non-technical message. An unreadable Meet store or a
         /// note failing to parse both land here rather than crashing the
-        /// workspace — SymDesk must stay usable with `symmeet` absent.
+        /// workspace — SymDesk must stay usable without a Meet store.
         case failed(String)
     }
 
@@ -26,7 +26,7 @@ final class MeetingReviewModel: ObservableObject {
     @Published private(set) var libraryFailures: [MeetingListFailure] = []
 
     /// Available-to-import meetings are tracked separately from
-    /// `libraryState`: `symmeet` being absent must not blank out an already
+    /// `libraryState`: an unreadable Meet store must not blank out an already
     /// loaded list of imported meetings, so its failure is surfaced here
     /// instead of forcing the whole library into a failed state.
     @Published private(set) var availableMeetings: [AvailableMeeting] = []
@@ -44,7 +44,7 @@ final class MeetingReviewModel: ObservableObject {
     @Published private(set) var lastRefresh: MeetingRefreshOutcome?
 
     /// Structured, time-coded segments for the current selection. An
-    /// unavailable source artifact (symmeet absent, meeting gone) leaves
+    /// unavailable source artifact (Meet store missing, meeting gone) leaves
     /// this empty with `segmentsError` set — the transcript text view still
     /// works from the note body alone.
     @Published private(set) var segments: [MeetingSegment] = []
@@ -92,7 +92,7 @@ final class MeetingReviewModel: ObservableObject {
             availableMeetings = try await dataSource.meetingsAvailable()
             availableMeetingsError = nil
         } catch {
-            // symmeet not being on PATH (or any other lookup failure) only
+            // A missing Meet store (or any other lookup failure) only
             // affects the "available to import" section; the imported
             // library above must remain usable regardless.
             availableMeetings = []
@@ -214,8 +214,8 @@ final class MeetingReviewModel: ObservableObject {
 
     /// Runs one speaker-correction command and then reloads the projection
     /// (segments, speakers, and the note's exported transcript) so the UI
-    /// reflects the applied edit. Corrections live in the symmeet edit
-    /// layer; raw artifacts are never mutated.
+    /// reflects the applied edit. Corrections live in the recording's
+    /// speaker-edit layer; raw artifacts are never mutated.
     private func performSpeakerAction(_ action: @escaping () async throws -> Void) async {
         guard let path = selectedPath, !isCorrectingSpeaker else { return }
         isCorrectingSpeaker = true
@@ -267,7 +267,7 @@ final class MeetingReviewModel: ObservableObject {
 
     /// Marks the selected meeting note reviewed. The backend snapshots the
     /// previous note content to history before writing, so the save is
-    /// recoverable; it never touches the raw symmeet artifact.
+    /// recoverable; it never touches the raw Meet artifact.
     func markReviewed() async {
         guard let path = selectedPath, !isSavingReview else { return }
         isSavingReview = true
@@ -381,7 +381,7 @@ final class MeetingReviewModel: ObservableObject {
 
     /// Maps a transport/decode failure to a message safe to show directly
     /// in the UI. Decode failures (corrupt or schema-incompatible notes)
-    /// and process failures (symmeet absent, non-zero exit) both resolve to
+    /// and process failures (`symdesk` missing, non-zero exit) both resolve to
     /// their underlying description rather than a generic "something went
     /// wrong" — the acceptance criteria call for the actual reason
     /// (missing audio, incompatible schema, ...) to be visible.

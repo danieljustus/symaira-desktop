@@ -9,7 +9,7 @@ import SymairaTheme
 /// `LazyVStack`, so a three-hour transcript never materializes one view
 /// hierarchy per word.
 ///
-/// When the source artifact has no structured segments (symmeet absent,
+/// When the source artifact has no structured segments (Meet store missing,
 /// meeting deleted), the view falls back to the note's plain transcript
 /// text — segment data being unavailable is shown as exactly that, never
 /// as note corruption.

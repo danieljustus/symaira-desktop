@@ -35,12 +35,11 @@ protocol RecordingTranscriptionBackend: Sendable {
     func makeEngine(verified record: VerifiedModelRecord) async throws -> PreparedTranscriptionEngine
 }
 
-/// The production backend: the WhisperKit model `symmeet transcribe` uses, from the same
+/// The production backend: the WhisperKit model the former `symmeet transcribe` used, from the same
 /// `ModelStore` (`$XDG_CACHE_HOME/symmeet/models`, default `~/.cache/symmeet/models`).
 struct LocalWhisperKitBackend: RecordingTranscriptionBackend {
-    /// `symmeet transcribe` uses `tiny` unless `--model` is given
-    /// (`meet/Sources/symmeet/Commands/TranscribeCommand.swift`). The language is detected,
-    /// as with `--language auto`. There is no settings file for either.
+    /// The former `symmeet transcribe` used `tiny` unless `--model` was given (the program was
+    /// removed in D4; see git history). The language is detected, as with `--language auto`. There is no settings file for either.
     static let defaultModelID = "tiny"
 
     private let modelID: String

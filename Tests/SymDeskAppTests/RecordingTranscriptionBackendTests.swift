@@ -72,10 +72,39 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
             "Self(verified: record, modelStore: store)",
             "let engine = try await .init(verified: record, modelStore: store)",
             "init(verified: record, modelStore: store)",
+            // Re-review M-A: the labelled initializer passed as a function value.
+            "items.map(WhisperKitEngine.init(verified:))",
         ]
         for text in spellings {
             let hits = pattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
             XCTAssertEqual(hits, 1, "not caught: \(text)")
+        }
+    }
+
+    /// Re-review M-A: a value reference to the initializer (`WhisperKitEngine.init` or `Self.init`
+    /// without a call) can build the engine too, once a caller holds it as a function. The reference
+    /// pattern matches those, and never a call (a call with a verified label is the call pattern's).
+    static let verifiedReferencePattern = #"\b(?:WhisperKitEngine|Self)\s*\.\s*init\b(?!\s*\()"#
+
+    func testTheScanCatchesAValueReferenceToTheInitializer() throws {
+        let pattern = try NSRegularExpression(pattern: Self.verifiedReferencePattern)
+        let references = [
+            "let make = WhisperKitEngine.init",
+            "let make = Self.init",
+            "items.map(WhisperKitEngine.init)",
+            "let make = WhisperKitEngine . init\n",
+        ]
+        for text in references {
+            let hits = pattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
+            XCTAssertEqual(hits, 1, "value reference not caught: \(text)")
+        }
+        let notReferences = [
+            "WhisperKitEngine.init(modelID: \"tiny\")",
+            "let engine = try await WhisperKitEngine.init(verified: record, modelStore: store)",
+        ]
+        for text in notReferences {
+            let hits = pattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
+            XCTAssertEqual(hits, 0, "a call is not a value reference: \(text)")
         }
     }
 
@@ -88,8 +117,12 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
         // Every spelling of the call: the type name, the initializer name, any whitespace or line
         // break between the tokens. Counted per match, so a second call in the same file counts too.
         let pattern = try NSRegularExpression(pattern: Self.verifiedCallPattern)
+        // Re-review M-A: a value reference (no call) counts too, so a caller cannot hold the
+        // initializer as a function and apply it later.
+        let referencePattern = try NSRegularExpression(pattern: Self.verifiedReferencePattern)
         var scanned = 0
         var calls: [String] = []
+        var references: [String] = []
         for folder in ["Sources", "meet/Sources"] {
             let base = repo.appending(path: folder, directoryHint: .isDirectory)
             let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
@@ -97,14 +130,19 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
                 guard url.pathExtension == "swift" else { continue }
                 scanned += 1
                 let text = try String(contentsOf: url, encoding: .utf8)
-                let hits = pattern.numberOfMatches(
-                    in: text, range: NSRange(text.startIndex..., in: text))
-                for _ in 0..<hits { calls.append(url.lastPathComponent) }
+                let range = NSRange(text.startIndex..., in: text)
+                for _ in 0..<pattern.numberOfMatches(in: text, range: range) {
+                    calls.append(url.lastPathComponent)
+                }
+                for _ in 0..<referencePattern.numberOfMatches(in: text, range: range) {
+                    references.append(url.lastPathComponent)
+                }
             }
         }
         XCTAssertGreaterThan(scanned, 100, "the scan must see the sources, not an empty folder")
         XCTAssertEqual(
             calls, ["RecordingTranscriptionBackend.swift"],
             "exactly one call site of the verified initializer: the backend's")
+        XCTAssertEqual(references, [], "no value reference to an initializer in any source")
     }
 }

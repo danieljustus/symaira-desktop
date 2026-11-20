@@ -1,8 +1,10 @@
 import CryptoKit
 import Foundation
 
-/// The proof that `ModelStore` hashed a model's payload and found it intact, and the store root it
-/// hashed. Only `ModelStore.verify` creates one (`publish` ends in a verify). The initializer is
+/// The proof that `ModelStore` hashed a model's payload and that it was unchanged since it was
+/// installed (trust on first install; the catalog carries no upstream hash, so this does not prove
+/// the payload matches upstream), and the store root it hashed. Only `ModelStore.verify` creates one
+/// (`publish` ends in a verify). The initializer is
 /// `fileprivate` to this file, so no other code can build one, not even inside SymMeetCore. The type
 /// is not `Codable`, and `ModelStore.list()` returns presence-only `ModelRecord`s. The verified
 /// initializer of `WhisperKitEngine` takes this type, so a `list()` record does not compile there.

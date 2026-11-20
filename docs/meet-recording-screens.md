@@ -199,7 +199,9 @@ Behaviour outside the card:
   decision only look for the model (presence, no hashing). The SHA-256 check runs
   once per job, at its start; the engine then loads the model without hashing it
   again (`WhisperKitEngine(verified:modelStore:)`, which loads only from the root
-  the record hashed).
+  the record hashed). Catalog entries carry no upstream hash (`expectedSHA256` is
+  nil), so the verified record proves the payload is unchanged since it was
+  installed, not that it matches upstream (re-review M-B).
 - **Progress bar (M-9).** `ProcessingProgress` uses `SymairaProgressStyle`
   unchanged: since CoreKit 0.22.0 the empty track is a `raised` groove with a `line`
   outline, so 0 % no longer reads as full in dark appearance (corekit#476). Pin

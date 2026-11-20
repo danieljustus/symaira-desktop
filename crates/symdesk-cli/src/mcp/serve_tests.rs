@@ -486,18 +486,64 @@ fn png_instance() -> PaperlessFake {
 /// deadline instead of waiting for the OCR.
 #[test]
 fn an_import_bounds_the_ocr_of_each_document() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let marker = format!("symdesk-import-ocr-probe-{}-{nanos}", std::process::id());
     let downloads = run_child_on(
         &png_instance(),
         "mcp::serve_tests::body_import_bounds_ocr",
         "ocr-bound",
         &|tmp| {
+            // The wrapper is not exec'ed: its helper inherits the output pipes
+            // and carries the marker, so a survivor is visible to `ps`.
             let tool = tmp.join("bin").join("tesseract");
-            std::fs::write(&tool, "#!/bin/sh\nexec sleep 200\n").expect("fake tesseract");
+            let script = format!(
+                "#!/bin/sh\n\
+                 if [ \"$1\" = \"--list-langs\" ]; then\n\
+                   printf 'List of available languages (2):\\neng\\ndeu\\n'\n\
+                   exit 0\n\
+                 fi\n\
+                 sh -c 'sleep 200; :' {marker} &\n\
+                 wait\n"
+            );
+            std::fs::write(&tool, script).expect("fake tesseract");
             std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755))
                 .expect("executable");
         },
     );
+    let left = import_probe_survivors(&marker);
+    let _ = std::process::Command::new("pkill")
+        .args(["-f", &marker])
+        .status();
     assert!(downloads <= 1, "{downloads} downloads of one document");
+    assert_eq!(
+        left,
+        Vec::<String>::new(),
+        "the OCR helper survived the timeout"
+    );
+}
+
+/// The processes whose command line carries `marker`, once the bound has ended
+/// the OCR; a helper that is still being killed gets a short grace.
+fn import_probe_survivors(marker: &str) -> Vec<String> {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let output = std::process::Command::new("ps")
+            .args(["-A", "-o", "command="])
+            .output()
+            .expect("ps");
+        let found: Vec<String> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| line.contains(marker))
+            .map(str::to_owned)
+            .collect();
+        if found.is_empty() || Instant::now() >= until {
+            return found;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]

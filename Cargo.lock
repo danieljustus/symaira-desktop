@@ -3334,6 +3334,7 @@ dependencies = [
  "hex",
  "image",
  "miniz_oxide 0.9.1",
+ "nix 0.32.0",
  "notify",
  "noyalib",
  "quick-xml",

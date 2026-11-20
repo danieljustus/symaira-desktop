@@ -10,7 +10,7 @@ use crate::extract::normalize_text;
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -558,7 +558,10 @@ pub(crate) fn run_process(
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        // The child leads a process group of its own, so a deadline stops the
+        // helpers it started as well as the child.
+        .process_group(0);
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -568,23 +571,28 @@ pub(crate) fn run_process(
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("fork/exec {orig_name}: {}", io_message(&e)))?;
+    // A process group's id is the pid of its leader.
+    let group = child.id();
     let mut so = child.stdout.take().unwrap();
     let mut se = child.stderr.take().unwrap();
-    let t_out = std::thread::spawn(move || {
+    let (pipes_tx, pipes_rx) = std::sync::mpsc::channel::<(usize, Vec<u8>)>();
+    let to_out = pipes_tx.clone();
+    std::thread::spawn(move || {
         let mut b = Vec::new();
         let _ = so.read_to_end(&mut b);
-        b
+        let _ = to_out.send((0, b));
     });
-    let t_err = std::thread::spawn(move || {
+    std::thread::spawn(move || {
         let mut b = Vec::new();
         let _ = se.read_to_end(&mut b);
-        b
+        let _ = pipes_tx.send((1, b));
     });
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) => {
                 if ctx.err().is_some() {
+                    kill_group(group);
                     let _ = child.kill();
                     break child.wait().map_err(|e| io_message(&e))?;
                 }
@@ -593,14 +601,57 @@ pub(crate) fn run_process(
             Err(e) => return Err(io_message(&e)),
         }
     };
-    let stdout = t_out.join().unwrap_or_default();
-    let stderr = t_err.join().unwrap_or_default();
+    // Helpers the child left in its group still hold the pipes open. They go
+    // too, so the readers end with the child rather than with the helpers.
+    kill_group(group);
+    let [stdout, stderr] = collect_pipes(&pipes_rx, PIPE_GRACE);
+    if (stdout.is_none() || stderr.is_none()) && ctx.err().is_none() {
+        return Err(format!(
+            "{orig_name}: output held open by a process outside the child's group"
+        ));
+    }
     Ok(ProcessOutput {
         success: status.success(),
         status_text: exit_status_text(&status),
-        stdout,
-        stderr,
+        stdout: stdout.unwrap_or_default(),
+        stderr: stderr.unwrap_or_default(),
     })
+}
+
+/// How long the readers may take once the child and its group are gone. Only a
+/// process that left the group (`setsid`) can still hold a pipe after this.
+const PIPE_GRACE: Duration = Duration::from_secs(2);
+
+/// The bytes the readers sent, per pipe (0 stdout, 1 stderr). A pipe still open
+/// after `grace` gives `None`.
+fn collect_pipes(
+    pipes: &std::sync::mpsc::Receiver<(usize, Vec<u8>)>,
+    grace: Duration,
+) -> [Option<Vec<u8>>; 2] {
+    let mut out: [Option<Vec<u8>>; 2] = [None, None];
+    let until = Instant::now() + grace;
+    while out.iter().any(Option::is_none) {
+        match pipes.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok((index, bytes)) => out[index] = Some(bytes),
+            Err(_) => break,
+        }
+    }
+    out
+}
+
+/// SIGKILL to every process of the process group `group`, the child's own group
+/// (see `run_process`). A group that has already gone is not an error.
+fn kill_group(group: u32) {
+    let Ok(raw) = i32::try_from(group) else {
+        return;
+    };
+    if raw <= 0 {
+        return;
+    }
+    let _ = nix::sys::signal::killpg(
+        nix::unistd::Pid::from_raw(raw),
+        nix::sys::signal::Signal::SIGKILL,
+    );
 }
 
 /// True when the file is readable but neither a `#!` script nor a native

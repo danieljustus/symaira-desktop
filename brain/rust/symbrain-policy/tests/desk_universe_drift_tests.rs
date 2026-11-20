@@ -1,8 +1,20 @@
 //! Drift guard: the `desk` universe pinned in `symbrain-policy` must equal what
 //! Symaira Desktop's `symdesk mcp` lists. The check reads files only (the recorded
 //! catalogs, the declared additions, the recorded port fixture and the sealed
-//! desk universe fixture); it never builds Desktop. A Desktop addition therefore
-//! fails here until the universe list and its sealed fixture are updated.
+//! desk universe fixture); it never builds Desktop.
+//!
+//! A Desktop catalog change fails here by design. The sealed fixture of group
+//! `desk-universe-oracle` is never edited (oracle-freeze rule: new behaviour gets a
+//! new group). The fix is: (1) add a NEW oracle group with its own fixture file
+//! (copy the new universe into it, then seal it with `scripts/oracle-freeze`);
+//! (2) update `DESK_TOOLS`/`DESK_TOOLS_READ` in `symbrain-policy`; (3) point
+//! `DESK_UNIVERSE_GROUP` and `DESK_UNIVERSE_FIXTURE` below at the new group.
+//! `sealed_desk_universe_group_is_the_pinned_fixture` fails if the constants and the
+//! registry disagree.
+//!
+//! Known limit: read/write classes come from the recorded JSON catalogs and the
+//! additions file. A Rust-side change in `symdesk` without a JSON change is not
+//! caught here.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -10,6 +22,11 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use symbrain_policy::{DESK_TOOLS, DESK_TOOLS_READ};
+
+/// Oracle-freeze group that seals the desk universe fixture read below.
+const DESK_UNIVERSE_GROUP: &str = "desk-universe-oracle";
+/// The sealed fixture of `DESK_UNIVERSE_GROUP`, relative to `brain/`.
+const DESK_UNIVERSE_FIXTURE: &str = "rust/symbrain-policy/tests/fixtures/desk_universe.json";
 
 /// `brain/rust/symbrain-policy` -> repository root (the Desktop checkout).
 fn repo_root() -> PathBuf {
@@ -169,12 +186,32 @@ fn desk_universe_matches_desktop_sources() {
 }
 
 #[test]
+fn sealed_desk_universe_group_is_the_pinned_fixture() {
+    let registry = read_json("brain/scripts/oracle-freeze/registry.json");
+    let group = registry["groups"]
+        .as_array()
+        .expect("registry groups")
+        .iter()
+        .find(|group| group["id"] == DESK_UNIVERSE_GROUP)
+        .unwrap_or_else(|| panic!("registry has no group {DESK_UNIVERSE_GROUP}"));
+    let fixtures: Vec<&str> = group["fixtures"]
+        .as_array()
+        .expect("group fixtures")
+        .iter()
+        .map(|fixture| fixture.as_str().expect("fixture path"))
+        .collect();
+    assert_eq!(
+        fixtures,
+        [DESK_UNIVERSE_FIXTURE],
+        "the drift test must read the fixture of its sealed group"
+    );
+}
+
+#[test]
 fn sealed_desk_universe_fixture_matches_the_constants() {
-    let text = fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/desk_universe.json"
-    ))
-    .expect("desk universe fixture");
+    let path = repo_root().join("brain").join(DESK_UNIVERSE_FIXTURE);
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
     let fixture: Value = serde_json::from_str(&text).expect("fixture parses");
     assert_eq!(fixture["schema_version"], 1);
     assert_eq!(fixture["alias"], "desk");

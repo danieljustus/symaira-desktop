@@ -103,6 +103,11 @@ pub const DESK_TOOLS_READ: &[&str] = &[
     "vault_timeline",
 ];
 
+/// `vault_timeline` lies in the `vault_` namespace. Only the `vault` alias takes
+/// the `vault_` prefix (`symbrain-catalog`); desk names are never prefixed, and
+/// `symbrain-catalog/tests/desk_namespace_tests.rs` pins that a vault child
+/// `timeline` would collide with it. Keep that rule when adding prefixes.
+///
 /// Every desk tool the gateway knows: the read class plus the write class (the rest
 /// of the 57-tool write catalog and the write additions). `symdesk mcp` lists the
 /// write class only with `--allow-write`.

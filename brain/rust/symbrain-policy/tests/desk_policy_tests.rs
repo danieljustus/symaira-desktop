@@ -370,3 +370,62 @@ vault = "/nope"
         profile.warnings
     );
 }
+
+#[test]
+fn allowlist_entries_outside_the_universe_warn_once_per_name() {
+    let profile = parse(
+        "unknown",
+        r#"
+[profile]
+name = "unknown"
+
+[servers.desk]
+enabled = true
+tools_allow = ["desk_status", "vault_health", "vault_health", "mystery_tool"]
+"#,
+    )
+    .expect("parses");
+    let warnings: Vec<&String> = profile
+        .warnings
+        .iter()
+        .filter(|w| w.starts_with("servers.desk: tools_allow entry"))
+        .collect();
+    // One warning per distinct name: the duplicate `vault_health` warns once.
+    assert_eq!(warnings.len(), 2, "{:?}", profile.warnings);
+    for name in ["\"vault_health\"", "\"mystery_tool\""] {
+        let count = warnings.iter().filter(|w| w.contains(name)).count();
+        assert_eq!(count, 1, "{name} warned {count} times: {warnings:?}");
+    }
+    assert!(
+        profile
+            .server("desk")
+            .tools_allow
+            .iter()
+            .any(|name| name == "mystery_tool"),
+        "the entries stay in the profile; only the exposure ignores them"
+    );
+}
+
+#[test]
+fn known_allowlist_entries_add_no_unknown_warning() {
+    let profile = parse(
+        "known",
+        r#"
+[profile]
+name = "known"
+
+[servers.desk]
+enabled = true
+tools_allow = ["desk_status", "desk_vault_health", "desk_related"]
+"#,
+    )
+    .expect("parses");
+    assert!(
+        profile
+            .warnings
+            .iter()
+            .all(|w| !w.starts_with("servers.desk: tools_allow entry")),
+        "{:?}",
+        profile.warnings
+    );
+}

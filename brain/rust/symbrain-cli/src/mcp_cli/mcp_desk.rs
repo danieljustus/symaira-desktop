@@ -3,9 +3,10 @@
 
 use std::time::Duration;
 
+use std::path::Path;
 use symbrain_policy::{
-    DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX, Profile, SERVER_DESK,
-    ServerConfig, ServerOptions, desk_requires_write,
+    DESK_ALLOW_WARNING_PREFIX, DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX,
+    Profile, SERVER_DESK, ServerConfig, ServerOptions, desk_requires_write,
 };
 
 /// Per-call timeout of every backend without its own default (the broker default).
@@ -18,7 +19,10 @@ pub(crate) fn worker_args(config: &ServerConfig, options: &ServerOptions) -> Vec
     let mut args = Vec::new();
     if !options.vault.is_empty() {
         args.push("--vault".to_string());
-        args.push(options.vault.clone());
+        args.push(expand_home_with(
+            &options.vault,
+            symbrain_core::xdg::home_dir().as_deref(),
+        ));
     }
     args.push("mcp".to_string());
     if desk_requires_write(config) {
@@ -38,13 +42,32 @@ pub(crate) fn call_timeout(alias: &str, options: &ServerOptions) -> Duration {
     Duration::from_secs(options.call_timeout.unwrap_or(default))
 }
 
-/// Migration warnings of a profile that still declares a foreign server `desk`.
-pub(crate) fn migration_warnings(profile: &Profile) -> impl Iterator<Item = &str> {
+/// `path` with a leading `~` or `~/` replaced by `home`. Any other path is returned
+/// unchanged, including `~user/...`; so is every path when `home` is unknown.
+pub(crate) fn expand_home_with(path: &str, home: Option<&Path>) -> String {
+    let Some(home) = home else {
+        return path.to_string();
+    };
+    if path == "~" {
+        return home.to_string_lossy().into_owned();
+    }
+    match path.strip_prefix("~/") {
+        Some(rest) => home.join(rest).to_string_lossy().into_owned(),
+        None => path.to_string(),
+    }
+}
+
+/// Warnings of a profile about the `desk` alias (a legacy foreign `desk`, and
+/// `tools_allow` entries outside the desk universe), printed by `symbrain mcp`.
+pub(crate) fn desk_warnings(profile: &Profile) -> impl Iterator<Item = &str> {
     profile
         .warnings
         .iter()
         .map(String::as_str)
-        .filter(|warning| warning.starts_with(DESK_MIGRATION_WARNING_PREFIX))
+        .filter(|warning| {
+            warning.starts_with(DESK_MIGRATION_WARNING_PREFIX)
+                || warning.starts_with(DESK_ALLOW_WARNING_PREFIX)
+        })
 }
 
 #[cfg(test)]
@@ -148,8 +171,38 @@ access = "read"
 "#,
         )
         .expect("legacy profile loads");
-        let selected: Vec<&str> = migration_warnings(&profile).collect();
+        let selected: Vec<&str> = desk_warnings(&profile).collect();
         assert_eq!(selected.len(), 1, "{:?}", profile.warnings);
         assert!(selected[0].starts_with(DESK_MIGRATION_WARNING_PREFIX));
+    }
+
+    #[test]
+    fn unknown_allowlist_entries_are_selected_once_each() {
+        let profile = symbrain_policy::profile::parse::parse(
+            "unknown",
+            r#"
+[profile]
+name = "unknown"
+
+[servers.desk]
+enabled = true
+tools_allow = ["desk_status", "mystery", "mystery"]
+"#,
+        )
+        .expect("profile loads");
+        let selected: Vec<&str> = desk_warnings(&profile).collect();
+        assert_eq!(selected.len(), 1, "{:?}", profile.warnings);
+        assert!(selected[0].starts_with(DESK_ALLOW_WARNING_PREFIX));
+    }
+
+    #[test]
+    fn tilde_expands_only_as_a_home_prefix() {
+        let home = Path::new("/h");
+        assert_eq!(expand_home_with("~/Vault", Some(home)), "/h/Vault");
+        assert_eq!(expand_home_with("~", Some(home)), "/h");
+        assert_eq!(expand_home_with("/abs/v", Some(home)), "/abs/v");
+        assert_eq!(expand_home_with("~other/v", Some(home)), "~other/v");
+        assert_eq!(expand_home_with("rel/~/v", Some(home)), "rel/~/v");
+        assert_eq!(expand_home_with("~/Vault", None), "~/Vault");
     }
 }

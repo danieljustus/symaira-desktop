@@ -15,6 +15,7 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -23,6 +24,7 @@ use tempfile::TempDir;
 const FAKE_WORKER: &str = r#"#!/usr/bin/python3
 import json
 import sys
+import time
 
 with open("{log}", "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\n")
@@ -43,6 +45,8 @@ for line in sys.stdin:
         result = {"tools": TOOLS}
     elif method == "tools/call":
         tool = request["params"]["name"]
+        if request["params"].get("arguments", {}).get("sleep"):
+            time.sleep(6)
         result = {"content": [{"type": "text", "text": "called " + tool + " by {name}"}], "isError": False}
     else:
         print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "error": {"code": -32601, "message": "Method not found"}}), flush=True)
@@ -142,8 +146,19 @@ impl Setup {
 
     /// Runs the real gateway: `initialize`, `tools/list`, `tools/call` `desk_status`, EOF.
     fn run(&self, profile: &Path, path_env: &str) -> Output {
+        self.run_call(
+            Path::new(env!("CARGO_BIN_EXE_symbrain")),
+            profile,
+            path_env,
+            "{}",
+        )
+    }
+
+    /// Like [`Setup::run`], with the gateway `binary` and the `desk_status`
+    /// call's `arguments` (a JSON object) given explicitly.
+    fn run_call(&self, binary: &Path, profile: &Path, path_env: &str, arguments: &str) -> Output {
         let root = self.root.path();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_symbrain"))
+        let mut child = Command::new(binary)
             .env_clear()
             .envs(coverage::profile_environment())
             .args(["mcp", "--profile-file", &profile.to_string_lossy()])
@@ -160,13 +175,13 @@ impl Setup {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let input = concat!(
+        let call = format!(
+            r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"desk_status","arguments":{arguments}}}}}"#
+        );
+        let input = format!(
+            "{}\n{}\n{call}\n",
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
-            "\n",
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
-            "\n",
-            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"desk_status","arguments":{}}}"#,
-            "\n",
         );
         child
             .stdin
@@ -442,5 +457,145 @@ fn a_managed_copy_is_used_only_when_no_path_copy_exists() {
         call_reply(&output).contains("by symdesk\""),
         "a PATH copy must beat the managed copy: {}",
         call_reply(&output)
+    );
+}
+
+#[test]
+fn symdesk_is_looked_up_beside_symbrain_then_path_then_managed() {
+    let setup = Setup::new();
+    let exe_dir = setup.path("sibling");
+    std::fs::create_dir_all(&exe_dir).unwrap();
+    let binary = exe_dir.join("symbrain");
+    std::fs::copy(env!("CARGO_BIN_EXE_symbrain"), &binary).unwrap();
+    setup.install_in(
+        &exe_dir,
+        "symdesk",
+        "symdesk-sibling",
+        DESK_TOOLS_JSON,
+        "symdesk-sibling.log",
+    );
+    setup.install_desk_on_path();
+    setup.install_in(
+        &setup.path("managed/.symaira/bin"),
+        "symdesk",
+        "symdesk-managed",
+        DESK_TOOLS_JSON,
+        "symdesk-managed.log",
+    );
+    let profile = setup.write_profile("order", &read_only_desk_profile(""));
+    let path_env = setup.path("bin").to_string_lossy().into_owned();
+
+    let output = setup.run_call(&binary, &profile, &path_env, "{}");
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(
+        call_reply(&output).contains("by symdesk-sibling"),
+        "the copy beside symbrain wins: {}",
+        call_reply(&output)
+    );
+    assert_eq!(setup.invocations("symdesk-sibling.log"), [["mcp"]]);
+
+    std::fs::remove_file(exe_dir.join("symdesk")).unwrap();
+    let output = setup.run_call(&binary, &profile, &path_env, "{}");
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(
+        call_reply(&output).contains("by symdesk\""),
+        "PATH beats the managed copy: {}",
+        call_reply(&output)
+    );
+
+    std::fs::remove_file(setup.path("bin/symdesk")).unwrap();
+    let output = setup.run_call(&binary, &profile, &path_env, "{}");
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(
+        call_reply(&output).contains("by symdesk-managed"),
+        "managed is the last resort: {}",
+        call_reply(&output)
+    );
+}
+
+#[test]
+fn call_timeout_from_the_profile_reaches_the_worker_broker() {
+    // The worker sleeps 6 s on a call that carries `sleep`; the profile allows
+    // 1 s. The call must fail in about 1 s, not wait for the worker (the
+    // broker default is 30 s and the desk default 120 s).
+    let setup = Setup::new();
+    setup.install_desk_on_path();
+    let profile = setup.write_profile(
+        "timeout",
+        "[profile]\nname = \"timeout\"\n\n[servers.desk]\nenabled = true\ncall_timeout = 1\ntools_allow = [\"desk_status\"]\n",
+    );
+    let path_env = setup.path("bin").to_string_lossy().into_owned();
+    let started = Instant::now();
+    let output = setup.run_call(
+        Path::new(env!("CARGO_BIN_EXE_symbrain")),
+        &profile,
+        &path_env,
+        r#"{"sleep":true}"#,
+    );
+    let elapsed = started.elapsed();
+
+    assert!(output.status.success(), "{:?}", output.stderr);
+    // The broker reports a timed-out call as a tool error (`isError: true`).
+    let reply = call_reply(&output);
+    assert!(
+        reply.contains("broker: tools/call: timeout") && !reply.contains("called desk_status"),
+        "the slow call must fail as a timeout: {reply}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "a 1 s call_timeout took {elapsed:?} against a 6 s worker"
+    );
+}
+
+#[test]
+fn allowlist_entries_outside_the_desk_universe_warn_once_each_and_do_not_fail() {
+    let setup = Setup::new();
+    setup.install_desk_on_path();
+    let profile = setup.write_profile(
+        "unknown",
+        "[profile]\nname = \"unknown\"\n\n[servers.desk]\nenabled = true\ntools_allow = [\"desk_status\", \"vault_health\", \"vault_health\", \"mystery_tool\"]\n",
+    );
+    let output = setup.run_default(&profile);
+
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    for name in ["vault_health", "mystery_tool"] {
+        let warnings = stderr
+            .lines()
+            .filter(|line| line.contains(&format!("tools_allow entry \"{name}\"")))
+            .count();
+        assert_eq!(warnings, 1, "{name} warned {warnings} times: {stderr}");
+    }
+    let names = tool_names(&output);
+    assert!(names.contains(&"desk_status".to_string()), "{names:?}");
+    for ignored in ["vault_health", "mystery_tool"] {
+        assert!(
+            !names.contains(&ignored.to_string()),
+            "{ignored} must not be exposed: {names:?}"
+        );
+    }
+    assert_eq!(setup.invocations("symdesk-path.log"), [["mcp"]]);
+}
+
+#[test]
+fn servers_desk_vault_expands_a_leading_tilde_to_the_home_directory() {
+    let setup = Setup::new();
+    setup.install_desk_on_path();
+    let profile = setup.write_profile(
+        "tilde",
+        "[profile]\nname = \"tilde\"\n\n[servers.desk]\nenabled = true\nvault = \"~/vault\"\ntools_allow = [\"desk_status\"]\n",
+    );
+    let output = setup.run_default(&profile);
+
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert_clean_stderr(&output);
+    // HOME is the `managed` directory in this harness.
+    assert_eq!(
+        setup.invocations("symdesk-path.log"),
+        [vec![
+            "--vault".to_string(),
+            setup.path("managed/vault").to_string_lossy().into_owned(),
+            "mcp".to_string(),
+        ]]
     );
 }

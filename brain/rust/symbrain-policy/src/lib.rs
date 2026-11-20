@@ -16,10 +16,10 @@ pub mod profile;
 pub use constants::*;
 pub use error::{PolicyError, ProfileError};
 pub use policy::{
-    DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX, DESK_TOOLS, DESK_TOOLS_READ,
-    ForeignTool, Report, ToolAnnotations, ToolExposure, Verdict, desk_exposed_name, desk_is_write,
-    desk_requires_write, evaluate, evaluate_foreign, evaluate_preset, identity_parameter,
-    known_tools, preset_tools,
+    DESK_ALLOW_WARNING_PREFIX, DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX,
+    DESK_TOOLS, DESK_TOOLS_READ, ForeignTool, Report, ToolAnnotations, ToolExposure, Verdict,
+    desk_exposed_name, desk_is_write, desk_requires_write, desk_unknown_allow_warning, evaluate,
+    evaluate_foreign, evaluate_preset, identity_parameter, known_tools, preset_tools,
 };
 pub use profile::{
     AuditConfig, LoadResult, Profile, ServerConfig, ServerOptions, Servers, exists, list_names,

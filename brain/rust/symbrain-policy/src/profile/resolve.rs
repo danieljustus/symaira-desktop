@@ -6,9 +6,10 @@ use crate::constants::{
     SERVER_VAULT, VAULT_MODE_FULL, VAULT_MODE_OFF, VAULT_MODE_REQUEST_ONLY, is_core_alias,
 };
 use crate::error::ProfileError;
-use crate::policy::desk::DESK_MIGRATION_WARNING_PREFIX;
+use crate::policy::desk::{DESK_MIGRATION_WARNING_PREFIX, desk_unknown_allow_warning};
+use crate::policy::presets::DESK_TOOLS;
 use crate::profile::{ServerConfig, ServerOptions, Servers};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Servers, their per-alias options and the non-fatal warnings of one profile.
 pub type ResolvedServers = (Servers, BTreeMap<String, ServerOptions>, Vec<String>);
@@ -112,6 +113,17 @@ pub fn resolve_servers(raw: &BTreeMap<String, RawServer>) -> Result<ResolvedServ
                 }
             }
             _ => unreachable!(),
+        }
+    }
+
+    // A `tools_allow` entry of desk that names no desk tool stays in the profile
+    // and exposes nothing; it is reported once per name, in declaration order.
+    if let Some(desk) = raw.get(SERVER_DESK) {
+        let mut reported = BTreeSet::new();
+        for name in &desk.tools_allow {
+            if !DESK_TOOLS.contains(&name.as_str()) && reported.insert(name.as_str()) {
+                warnings.push(desk_unknown_allow_warning(name));
+            }
         }
     }
 

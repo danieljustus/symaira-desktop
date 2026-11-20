@@ -224,6 +224,8 @@ fn build_server_report(alias: &str, config: &ServerConfig) -> ServerShowReport {
         report.note = "skills has no mode preset; effective tools are always-full-when-enabled, narrowed only by tools_allow/tools_deny, and require a live connection to enumerate".to_string();
     } else if alias == symbrain_policy::SERVER_USAGE {
         report.note = "usage has no mode preset; the single tool get_ai_usage is exposed when enabled, narrowed only by tools_allow/tools_deny".to_string();
+    } else if alias == symbrain_policy::SERVER_DESK {
+        report.note = "core (desk, bundled symdesk mcp): default-deny; only tools_allow entries (gateway-side names) are exposed, and --allow-write is passed only for a write-class entry".to_string();
     } else {
         report.note =
             "foreign server: no mode preset; exposure is read/write classified per profile"
@@ -262,5 +264,30 @@ fn write_result(result: &io::Result<()>, stderr: &mut dyn Write) -> u8 {
     } else {
         let _ = writeln!(stderr, "symbrain profile: format output");
         exit::GENERIC
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desk_is_reported_as_the_core_alias_not_a_foreign_server() {
+        let config = ServerConfig {
+            enabled: true,
+            tools_allow: vec!["desk_status".to_string()],
+            ..ServerConfig::default()
+        };
+        let report = build_server_report(symbrain_policy::SERVER_DESK, &config);
+        assert!(
+            !report.note.contains("foreign server"),
+            "desk is a core alias: {}",
+            report.note
+        );
+        assert!(
+            report.note.contains("core (desk, bundled symdesk mcp)"),
+            "{}",
+            report.note
+        );
     }
 }

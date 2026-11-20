@@ -78,7 +78,7 @@ pub(crate) fn run(args: &[OsString], stderr: &mut dyn Write) -> u8 {
     if !check_embedded_handlers(&profile, stderr) {
         return exit::NO_INPUT;
     }
-    for warning in mcp_desk::migration_warnings(&profile) {
+    for warning in mcp_desk::desk_warnings(&profile) {
         let _ = writeln!(stderr, "symbrain mcp: {warning}");
     }
 

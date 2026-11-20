@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 pub use desk::{
-    DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX, desk_exposed_name,
-    desk_is_write, desk_requires_write,
+    DESK_ALLOW_WARNING_PREFIX, DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX,
+    desk_exposed_name, desk_is_write, desk_requires_write, desk_unknown_allow_warning,
 };
 pub use eval::{evaluate, evaluate_preset};
 pub use foreign::evaluate_foreign;

@@ -16,6 +16,19 @@ pub const DESK_DEFAULT_CALL_TIMEOUT_SECS: u64 = 120;
 /// ignored.
 pub const DESK_MIGRATION_WARNING_PREFIX: &str = "servers.desk: a foreign server named \"desk\"";
 
+/// Start of the warning for a `tools_allow` entry of `desk` that names no desk
+/// tool. The entry stays in the profile but exposes nothing; the warning is
+/// printed once per name.
+pub const DESK_ALLOW_WARNING_PREFIX: &str = "servers.desk: tools_allow entry";
+
+/// The warning for one `tools_allow` entry of `desk` outside the desk universe.
+#[must_use]
+pub fn desk_unknown_allow_warning(name: &str) -> String {
+    format!(
+        "{DESK_ALLOW_WARNING_PREFIX} \"{name}\" is not a desk tool; it is ignored (desk tools are listed by their gateway-side names)"
+    )
+}
+
 /// The gateway-side name of a Desktop tool (its name in `tools/list`).
 #[must_use]
 pub fn desk_exposed_name(child: &str) -> String {

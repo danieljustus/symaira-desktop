@@ -134,3 +134,45 @@ fn rename_is_stable_across_input_order() {
     }
     assert_eq!(orders["false"], orders["true"]);
 }
+
+/// Pins the current mapping of `vault_timeline`, a desk name that lies in the
+/// `vault_` namespace. Only the `vault` alias takes the `vault_` prefix; desk
+/// names are never prefixed, so a future prefix rule that applies more widely
+/// cannot silently rename or swallow a desk tool.
+#[test]
+fn desk_vault_timeline_keeps_its_name_and_owner() {
+    let servers = vec![ServerTools {
+        server: "desk".to_string(),
+        tools: vec![Tool::new("vault_timeline")],
+        report: exposed_report("desk", &["vault_timeline"]),
+    }];
+    let catalog = Catalog::build(&servers).expect("builds");
+    let entry = catalog.lookup("vault_timeline").expect("desk name kept");
+    assert_eq!(entry.server, "desk");
+    assert_eq!(entry.original_name, "vault_timeline");
+    assert_eq!(catalog.names(), ["vault_timeline"]);
+}
+
+/// The latent overlap, pinned as a hard error: a vault child `timeline` would be
+/// prefixed to `vault_timeline` and collide with desk's `vault_timeline`. No such
+/// vault tool exists today, so this only fires if the credential vault grows one.
+#[test]
+fn a_vault_child_named_timeline_collides_with_desk_vault_timeline() {
+    let servers = vec![
+        ServerTools {
+            server: "desk".to_string(),
+            tools: vec![Tool::new("vault_timeline")],
+            report: exposed_report("desk", &["vault_timeline"]),
+        },
+        ServerTools {
+            server: "vault".to_string(),
+            tools: vec![Tool::new("timeline")],
+            report: exposed_report("vault", &["timeline"]),
+        },
+    ];
+    let error = Catalog::build(&servers).expect_err("the prefixed vault name collides");
+    assert_eq!(error.name, "vault_timeline");
+    let mut owners = [error.existing.as_str(), error.server.as_str()];
+    owners.sort_unstable();
+    assert_eq!(owners, ["desk", "vault"]);
+}

@@ -5,6 +5,17 @@ Notable changes to this repository. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `symdesk mcp` serves the symingest PDF tools under their legacy names: `split_pdf`,
+  `merge_pdf` and `rotate_pdf` are aliases of `desk_split_pdf`, `desk_merge_pdf` and
+  `desk_rotate_pdf`, and accept the legacy argument names (`input_path`, `split_at`,
+  `input_paths`, `output_path`, `ingest`). Their answers are symdesk's (`parts`, `output`,
+  `ingested_paths`), not Go's `output_paths`. This diverges from Go, which accepted any
+  path: a call by a legacy tool name keeps its paths in the configured vault whatever
+  argument names it uses, and a canonical `desk_*` call with symdesk arguments is not
+  restricted, as before.
+
 ### Changed
 
 - `symdesk paperless migrate` follows a server-supplied `next` link only when its scheme
@@ -17,3 +28,19 @@ Notable changes to this repository. The format follows
   negative `limit` lists every job. A `limit` that is neither an integer nor `null` is a
   tool error. It used to be ignored, and the first 100 jobs were listed whatever the
   argument. `desk_ingest_jobs` takes no arguments and still lists the first 100.
+- The MCP `import_paperless` bounds the OCR of each document by the time left to the call's
+  deadline, between 60 and 600 seconds, for tesseract and for the Ollama vision engine. A
+  vision request waits no longer than that bound. A document under way at the deadline
+  finishes within its 600-second download bound and an OCR of at least 60 seconds, so the call
+  can end up to 660 seconds after its deadline.
+- OCR children (tesseract, pdftoppm, sips) run in their own process group. A timeout or an
+  OCR cancellation kills the child and every process it started, so a helper that inherits
+  the output pipes no longer holds the call. This applies to the CLI and `worker` OCR too;
+  the CLI OCR stays unbounded.
+- `symdesk mcp` removes the download residue of killed imports (`symingest-import-<digits>.tmp`,
+  optionally with an extension) older than six hours from the temporary directory at the
+  start of each import. Only regular files owned by the user are removed, never links or
+  foreign names. Age is the file's modification time, which is not the time of the last read
+  (see docs/mcp-ingest-migration.md).
+- Answers to concurrent `tools/call` requests can arrive out of request order; clients match
+  them by `id`. This is documented, not changed.

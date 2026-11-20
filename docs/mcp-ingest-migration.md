@@ -59,26 +59,40 @@ write tool is absent from `tools/list` and `tools/call` answers
 `-32601 Unknown tool: <name>`.
 
 **PDF names (deliberate divergence from Go).** Go accepted any path for the PDF tools.
-Here a call that uses a legacy name (`input_path`, `split_at`, `input_paths`,
-`output_path`, the flag `ingest`, or a legacy tool name) keeps its input and output
-inside the configured vault. A legacy harness that passes a path outside it gets a
-tool error (`isError: true`) with this text, where `<path>` is the argument as sent and
-`<vault>` the configured vault:
+Here the containment follows the tool that was called:
+
+- a legacy tool name (`split_pdf`, `merge_pdf`, `rotate_pdf`) keeps its input and output
+  inside the configured vault whatever argument names the call uses, so `split_pdf` with
+  the symdesk names `input`, `at` and `output_dir` is refused outside it;
+- a canonical name (`desk_split_pdf`, `desk_merge_pdf`, `desk_rotate_pdf`) with only the
+  symdesk names is not restricted, as before: the symdesk tools never had the vault rule;
+- a canonical name that uses a legacy argument name (`input_path`, `split_at`,
+  `input_paths`, `output_path`, the flag `ingest`) keeps its paths in the vault, as before.
+
+A refused path gets a tool error (`isError: true`) with this text, where `<path>` is the
+argument as sent and `<vault>` the configured vault:
 
 ```
 <path> must be inside the configured vault (<vault>): the PDF tools read and write only there
 ```
 
 A link inside the vault that leads out is refused the same way, because the location is
-judged after links are followed. Nothing is written when the call is refused. A call with
-only the symdesk names (`input`, `at`, `output`, `inputs`, `output_dir`) is not restricted,
-as before.
+judged after links are followed, and `..` is resolved before the check (`vault/../x` is
+outside). Nothing is written when the call is refused.
 
-Without `output_dir` a legacy `split_pdf` writes `<input without extension>.parts`, the
-same directory as Go's default. The default is a sibling of the input, so it stays inside
+Without `output_dir`, a `split_pdf` call by the legacy tool name, or by a canonical name
+that uses a legacy argument name, writes `<input without extension>.parts`, the same
+directory as Go's default. The default is a sibling of the input, so it stays inside
 the vault whenever the input does. `default_parts_dir` is pinned by the unit test
 `legacy_default_parts_dir_matches_go_input_without_extension` for a dot in a directory, a
 leading dot, a double extension, and `..` and `//` in the path.
+
+**Argument errors.** A missing argument is refused with symdesk's text: `input, at and
+output_dir are required` (split), `at least two input PDFs are required` and `output is
+required` (merge), `input and output are required` (rotate). Go names its own keys:
+`input_path and split_at are required`, `input_paths must contain at least two PDFs and
+output_path is required`, `input_path and output_path are required`. The refusal is the
+same; only the wording differs.
 
 The Go tool definitions of the three PDF tools (names, descriptions, input schemas and
 the verbatim registrations, from `197b49d1a^`) are in
@@ -106,6 +120,10 @@ answers are symdesk's. Field table, from the handlers in
 import is reported in the counts, not in the status. A stopped call also answers
 `status: "success"`, with `interrupted: true` (see the import section).
 
+Answers to concurrent `tools/call` requests may arrive in a different order from the
+requests. Each answer carries the `id` of its request, and clients match answers to
+requests by `id`, as JSON-RPC 2.0 specifies.
+
 ## `import_paperless` (added)
 
 Defined in `crates/symdesk-cli/src/mcp/assets/tools-additions.json` with an
@@ -127,13 +145,23 @@ integers or a comma-separated string, at most 1000), `preserve_storage_paths`,
 larger or negative value is a tool error. The deadline is checked between the pages of a
 listing and between documents. A document already under way is not interrupted: it
 finishes, its download bounded at 600 seconds, body included (`DOWNLOAD_TIMEOUT`), and
-its OCR bounded at the time left to the deadline, but at least 60 seconds (`OCR_FLOOR`)
-and at most 600 seconds (`OCR_CEILING`). So a document that starts before the deadline
+and its OCR bounded at the time left to the deadline, but at least 60 seconds (`OCR_FLOOR`)
+and at most 600 seconds (`OCR_CEILING`). The bound holds for tesseract and for the Ollama
+vision engine alike. A vision request waits no longer than that bound (and no longer than
+the engine's five-minute default); a request cut off at the deadline leaves no time for the
+tesseract fallback, so that document fails. So a document that starts before the deadline
 can end up to 660 seconds after it: 600 seconds of download and the 60-second OCR floor.
 When the call stops early, the answer is a success with the counts of what was imported
 so far, `"interrupted": true` and `"reason": "deadline"` or `"reason": "cancelled"` (a
 write failed, the input could not be read, or the server cancelled the call). The OCR
 bound applies to the MCP import only; `symdesk paperless migrate` keeps its unbounded OCR.
+
+**OCR children.** Each OCR child (tesseract, pdftoppm, sips) runs in a process group of its
+own. A timed-out or cancelled OCR, the `worker` command's OCR cancellation included, is
+killed together with every process the child started. A helper that leaves that group (for
+example with `setsid`) is not waited for past two seconds after the child has gone: the
+readers stop waiting and the OCR fails. The CLI `paperless migrate` and `worker` share this
+runner and get the same group kill; the CLI OCR stays unbounded.
 
 A rerun is idempotent: documents the earlier run recorded as imported are skipped
 (`skipped`), so the second call completes the import. A clean end of the input (EOF)
@@ -195,6 +223,14 @@ followed nor removed), that the current user owns, and that is older than the si
 deadline cap. A younger file may belong to an import still running, and a foreign name is
 never touched. The sweep runs in the MCP import only; the CLI does not sweep, so a residue
 from a CLI run stays until an MCP import runs.
+
+The age is the file's modification time, which the download updates while it writes; it is
+not the time of the last read. A CLI `paperless migrate` document whose unbounded OCR runs
+for more than six hours after its last write can lose its file to an MCP import that
+sweeps at that time. The MCP import's own OCR is bounded (above), so only that CLI case
+remains open. Birth time and change time were not used: birth time is the creation time,
+and change time moves on any metadata change, so neither measures use better than the
+modification time does.
 
 **Vault residue is not swept.** Two atomic writers put temporary files inside the vault,
 and the import sweep above covers neither:
@@ -281,8 +317,10 @@ more tests per tool:
   `list_jobs_without_a_limit_lists_every_job_and_the_canonical_name_the_first_hundred`).
 - the PDF names (`legacy_pdf_*`, `legacy_split_pdf_*`): `input_path`, `split_at`,
   `input_paths`, `output_path`, `ingest`, the default `<input>.parts` directory, the vault
-  containment (including a link inside the vault that leads out) and the disagreeing
-  pairs.
+  containment (including a link inside the vault that leads out and `..`) and the
+  disagreeing pairs. A legacy tool name with the symdesk names is contained too
+  (`legacy_tool_names_with_symdesk_arguments_*`); a canonical name with symdesk names is
+  not (`canonical_pdf_names_keep_their_containment_rules`).
 - per tool: `add_rule`, `delete_rule`, `list_rules`, `ingest_file`, `list_jobs`,
   `retry_job`, `reocr`, `split_pdf`, `merge_pdf`, `rotate_pdf` (the PDF tests run
   the real qpdf when installed and otherwise assert the missing-tool error),
@@ -309,6 +347,17 @@ binary.
 `crates/symdesk-ingest/tests/mcp_ocr_bound.rs`: the OCR budget of the pipeline (an OCR that
 does not return is stopped at its budget) and the budget's bounds (between one and ten
 minutes).
+
+`crates/symdesk-ingest/tests/vlm_deadline.rs`: a vision request to a loopback Ollama that
+accepts and never answers returns at the two-second deadline of its context.
+
+`crates/symdesk-ingest/tests/ocr_process_group.rs`: a timed-out OCR child whose shell
+helper inherits the output pipes leaves no process of its group behind and returns near its
+bound; a helper that leaves the group (`setsid`) does not hold the call.
+
+`crates/symdesk-cli/tests/paperless_client_bounds.rs` also refuses a `next` link on a host
+that is equivalent but not identical to the configured one (a trailing dot, the IPv6-mapped
+address).
 
 `crates/symdesk-ingest/src/paperless_run.rs` (`residue_tests`): the residue name shape and
 the sweep's rules (age, regular file, owner, symbolic links, foreign names).

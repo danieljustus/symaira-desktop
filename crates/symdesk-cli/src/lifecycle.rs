@@ -146,8 +146,10 @@ pub fn stop_ocr_on_shutdown(on_signal: impl FnOnce() + Send + 'static) -> io::Re
 
 /// Ends the process after a shutdown signal: cancels every OCR run (each running
 /// child is killed with its group, none starts), waits until no OCR child is left
-/// (at most [`OCR_STOP_GRACE`]) and exits with the status a shell reports for death
-/// by that signal (128 + signal number).
+/// (at most [`OCR_STOP_GRACE`]) and ends the process BY the signal that arrived:
+/// the default action is restored and the signal raised again, so the parent sees
+/// death by SIGINT or SIGTERM exactly as it does for Go, which has no handler for
+/// `symdesk mcp` (`testdata/port/cli/signals-process.json`, `mcp_idle_sigterm`).
 #[cfg(unix)]
 fn exit_after_shutdown() -> ! {
     symdesk_ingest::ocr::abort_all();
@@ -155,11 +157,11 @@ fn exit_after_shutdown() -> ! {
     while symdesk_ingest::ocr::children_running() > 0 && std::time::Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }
-    std::process::exit(128 + LAST_SIGNAL.load(Ordering::SeqCst))
+    die_by_signal(LAST_SIGNAL.load(Ordering::SeqCst))
 }
 
 /// [`exit_after_shutdown`] when a shutdown signal has arrived, so that a command
-/// that was stopped by it ends with the signal's status, not with its own error.
+/// that was stopped by it dies by the signal, not with its own error.
 #[cfg(unix)]
 pub fn exit_if_shutdown_requested() {
     if shutdown_requested() {
@@ -171,11 +173,21 @@ pub fn exit_if_shutdown_requested() {
 /// Go: default `SIGPIPE` action, no output, signal exit status.
 #[cfg(unix)]
 pub fn die_by_sigpipe() -> ! {
-    // SAFETY: resets the SIGPIPE disposition to the default and raises it; no
-    // handler code or shared memory is involved.
+    die_by_signal(libc::SIGPIPE)
+}
+
+/// Ends the process by `signal` with its default action (the parent sees death
+/// by that signal, not an exit status). A signal number that is not a valid
+/// terminating one (0 when none arrived) falls back to `SIGTERM`.
+#[cfg(unix)]
+fn die_by_signal(signal: libc::c_int) -> ! {
+    let signal = if signal > 0 { signal } else { libc::SIGTERM };
+    // SAFETY: resets the signal's disposition to the default and raises it; no
+    // handler code or shared memory is involved. The raising thread does not
+    // block the signal, and a default-terminate signal ends the whole process.
     unsafe {
-        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
-        libc::raise(libc::SIGPIPE);
+        libc::signal(signal, libc::SIG_DFL);
+        libc::raise(signal);
     }
     // `raise` of a default-terminate signal does not return.
     std::process::abort()

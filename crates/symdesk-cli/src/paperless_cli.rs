@@ -9,7 +9,7 @@
 //! Declared differences from Go: `time.Parse` wording for `--since` is
 //! reproduced for the RFC 3339 layout only. SIGINT and SIGTERM stop the OCR
 //! children (each leads a process group of its own, so a terminal's Ctrl-C does
-//! not reach them) and end the run with status 128 plus the signal number.
+//! not reach them) and end the process by the same signal.
 
 use std::{
     path::{Path, PathBuf},
@@ -480,7 +480,7 @@ fn run_migrate(args: &ArgMatches, json: bool) -> ExitCode {
         })
     };
     let outcome = migrate();
-    // A run stopped by SIGINT or SIGTERM ends with the signal's status.
+    // A run stopped by SIGINT or SIGTERM dies by the signal.
     crate::lifecycle::exit_if_shutdown_requested();
     let stats = match outcome {
         Ok(stats) => stats,

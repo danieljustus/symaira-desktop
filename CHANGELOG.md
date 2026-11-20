@@ -41,7 +41,8 @@ Notable changes to this repository. The format follows
 - SIGINT and SIGTERM stop `symdesk mcp` and `symdesk paperless migrate` together with their OCR
   children, which a terminal's Ctrl-C no longer reaches because each one leads its own process
   group: the OCR runs are cancelled, the children are killed with their groups, and the process
-  ends with status 130 (SIGINT) or 143 (SIGTERM). `kill -9` cannot be handled and leaves a
+  then dies by that same signal (the default action is restored and the signal raised again,
+  as the frozen Go recording expects; no 130/143 exit status). `kill -9` cannot be handled and leaves a
   running OCR child to finish. A cancel does not abort a vision (Ollama) request already sent.
 - `symdesk mcp` removes the download residue of killed imports (`symingest-import-<digits>.tmp`,
   optionally with an extension) older than six hours from the temporary directory at the

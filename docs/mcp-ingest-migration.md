@@ -181,8 +181,10 @@ kill is a no-op for a group that has gone.
 is not in it. So `symdesk mcp` and `symdesk paperless migrate` handle SIGINT and SIGTERM
 themselves (`worker` and `events` already did): the signal cancels every OCR run of the
 process (each running child is killed with its group, none starts), stops the import at the
-next check, waits up to 10 seconds for the children to be gone and ends the process with
-status 128 plus the signal number (130 for SIGINT, 143 for SIGTERM). SIGKILL cannot be handled:
+next check, waits up to 10 seconds for the children to be gone, then restores the default
+action and raises the same signal again, so the process dies BY SIGINT or SIGTERM exactly as
+the Go `symdesk mcp` does (frozen in `testdata/port/cli/signals-process.json`; an exit status
+of 128 plus the signal number would be a different outcome). SIGKILL cannot be handled:
 a `kill -9` of `symdesk` leaves a running OCR child to finish. Other helper processes
 (`magika`, the vault helper) stay in the foreground group; they get a terminal Ctrl-C and
 are short-lived, but a `kill` of `symdesk` alone does not reach them.

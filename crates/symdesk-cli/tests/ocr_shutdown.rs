@@ -3,7 +3,9 @@
 //! Each OCR child leads a process group of its own (`symdesk_ingest::ocr`), so
 //! the terminal's Ctrl-C reaches `symdesk` only. `symdesk mcp` and
 //! `symdesk paperless migrate` therefore have to stop the children themselves.
-//! These tests start the real binary with a fake `tesseract` on `PATH`. The fake
+//! symdesk then dies BY the signal (the frozen Go contract,
+//! `signals-process.json`), not with an exit status. These tests start the real
+//! binary with a fake `tesseract` on `PATH`. The fake
 //! is a non-exec `sh` wrapper that runs a helper (`sh`, which runs `sleep`) in the
 //! background, so a survivor is a process of the child's group, not the wrapper
 //! alone. Each process writes its pid to a file; a survivor is looked up by pid
@@ -22,7 +24,7 @@ mod paperless_fake;
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
+    os::unix::{fs::PermissionsExt, process::ExitStatusExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
@@ -175,7 +177,7 @@ fn signal(child: &Child, name: &str) {
     assert!(status.success(), "could not send {name}");
 }
 
-/// symdesk ends with the status a shell reports for death by signal `number`.
+/// The number of the signal `name`.
 fn number_of(name: &str) -> i32 {
     match name {
         "INT" => 2,
@@ -188,7 +190,13 @@ fn assert_exits(child: &mut Child, number: i32) {
     let until = Instant::now() + EXIT_LIMIT;
     while Instant::now() < until {
         if let Some(status) = child.try_wait().expect("poll symdesk") {
-            assert_eq!(status.code(), Some(128 + number), "{status:?}");
+            // Death BY the signal (WIFSIGNALED), as Go's default action ends
+            // `symdesk mcp`; an exit status of 128 + signal would not be.
+            assert_eq!(
+                (status.signal(), status.code()),
+                (Some(number), None),
+                "{status:?}"
+            );
             return;
         }
         thread::sleep(Duration::from_millis(50));

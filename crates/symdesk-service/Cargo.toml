@@ -18,8 +18,8 @@ noyalib.workspace = true
 rusqlite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-symbrain-core = { version = "=0.16.1", path = "../../brain/rust/symbrain-core", optional = true }
-symbrain-memory = { version = "=0.16.1", path = "../../brain/rust/symbrain-memory", optional = true }
+symbrain-core = { path = "../../brain/rust/symbrain-core", optional = true }
+symbrain-memory = { path = "../../brain/rust/symbrain-memory", optional = true }
 symdesk-core.workspace = true
 symdesk-vault.workspace = true
 time.workspace = true

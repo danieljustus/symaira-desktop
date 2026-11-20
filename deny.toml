@@ -117,6 +117,10 @@ allow = ["Zlib"]
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Brain path dependencies (symbrain-core, symbrain-memory) carry no version: the
+# Brain workspace version moves with its own releases, so a pin here breaks at
+# the next bump. symdesk-service is publish = false, so path-only deps are fine.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

@@ -11,6 +11,10 @@ publish = false
 name = "symdesk"
 path = "src/main.rs"
 
+# Opt-in in-process memory (see docs/one-core/k1-memory.md, Build). Default off.
+[features]
+embedded-memory = ["symdesk-service/embedded-memory"]
+
 [dependencies]
 cap-std.workspace = true
 clap.workspace = true

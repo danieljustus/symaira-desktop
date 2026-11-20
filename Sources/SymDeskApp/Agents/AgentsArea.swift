@@ -196,7 +196,7 @@ struct AgentsUnreachableView: View {
     @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var settingsTab: DeskSettingsTab = .general
 
     var body: some View {
-        SymairaPage(title: destination.title, subtitle: "Agents cannot reach the symbrain CLI", maxWidth: PageWidth.dashboard) {
+        SymairaPage(title: destination.title, subtitle: "Agents cannot connect right now", maxWidth: PageWidth.dashboard) {
             Spacer()
         } content: {
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
@@ -237,9 +237,9 @@ struct AgentsUnreachableView: View {
 
     private var title: String {
         switch reason {
-        case .notInstalled: "The Agents CLI Is Not Installed"
-        case .notResponding: "The Agents CLI Is Not Responding"
-        case .invalidPath: "The Agents CLI Path Is Not Usable"
+        case .notInstalled: "Agents Is Not Installed"
+        case .notResponding: "Agents Is Not Responding"
+        case .invalidPath: "Agents Path Is Not Usable"
         case .reachable: ""
         }
     }
@@ -247,7 +247,7 @@ struct AgentsUnreachableView: View {
     private var message: String {
         switch reason {
         case .notInstalled:
-            "Agents needs the symbrain CLI. Install it with Homebrew, then check again. A custom path can be set in Settings."
+            "Agents needs symbrain. Install it with Homebrew, then check again. A custom path can be set in Settings."
         case .notResponding(let cause):
             (cause.hasSuffix(".") ? cause : cause + ".")
                 + " Check that symbrain runs in a terminal (symbrain version), or choose another file in Settings."

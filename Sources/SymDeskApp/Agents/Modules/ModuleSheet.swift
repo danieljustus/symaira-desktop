@@ -181,7 +181,7 @@ private struct ModuleSheetBody<Model: ManagedModuleModel, Probes: View>: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
             SymairaNotice(
-                title: "\(module.binary) Is Not Installed",
+                title: "\(module.title) Is Not Installed",
                 message: "Build it from a local Symaira Brain checkout, or run the command below in Terminal.",
                 tone: .warning
             )

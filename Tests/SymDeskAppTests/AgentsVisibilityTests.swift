@@ -326,6 +326,25 @@ final class AgentsVisibilityTests: XCTestCase {
         }
     }
 
+    /// IMP-4 (coordinator ruling, A2.3 re-review): the Settings tab Agents shows
+    /// when `symbrain` is found, the mode is not automatic, or a path override is
+    /// set, found or not (the way out of a broken path). With none of these the
+    /// default app keeps its four tabs (`docs/one-app/screens.md`, section 1).
+    func testSettingsTabShowsForFoundModeNotAutomaticOrPathOverrideOnly() {
+        typealias Evidence = AreaVisibility.SettingsTabEvidence
+        // The hidden default: automatic, no symbrain, no path, nothing seen.
+        XCTAssertFalse(AreaVisibility.agentsSettingsTabVisible(mode: .automatic, areaVisible: false, evidence: Evidence()))
+        // Condition 1: symbrain is found.
+        XCTAssertTrue(AreaVisibility.agentsSettingsTabVisible(
+            mode: .automatic, areaVisible: false, evidence: Evidence(symbrainFound: true)))
+        // Condition 2: the mode is not automatic (on, and off, which keeps the way back).
+        XCTAssertTrue(AreaVisibility.agentsSettingsTabVisible(mode: .on, areaVisible: false, evidence: Evidence()))
+        XCTAssertTrue(AreaVisibility.agentsSettingsTabVisible(mode: .off, areaVisible: false, evidence: Evidence()))
+        // Condition 3: a path override is set; symbrain is not found (symbrainFound stays false).
+        let brokenOverride = Evidence(symbrainFound: false, overrideSet: true)
+        XCTAssertTrue(AreaVisibility.agentsSettingsTabVisible(mode: .automatic, areaVisible: false, evidence: brokenOverride))
+    }
+
     func testTheModeIsReadFromDefaultsWithAutomaticAsTheDefault() {
         let defaults = makeDefaults()
         XCTAssertEqual(AgentsAreaMode.stored(in: defaults), .automatic)

@@ -79,7 +79,7 @@ extension OverviewPage {
     // MARK: - Sections
 
     private func stateCores(_ report: BrainDoctorReport) -> some View {
-        SymairaFormSection("External Services", footer: "Memory and skills run inside the symbrain CLI; the vault stays a separate process.") {
+        SymairaFormSection("External Services", footer: "Memory and skills run in Agents; the vault stays a separate process.") {
             ForEach(Array(report.servers.enumerated()), id: \.element.name) { index, server in
                 if index > 0 { SymairaFormDivider() }
                 SymairaFormRow(server.name.capitalized, description: server.found ? server.path : server.installHint) {

@@ -206,6 +206,37 @@ final class AgentBoundaryTests: XCTestCase {
         }
     }
 
+    // MARK: - One noun in the copy (A2.3 review M9)
+
+    /// The user-facing area is "Agents". The retired noun "Agents CLI" is not
+    /// used anywhere in the app, and a title (a page or state title, in Agents/
+    /// or Shell/) names neither the binary nor the CLI. The binary `symbrain`
+    /// appears in body copy only where the user must act (install command,
+    /// path, version check).
+    func testAgentsTitlesNameNeitherTheBinaryNorTheCLI() throws {
+        for file in try swiftFiles(under: Self.appSources) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            let inAgentsSide = ["Agents", "Shell"].contains { file.path.contains("/Sources/SymDeskApp/\($0)/") }
+            for (index, line) in text.components(separatedBy: "\n").enumerated() {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                guard !code.hasPrefix("//") else { continue }
+                let place = "\(relativePath(file)):\(index + 1)"
+                XCTAssertFalse(code.contains("Agents CLI"), "\(place) uses the retired noun 'Agents CLI'")
+                let isTitle = code.contains("title:") || code.contains(" Is Not ")
+                    || code.contains("Not Responding") || code.contains("Not Usable")
+                guard inAgentsSide, isTitle else { continue }
+                // Only the quoted text is copy; identifiers on the same line (binarySearchDiagnostic) are not.
+                let quoted = code.split(separator: "\"", omittingEmptySubsequences: false)
+                    .enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+                for literal in quoted {
+                    for noun in ["symbrain", "CLI", "binary"] {
+                        XCTAssertFalse(literal.contains(noun), "\(place) names '\(noun)' in a title: \(literal)")
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - The detectors themselves
 
     func testTheDetectorsSeeForbiddenUsesAndIgnoreComments() {

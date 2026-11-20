@@ -14,7 +14,7 @@
       "mode": "write",
       "definition": {
         "source": "inline",
-        "description": "Import documents from a Paperless-ngx instance into the vault: downloads the original files and ingests them with the Paperless metadata (tags, correspondent, document type). Resumable: documents that are already imported are skipped. The instance URL (SYMINGEST_PAPERLESS_BASE_URL or PAPERLESS_URL), the API token (a secret reference: SYMDESK_PAPERLESS_TOKEN_REF, default env://PAPERLESS_TOKEN) and the vault, archive and document store come from the server configuration, never from the call. A call is bounded by deadline_seconds: when it is reached, or when the server is cancelled, the answer reports what was imported with interrupted and reason.",
+        "description": "Import documents from a Paperless-ngx instance into the vault: downloads the original files and ingests them with the Paperless metadata (tags, correspondent, document type). Resumable: documents that are already imported are skipped. The instance URL (SYMINGEST_PAPERLESS_BASE_URL or PAPERLESS_URL), the API token (a secret reference: SYMDESK_PAPERLESS_TOKEN_REF, default env://PAPERLESS_TOKEN) and the vault, archive and document store come from the server configuration, never from the call. A call is checked between the pages of a listing and between documents: when deadline_seconds is reached, or the server is cancelled, it stops at the next check and reports what was imported with interrupted and reason. A document already under way is finished first: its download is bounded at 600 seconds and its OCR at the time left to the deadline, between 60 and 600 seconds.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -23,7 +23,7 @@
             "ids": {"oneOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "string"}], "description": "Import only these Paperless document IDs (array, or a comma-separated string); takes precedence over since and limit"},
             "preserve_storage_paths": {"type": "boolean", "description": "Place notes under vault subdirectories derived from each document's Paperless storage path"},
             "dry_run": {"type": "boolean", "description": "List what would be imported without writing"},
-            "deadline_seconds": {"type": "integer", "description": "Stop after this many seconds (default 3600, at most 21600) with a partial report; a rerun imports the rest"}
+            "deadline_seconds": {"type": "integer", "description": "Time budget of the call in seconds (default 3600, at most 21600): the call stops at its next check after it (see the description). A rerun imports the rest"}
           }
         }
       }

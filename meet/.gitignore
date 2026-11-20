@@ -3,7 +3,6 @@
 .swiftpm/
 xcuserdata/
 DerivedData/
-SymMeetAgent.xcodeproj/
 Generated/
 dist/
 .worktrees/

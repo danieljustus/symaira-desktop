@@ -452,6 +452,24 @@ fn executable(path: &Path) -> bool {
 mod tests {
     use super::*;
 
+    /// Go: `strings.TrimSuffix(inputPath, filepath.Ext(inputPath)) + ".parts"`.
+    /// `filepath.Ext` takes the suffix from the last dot of the final element, so
+    /// a dot in a directory is no extension and a leading dot is one.
+    #[test]
+    fn legacy_default_parts_dir_matches_go_input_without_extension() {
+        for (input, parts) in [
+            ("/vault/doc.pdf", "/vault/doc.parts"),
+            ("/vault/a.b.pdf", "/vault/a.b.parts"),
+            ("/vault/doc.tar.gz", "/vault/doc.tar.parts"),
+            ("/vault/no-extension", "/vault/no-extension.parts"),
+            ("/vault.d/no-extension", "/vault.d/no-extension.parts"),
+            ("/vault/.hidden", "/vault/.parts"),
+            ("/vault//sub/../doc.pdf", "/vault/doc.parts"),
+        ] {
+            assert_eq!(default_parts_dir(input), parts, "{input}");
+        }
+    }
+
     #[test]
     fn pdf_raw_arguments_keep_go_order_numbers_and_nulls() {
         let args = arguments("desk_rotate_pdf", Some(

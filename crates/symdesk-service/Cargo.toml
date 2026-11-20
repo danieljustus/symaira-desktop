@@ -7,10 +7,19 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+default = []
+# Opt-in in-process memory through Brain's memory library (K1, plan P3). Off by
+# default; `SYMDESK_MEMORY=embedded|auto` needs it compiled in.
+embedded-memory = ["dep:rusqlite", "dep:symbrain-core", "dep:symbrain-memory"]
+
 [dependencies]
 noyalib.workspace = true
+rusqlite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+symbrain-core = { path = "../../brain/rust/symbrain-core", optional = true }
+symbrain-memory = { path = "../../brain/rust/symbrain-memory", optional = true }
 symdesk-core.workspace = true
 symdesk-vault.workspace = true
 time.workspace = true

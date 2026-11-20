@@ -2148,6 +2148,19 @@
     }
    },
    "go_inputs": []
+  },
+  {
+   "id": "desk-universe-oracle",
+   "origin": "hand-authored",
+   "description": "Symaira Desktop tool universe exposed by the desk alias (read and write classes), pinned for the drift check against the Desktop catalogs",
+   "platform": "any",
+   "fixtures": [
+    "rust/symbrain-policy/tests/fixtures/desk_universe.json"
+   ],
+   "record": {
+    "kind": "none"
+   },
+   "go_inputs": []
   }
  ]
 }

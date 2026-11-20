@@ -43,15 +43,19 @@ final class NotificationManager: NSObject, ObservableObject {
         }
         super.init()
         badge.countWriter = { countChannel.send($0) }
-        UNUserNotificationCenter.current().delegate = self
+        center.setDelegate(self)
     }
 
     // MARK: - Permission
 
-    func requestPermission() {
-        Task { [weak self] in
-            _ = try? await self?.center.requestAuthorization(options: [.alert, .badge, .sound])
-            await self?.checkPermissionStatus()
+    /// Asks for permission only while the status is undecided. A denied or an authorized status
+    /// never prompts. A grant refreshes the badge once (re-review R-1).
+    func requestPermissionIfUndecided(source: any ReviewQueueSource) async {
+        guard permissionStatus == .notDetermined else { return }
+        _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
+        await checkPermissionStatus()
+        if isAuthorized {
+            await refreshNotifications(source: source)
         }
     }
 
@@ -61,16 +65,33 @@ final class NotificationManager: NSObject, ObservableObject {
 
     // MARK: - Scheduling
 
+    /// The launch sequence (re-review R-1). The authorization is read before the first refresh, so
+    /// the refresh sees the status the system reports and not the `.notDetermined` default. Without
+    /// that, the refresh returned before the badge was written and a count from the previous session
+    /// survived. A grant from the first-run prompt refreshes once more.
+    func launch(source: any ReviewQueueSource) async {
+        await checkPermissionStatus()
+        await refreshNotifications(source: source)
+        await requestPermissionIfUndecided(source: source)
+    }
+
     /// Fetches documents and review queue from the core, then cancels all
     /// pending notifications and reschedules fresh ones.
     func refreshNotifications(with core: DeskCore) async {
-        guard isAuthorized else { return }
+        await refreshNotifications(source: core)
+    }
+
+    func refreshNotifications(source: any ReviewQueueSource) async {
+        guard isAuthorized else {
+            // Nothing is scheduled without permission, but a count an earlier session wrote must not
+            // survive the launch. The arbiter writes it through the notification center, zero included.
+            badge.setReviewCount(0)
+            return
+        }
 
         do {
-            let documents = try await core.docsList()
-            let reviewDocs = try await core.docsReview()
-
-            scheduleNotifications(documents: documents, reviewCount: reviewDocs.count)
+            let queue = try await source.notificationQueue()
+            scheduleNotifications(documents: queue.documents, reviewCount: queue.reviewCount)
         } catch {
             print("NotificationManager: refresh failed – \(error)")
         }
@@ -109,6 +130,26 @@ final class NotificationManager: NSObject, ObservableObject {
     func cancelAll() {
         center.removeAllPendingNotificationRequests()
         badge.setReviewCount(0)
+    }
+}
+
+/// What a badge refresh reads from the vault: the documents for the due-date reminders and the size
+/// of the review queue. `DeskCore` is the production source; tests inject a fake.
+struct ReviewQueueSnapshot: Equatable {
+    let documents: [DocumentItem]
+    let reviewCount: Int
+}
+
+@MainActor
+protocol ReviewQueueSource: AnyObject {
+    func notificationQueue() async throws -> ReviewQueueSnapshot
+}
+
+extension DeskCore: ReviewQueueSource {
+    func notificationQueue() async throws -> ReviewQueueSnapshot {
+        let documents = try await docsList()
+        let reviewDocs = try await docsReview()
+        return ReviewQueueSnapshot(documents: documents, reviewCount: reviewDocs.count)
     }
 }
 

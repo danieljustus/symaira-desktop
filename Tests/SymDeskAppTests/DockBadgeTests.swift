@@ -198,6 +198,17 @@ final class DockBadgeTests: XCTestCase {
         XCTAssertEqual(log.values, [3, 0, 5])
     }
 
+    /// Re-review MIN-5: a count that has no writer to send to has not been written. The first report
+    /// must still reach the notification center once a writer is set.
+    func testTheFirstCountIsNotCountedAsWrittenWithoutAWriter() {
+        let writes = Writes()
+        let arbiter = DockBadgeArbiter(labelWriter: { writes.labels.append($0) })
+        arbiter.setReviewCount(0)  // no countWriter yet: nothing is sent
+        arbiter.countWriter = { writes.counts.append($0) }
+        arbiter.setReviewCount(0)
+        XCTAssertEqual(writes.counts, [0], "the first zero reaches the center once a writer exists")
+    }
+
     // MARK: Feed
 
     func testTheFeedFollowsTheJobAndTheMenuBarItem() {

@@ -142,8 +142,11 @@ final class DockBadgeArbiter {
             case .label(let label):
                 labelWriter(label)
             case .reviewCount(let count):
-                countWriter?(count)
-                countWritten = true
+                // Only a write that reaches the writer counts as written (re-review MIN-5).
+                if let countWriter {
+                    countWriter(count)
+                    countWritten = true
+                }
             }
         }
         shown = desired

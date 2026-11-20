@@ -105,8 +105,8 @@ struct SymDeskApp: App {
                 if let tool = core.tool, vaultConfigured {
                     watcher.start(tool: tool, vaultPath: core.vaultPath)
                 }
-                notificationManager.requestPermission()
-                await notificationManager.refreshNotifications(with: core)
+                // Awaits the authorization before the first badge refresh (re-review R-1).
+                await notificationManager.launch(source: core)
             }
             .onReceive(NotificationCenter.default.publisher(for: .onboardingComplete)) { _ in
                 missingVaultPath = nil

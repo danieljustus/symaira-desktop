@@ -1,9 +1,9 @@
 //! The shared Paperless client (`symdesk_ingest::paperless::Client`) and the CLI
 //! path that uses it, checked against loopback fakes.
 //!
-//! * The origin of a server-supplied `next` link: the configured instance only
-//!   (desktop review I2). The token goes nowhere else.
-//! * The overall bound of a document download (desktop review I3).
+//! * The origin of a server-supplied `next` link: the configured instance only.
+//!   The token goes nowhere else.
+//! * The overall bound of a document download.
 #![cfg(unix)]
 #![deny(unsafe_code)]
 
@@ -62,7 +62,7 @@ fn other_host(url: &str) -> String {
     url.replacen("127.0.0.1", "localhost", 1)
 }
 
-/// I2: a `next` link naming another host is not followed. The first page comes
+/// A `next` link naming another host is not followed. The first page comes
 /// from the configured instance; nothing reaches the other host.
 #[test]
 fn a_next_link_on_another_host_is_not_followed() {
@@ -85,7 +85,7 @@ fn a_next_link_on_another_host_is_not_followed() {
     );
 }
 
-/// I2: the same host on another scheme is another origin, refused by name.
+/// The same host on another scheme is another origin, refused by name.
 #[test]
 fn a_next_link_on_another_scheme_is_refused_as_another_origin() {
     // The same host and port, `https` instead of `http`: the next link is refused
@@ -162,7 +162,7 @@ fn the_cli_refuses_a_next_link_on_another_host() {
     );
 }
 
-/// I3: a download has an overall bound. A body that trickles in for longer than
+/// A download has an overall bound. A body that trickles in for longer than
 /// the bound is cut off with an error, not left to run to its end.
 #[test]
 fn a_trickling_download_is_cut_off_by_the_download_bound() {

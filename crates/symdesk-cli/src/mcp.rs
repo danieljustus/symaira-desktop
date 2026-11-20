@@ -532,7 +532,7 @@ where
         match call_inline_addition(name, request.raw_arguments.as_deref(), config) {
             Some(result) => result,
             // Admitted by the table but served by no handler here: an unknown tool,
-            // like every other unknown name (M9).
+            // like every other unknown name.
             None => {
                 if !request.has_id {
                     return Ok(());
@@ -1420,7 +1420,7 @@ mod tests {
         assert!(output.lock().unwrap().is_empty());
     }
 
-    /// M9: a declared inline name with no handler is an unknown tool (-32601), not a
+    /// A declared inline name with no handler is an unknown tool (-32601), not a
     /// tool error. Unreachable through stdio (the table admits only served names),
     /// so the dispatch function is pinned here.
     #[test]

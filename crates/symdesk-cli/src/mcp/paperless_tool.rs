@@ -21,7 +21,7 @@
 //!
 //! Neither the token nor any resolved value is logged or put in an error, and the
 //! importer's progress output is dropped: stdout carries only JSON-RPC frames;
-//! diagnostics go to stderr (M1, docs/mcp-ingest-migration.md).
+//! diagnostics go to stderr (docs/mcp-ingest-migration.md).
 use std::{
     sync::{
         Arc,
@@ -176,7 +176,7 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
     let object: serde_json::Map<String, Value> = raw
         .and_then(|text| serde_json::from_str(text).ok())
         .unwrap_or_default();
-    // The decoder matches keys case-insensitively; so does the refusal (M2).
+    // The decoder matches keys case-insensitively; so does the refusal.
     for (key, message) in REFUSED {
         let given = object.iter().any(|(name, value)| {
             !value.is_null() && symdesk_vault::dataset::go_equal_fold(key, name)

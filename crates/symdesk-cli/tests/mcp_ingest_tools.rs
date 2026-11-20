@@ -469,7 +469,7 @@ fn reocr_reprocesses_an_ingested_document_by_id() {
 // ---------------------------------------------- the symingest argument names
 
 /// The argument names of the retired `symingest mcp` (its `Register`): a harness
-/// configured for it must keep working against `symdesk mcp` (C1, desktop#1400).
+/// configured for it must keep working against `symdesk mcp` (desktop#1400).
 #[test]
 fn legacy_symingest_argument_names_are_accepted_end_to_end() {
     let fixture = Fixture::new("ingest-legacy-names");
@@ -1128,7 +1128,7 @@ fn import_paperless_ids_limit_and_since_select_documents() {
     };
     let by_ids = ok(&mut session, "import_paperless", base(json!({"ids": [2]})));
     assert_eq!(by_ids["selected_ids"], json!([2]), "{by_ids}");
-    // The explicit-id path reads `GET /api/documents/<id>/` of the fake (I4).
+    // The explicit-id path reads `GET /api/documents/<id>/` of the fake.
     assert!(
         fake.take()
             .iter()
@@ -1253,7 +1253,7 @@ fn import_paperless_refuses_a_token_argument_and_another_instance() {
     finish_clean(session);
 }
 
-/// M2: the refusal matches keys the way the decoder does (case-insensitively), so
+/// The refusal matches keys the way the decoder does (case-insensitively), so
 /// `TOKEN` or `Vault_Path` cannot slip past the check the decoder would honour.
 #[test]
 fn import_paperless_refuses_a_refused_key_whatever_its_case() {
@@ -1401,7 +1401,7 @@ fn slow_paperless(count: i64, delay_ms: u64) -> PaperlessFake {
     )
 }
 
-/// I1: a deadline stops the import with a partial report; a rerun completes it
+/// A deadline stops the import with a partial report; a rerun completes it
 /// without importing any document twice.
 #[test]
 fn import_paperless_stops_at_its_deadline_and_a_rerun_completes_it() {
@@ -1440,7 +1440,7 @@ fn import_paperless_stops_at_its_deadline_and_a_rerun_completes_it() {
     finish_clean(session);
 }
 
-/// I1: an out-of-range deadline is a tool error before anything is sent.
+/// An out-of-range deadline is a tool error before anything is sent.
 #[test]
 fn import_paperless_refuses_a_deadline_beyond_the_cap() {
     let fixture = Fixture::new("ingest-paperless-cap");
@@ -1462,7 +1462,7 @@ fn import_paperless_refuses_a_deadline_beyond_the_cap() {
     finish_clean(session);
 }
 
-/// I1: `ids` is capped at 1000 entries with a clear error.
+/// `ids` is capped at 1000 entries with a clear error.
 #[test]
 fn import_paperless_caps_the_number_of_ids() {
     let fixture = Fixture::new("ingest-paperless-ids-cap");
@@ -1478,7 +1478,7 @@ fn import_paperless_caps_the_number_of_ids() {
     finish_clean(session);
 }
 
-/// I1: a closed stdout ends a running import. The write of the answer fails, the
+/// A closed stdout ends a running import. The write of the answer fails, the
 /// process ends by SIGPIPE as Go does, and the import stops before it has
 /// imported the whole instance.
 #[test]

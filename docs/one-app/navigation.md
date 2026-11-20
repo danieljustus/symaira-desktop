@@ -275,7 +275,7 @@ so the Brain overview does **not** become a tab.
 | Visibility footer | Agents appear automatically when a supported harness is found on this Mac. | Agenten erscheinen automatisch, sobald ein unterstütztes Harness auf diesem Mac gefunden wird. |
 | Mode values | Automatic · Always Show · Hide | Automatisch · Immer anzeigen · Ausblenden |
 | Probe result | Detected: %@ / No harness found | Gefunden: %@ / Kein Harness gefunden |
-| CLI missing (empty state) | The Agents CLI Is Not Installed | Die Agents-CLI ist nicht installiert |
+| CLI missing (empty state) | Agents Is Not Installed | Agents ist nicht installiert |
 | Reveal needs approval | Approve this in Symaira Vault to show the value. | Bestätige dies in Symaira Vault, um den Wert anzuzeigen. |
 | Reveal button | Request Approval to Reveal | Freigabe zum Anzeigen anfordern |
 | Approval waiting | Waiting for approval… | Warte auf Freigabe… |

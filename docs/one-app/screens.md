@@ -46,6 +46,15 @@ Profiles arrive with A2.4 and Credentials is its own area (A4): none of them is 
    keeps today's four tabs. "Open Settings" on the unreachable page therefore always lands on Agents
    (review I1).
 
+   The rule in one line: the tab appears when `symbrain` is found, the mode is not automatic, or a
+   path override is set. **Coordinator ruling (A2.3 re-review IMP-4, confirmed):** the path clause also
+   holds when the override is set but `symbrain` is not found. That is the user's own explicit setting,
+   and the only way out of a broken path from the unreachable page. It is not a default-visible change:
+   with no path set the tab stays hidden. The area and harness-seen clauses are the hysteresis that
+   keeps the tab while the area is kept or detection flips. Pinned by
+   `AgentsVisibilityTests.testSettingsTabShowsForFoundModeNotAutomaticOrPathOverrideOnly` (the three
+   conditions, the override that is not found, and the hidden default).
+
 ## 2. Agents area (A2.3: sidebar, pages, unreachable state)
 
 **Sidebar.** Area switcher, header "Agents", four destination buttons (Overview, Memory, Skills,
@@ -69,11 +78,13 @@ log. Operate doctor, Operate version check and Scope scan run **only from their 
 module that is off starts nothing (no doctor, no binary lookup, no audit read) and shows the
 copyable enable command.
 
-**Unreachable (STATE-4, review M5).** Where `symbrain` cannot be used, the pages that need it
-(Overview, Memory, Skills) show one error state instead of starting a process: "The Agents CLI Is
-Not Installed" (install command, searched locations), "The Agents CLI Is Not Responding" (cause and
-next step) or "The Agents CLI Path Is Not Usable" (reason), each with Check Again (primary) and Open
-Settings. The decision is the status line's (`AgentsReachability`), so the sidebar and the page
+**Unreachable (STATE-4, review M5, M9).** Where `symbrain` cannot be used, the pages that need it
+(Overview, Memory, Skills) show one error state instead of starting a process. One noun: the user-facing
+area is "Agents", and the binary `symbrain` appears only where the user must act. Titles: "Agents Is
+Not Installed" (install command, searched locations), "Agents Is Not Responding" (cause and next step)
+or "Agents Path Is Not Usable" (reason), each with Check Again (primary) and Open Settings. Subtitle:
+"Agents cannot connect right now". Body copy names `symbrain` only in the install sentence and the
+next step. The decision is the status line's (`AgentsReachability`), so the sidebar and the page
 never disagree. Activity is always shown. Pages keep their own missing/error states for races.
 
 **Keys, shortcuts.** ⌘R refreshes the page in front (View ▸ Refresh, only drawn while the switcher
@@ -175,6 +186,36 @@ Workspace area. ⇧⌘N is not added (the D3b lifecycle defines no second window
   `symdesk` core, and no Workspace file except the two host files names a type of `Agents/` (those two only
   `AgentsDestination`, `AgentsSidebarView`, `AgentsAreaContent`); Workspace code reaches visibility only through
   `AgentsAreaState`.
+
+### CPU spin (A2.3 fix)
+
+Logs are in `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/a23fix/`. Debug build, default
+settings, same harness.
+
+| Build and condition | Main-thread CPU | Log |
+| --- | --- | --- |
+| `9a2e59f2e`, before the fix | 99-100 % for 22 s | `cpu-before-default.log` |
+| `9a2e59f2e` plus the `isInserted` setter guard only | 88-97 % (22 samples) | `cpu-guard-only.txt` |
+| Experiment E1: all three focused values nil; only Agents present; Area alone; Desk alone | 0 %; 0 %; 95 %; 97 % | `exp-e1-cpu.log` |
+| Experiment E2: Area Equatable, Desk and Agents nil | 0 % | `exp-e2-cpu.log` |
+| Final tree `59b4a036a`, default settings | 0.0 % for 22 s, thread list idle | `final-head-cpu-after-default.log` |
+| Release configuration | not measured | none |
+
+- **Cause (measured):** focused scene values that compare unequal on every evaluation. A changed focused
+  value re-evaluates the `App` body, and a new `Binding` or closure is unequal each time. Fixed in
+  `56ae552d8`: `FocusedSelection` and `AreaNavigation` compare by their data, and `PageAction` compares by
+  title and enabled state.
+- **Not the cause:** the `isInserted` setter write loop. With only the setter guard the app still spun
+  (row 2). The guard (`MenuBarItemPolicy`) stays as defence in depth against a write loop through the
+  binding; it is not the CPU fix.
+- **Open:** the Release build is not measured (same scene graph). Release is a gate for the first build
+  with D3b-1. An Equatable-only run without the setter guard was not measured on its own.
+- **Rule:** a focused value compares by data, and the function it carries acts through state or reference
+  types. `PageAction` equality is a convention: a page that captures a changing `let` without an identity
+  reset would run an old closure. `AgentsArea` rebuilds the pages on `connection.generation`, which keeps
+  the captured client in step. No test pins that rule yet.
+- The 59b4a036a measurement covers the scene code of that commit. The copy and comment changes of
+  A2.3-fix3 do not touch scene code.
 
 ### Known items
 

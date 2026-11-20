@@ -234,18 +234,31 @@ pub fn select_at(
     match mode {
         Mode::Process => Ok(process_or_unavailable(resolver)),
         Mode::Embedded => embedded(database),
-        // `auto` never fails where process would succeed: an embedded store
-        // that cannot be used falls back to the process port.
-        Mode::Auto => match embedded(database) {
-            Ok(selected) => Ok(selected),
-            Err(error) => match process_or_unavailable(resolver) {
-                Selected::Port(port) => Ok(Selected::Port(port)),
-                Selected::Unavailable(reason) => Ok(Selected::Unavailable(format!(
-                    "{reason}; embedded memory unavailable: {error}"
-                ))),
-            },
+        Mode::Auto => auto(resolver, database),
+    }
+}
+
+/// With the feature compiled in, `auto` is embedded when the store opens and
+/// process otherwise. It never fails where process would succeed: an
+/// embedded store that cannot be used falls back to the process port.
+#[cfg(feature = "embedded-memory")]
+fn auto(resolver: Resolver, database: Option<PathBuf>) -> Result<Selected, String> {
+    match embedded(database) {
+        Ok(selected) => Ok(selected),
+        Err(error) => match process_or_unavailable(resolver) {
+            Selected::Port(port) => Ok(Selected::Port(port)),
+            Selected::Unavailable(reason) => Ok(Selected::Unavailable(format!(
+                "{reason}; embedded memory unavailable: {error}"
+            ))),
         },
     }
+}
+
+/// Without the feature, `auto` is `process` exactly, including the frozen
+/// unavailability text: the default build must not change for `auto` users.
+#[cfg(not(feature = "embedded-memory"))]
+fn auto(resolver: Resolver, _database: Option<PathBuf>) -> Result<Selected, String> {
+    Ok(process_or_unavailable(resolver))
 }
 
 fn process_or_unavailable(resolver: Resolver) -> Selected {

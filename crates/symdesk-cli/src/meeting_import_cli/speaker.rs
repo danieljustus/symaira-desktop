@@ -44,9 +44,8 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use super::{
-    EditEvent, Edits, Invocation, LOG_LIMIT, SegmentRecord, load_edits, load_recording,
-    note_recording, parse_edit_log, read_member, replay, rfc3339, segment_ids, split_speaker_id,
-    uuid_text,
+    EditEvent, Edits, Invocation, SegmentRecord, load_edits, load_recording, meetings_dir,
+    note_recording, parse_edit_log, replay, rfc3339, segment_ids, split_speaker_id, uuid_text,
 };
 use crate::{write_go_json, write_stdout};
 
@@ -109,8 +108,17 @@ pub(super) fn run(inv: &Invocation, root: &Path, json: bool) -> Result<ExitCode,
     let (_, id) = note_recording(root, note)?;
     let recording = load_recording(&id)?;
     let meeting = id.to_ascii_uppercase();
-    let (sequence, done) = commit(&recording.dir, &request, &id, &meeting)
-        .map_err(|error| format!("recording {id}: {error}"))?;
+    let location = meetings_dir()?.map_or_else(
+        || id.clone(),
+        |meetings| meetings.join(&id).display().to_string(),
+    );
+    let (sequence, done) = commit(&recording.dir, &location, &request, &id, &meeting).map_err(
+        |failure| match failure {
+            // A refusal reads as it always did; the other failures name the recording.
+            Failure::Refused(message) => message,
+            Failure::Recording(message) => format!("recording {id}: {message}"),
+        },
+    )?;
 
     let mut answer: BTreeMap<&str, String> = BTreeMap::new();
     answer.insert("path", note.to_owned());
@@ -358,33 +366,87 @@ fn empty_map(meeting: &str) -> String {
     )
 }
 
+/// Why [`commit`] wrote nothing.
+#[derive(Debug)]
+enum Failure {
+    /// The edit itself is refused (`plan`): the message stands alone.
+    Refused(String),
+    /// The recording could not be read, locked or written: [`run`] prefixes the
+    /// message with `recording <id>:`, exactly once.
+    Recording(String),
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self::Recording(message)
+    }
+}
+
+/// Test-only seams in [`commit`], so a test can land another writer's change at
+/// a chosen point without sleeping.
+#[cfg(test)]
+#[derive(Default)]
+struct Seams {
+    /// Runs right before `commit` takes the lock.
+    before_lock: Option<Box<dyn FnOnce()>>,
+    /// Runs after the log was read and the edit validated, before it is written.
+    after_validation: Option<Box<dyn FnOnce()>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SEAMS: std::cell::RefCell<Seams> = std::cell::RefCell::new(Seams::default());
+}
+
 /// `MeetingStore.appendSpeakerEdit`: the whole log is read, one line is added and
 /// the file is replaced atomically. Everything that depends on the log happens
-/// here, on the bytes read under an exclusive lock on the recording directory
-/// (another `symdesk` writer waits; Swift takes no lock): the next sequence
-/// number (the highest one in the log plus one), and the check that the log
-/// still replays with the new event, whatever hand edits it has. Two writers
+/// here, under an exclusive lock on the recording directory (another `symdesk`
+/// writer waits; Swift takes no lock): the validation of the edit against the
+/// recording and the log, the next sequence number (the highest one in the log
+/// plus one), and the check that the log still replays with the new event,
+/// whatever hand edits it has. `speaker_edits.jsonl` is read once: those bytes
+/// are what the edit is validated against and what the new line is appended to
+/// (`Edits::log`), so a change another process makes in between cannot be
+/// validated against one state and written onto another. Two `symdesk` writers
 /// therefore never write the same number, and the later rename cannot drop the
-/// earlier event. Returns the sequence number written.
-fn commit(dir: &Dir, request: &Edit, id: &str, meeting: &str) -> Result<(i64, Done), String> {
+/// earlier event. `location` names the locked directory in the error. Returns the
+/// sequence number written and what to tell the caller.
+fn commit(
+    dir: &Dir,
+    location: &str,
+    request: &Edit,
+    id: &str,
+    meeting: &str,
+) -> Result<(i64, Done), Failure> {
+    #[cfg(test)]
+    if let Some(hook) = SEAMS.with(|seams| seams.borrow_mut().before_lock.take()) {
+        hook();
+    }
     let lock = dir
         .open(".")
-        .map_err(|error| format!("cannot open the recording directory: {error}"))?
+        .map_err(|error| format!("cannot open the recording directory {location}: {error}"))?
         .into_std();
-    lock.lock()
-        .map_err(|error| format!("cannot lock the recording directory: {error}"))?;
+    lock.lock().map_err(|error| {
+        format!("cannot lock the recording directory {location} (the lock is on the directory itself): {error}")
+    })?;
     // Held until this function returns; closing the descriptor unlocks it.
     let _lock = lock;
 
     // Validation reads the log and the recording, so it runs under the lock too.
     // A check made on a snapshot taken before the lock could pass for a merged
-    // speaker or a segment another writer has just moved.
-    let edits = load_edits(dir).map_err(|error| format!("recording {id}: {error}"))?;
-    let (planned, done) = plan(request, &edits, id)?;
+    // speaker or a segment another writer has just moved. A reader error is a
+    // recording failure (`run` names the recording once); `plan` refuses.
+    let edits = load_edits(dir)?;
+    let (planned, done) = plan(request, &edits, id).map_err(Failure::Refused)?;
+    #[cfg(test)]
+    if let Some(hook) = SEAMS.with(|seams| seams.borrow_mut().after_validation.take()) {
+        hook();
+    }
     let turn_speakers = &edits.turn_speakers;
     let segments = &segment_ids(&edits.raw_segments);
 
-    let mut log = read_member(dir, EDITS_FILE, LOG_LIMIT)?.unwrap_or_default();
+    // The bytes `plan` validated against, not a second read of the file.
+    let mut log = edits.log.clone();
     let mut events = parse_edit_log(&log)?;
     let sequence = events
         .iter()
@@ -430,25 +492,30 @@ fn write_atomic(dir: &Dir, name: &str, data: &[u8]) -> Result<(), String> {
     let step = |operation: &str, path: &str, error: std::io::Error| {
         format!("cannot {operation} {path}: {error}")
     };
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    // A failed create made nothing, so there is nothing to remove: the cleanup
+    // below only ever deletes a file this call created.
+    let mut file = dir
+        .open_with(&temporary, &options)
+        .map_err(|error| step("create", &temporary, error))?;
     let result = (|| -> Result<(), String> {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = dir
-            .open_with(&temporary, &options)
-            .map_err(|error| step("create", &temporary, error))?;
         file.write_all(data)
             .map_err(|error| step("write", &temporary, error))?;
         file.sync_all()
             .map_err(|error| step("sync", &temporary, error))?;
-        drop(file);
+        Ok(())
+    })();
+    drop(file);
+    let result = result.and_then(|()| {
         dir.rename(&temporary, dir, name)
             .map_err(|error| format!("cannot rename {temporary} to {name}: {error}"))
-    })();
+    });
     match result {
         Ok(()) => {
             // Best effort, like the durability of the rename itself.
@@ -458,6 +525,226 @@ fn write_atomic(dir: &Dir, name: &str, data: &[u8]) -> Result<(), String> {
         Err(message) => {
             let _ = dir.remove_file(&temporary);
             Err(message)
+        }
+    }
+}
+
+/// `commit` against a recording on disk, with another writer landing a change at
+/// a chosen point (`Seams`) instead of a sleep: every ordering below is forced,
+/// not raced.
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        },
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use cap_std::{ambient_authority, fs::Dir};
+
+    use super::{Edit, Failure, SEAMS, commit};
+
+    const MEETING: &str = "3C3C3C3C-0000-4000-8000-00000000D3C1";
+    const TRACK: &str = "B0B0B0B0-0000-4000-8000-0000000000B0";
+    const S1: &str = "A1A1A1A1-0000-4000-8000-000000000001"; // speaker_0
+    const S2: &str = "A2A2A2A2-0000-4000-8000-000000000002"; // speaker_1
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        /// A recording with the two diarization speakers `speaker_0`, `speaker_1`
+        /// and one segment each; no edit log.
+        fn recording() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "symdesk-speaker-unit-{}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            fs::create_dir_all(&root).unwrap();
+            let segment = |id: &str, speaker: &str, start: i64| {
+                serde_json::json!({
+                    "schema_version": 1, "segment_id": id, "track_id": TRACK,
+                    "speaker_id": speaker, "start_ms": start, "end_ms": start + 2000,
+                    "engine_text": "text", "revision": "engine",
+                })
+                .to_string()
+            };
+            let turn = |n: u32, speaker: &str, start: i64| {
+                serde_json::json!({
+                    "schema_version": 1,
+                    "turn_id": format!("D0D0D0D0-0000-4000-8000-00000000000{n}"),
+                    "speaker_id": speaker, "start_ms": start, "end_ms": start + 2000,
+                    "confidence": 0.9, "is_overlapping": false, "provenance": "engine",
+                })
+                .to_string()
+            };
+            fs::write(
+                root.join("segments.raw.jsonl"),
+                format!(
+                    "{}\n{}\n",
+                    segment(S1, "speaker_0", 0),
+                    segment(S2, "speaker_1", 2000)
+                ),
+            )
+            .unwrap();
+            fs::write(
+                root.join("turns.raw.jsonl"),
+                format!(
+                    "{}\n{}\n",
+                    turn(1, "speaker_0", 0),
+                    turn(2, "speaker_1", 2000)
+                ),
+            )
+            .unwrap();
+            Self(root)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+
+        fn log(&self) -> String {
+            fs::read_to_string(self.0.join("speaker_edits.jsonl")).unwrap_or_default()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// An event line another writer appends (`MeetingStore`-shaped, sorted keys).
+    fn foreign_event(kind: &str, fields: &str) -> String {
+        format!(
+            "{{\"event_id\":\"B1B1B1B1-0000-4000-8000-000000000001\",\"kind\":\"{kind}\",\"meeting_id\":\"{MEETING}\",\"occurred_at\":\"2026-11-20T10:00:00Z\",\"schema_version\":1,\"sequence_number\":1,{fields}}}\n"
+        )
+    }
+
+    fn run_commit(path: &Path, request: &Edit) -> Result<i64, Failure> {
+        let dir = Dir::open_ambient_dir(path, ambient_authority()).unwrap();
+        commit(&dir, &path.display().to_string(), request, "id", MEETING)
+            .map(|(sequence, _)| sequence)
+    }
+
+    fn label(speaker: &str) -> Edit {
+        Edit::Label {
+            speaker: speaker.to_owned(),
+            label: "Bob".to_owned(),
+        }
+    }
+
+    /// Holds the recording lock, lets `commit` run on its own thread up to the
+    /// moment it would take the lock, lands `other` in the log, then releases the
+    /// lock. Whatever `commit` validated, it must have validated after `other`.
+    fn commit_after_other_writer(request: Edit, other: &str) -> (Result<i64, Failure>, Scratch) {
+        let scratch = Scratch::recording();
+        let held = fs::File::open(scratch.path()).unwrap();
+        held.lock().unwrap();
+        let (reached, wait) = mpsc::channel();
+        let path = scratch.path().to_owned();
+        let worker = std::thread::spawn(move || {
+            SEAMS.with(|seams| {
+                seams.borrow_mut().before_lock = Some(Box::new(move || reached.send(()).unwrap()));
+            });
+            run_commit(&path, &request)
+        });
+        // `commit` has validated nothing yet when it signals; it takes the lock
+        // only after this thread unlocks, below.
+        wait.recv().unwrap();
+        fs::write(scratch.path().join("speaker_edits.jsonl"), other).unwrap();
+        held.unlock().unwrap();
+        (worker.join().unwrap(), scratch)
+    }
+
+    #[test]
+    fn a_label_is_validated_after_the_lock_is_taken() {
+        let merge = foreign_event(
+            "merge",
+            "\"speaker_id\":\"speaker_1\",\"target_id\":\"speaker_0\"",
+        );
+        let (result, scratch) = commit_after_other_writer(label("speaker_1"), &merge);
+        match result {
+            Err(Failure::Refused(message)) => assert_eq!(
+                message,
+                "speaker \"speaker_1\" was merged into \"speaker_0\"; edit \"speaker_0\" instead"
+            ),
+            other => panic!("a label for a merged speaker was accepted: {other:?}"),
+        }
+        assert_eq!(scratch.log(), merge, "the refused label wrote nothing");
+    }
+
+    #[test]
+    fn a_split_of_a_segment_another_writer_moved_is_refused() {
+        let moved = foreign_event(
+            "split",
+            &format!("\"segment_id\":\"{S1}\",\"speaker_id\":\"speaker_0\""),
+        );
+        let split = Edit::Split {
+            speaker: "speaker_0".to_owned(),
+            segment: S1.to_owned(),
+        };
+        let (result, scratch) = commit_after_other_writer(split, &moved);
+        match result {
+            Err(Failure::Refused(message)) => assert!(
+                message.contains("belongs to speaker") && message.contains("not \"speaker_0\""),
+                "{message}"
+            ),
+            other => panic!("a split of a moved segment was accepted: {other:?}"),
+        }
+        assert_eq!(scratch.log(), moved, "the refused split wrote nothing");
+    }
+
+    #[test]
+    fn validation_and_the_append_use_one_snapshot_of_the_log() {
+        // The log changes after the edit was validated and before it is written
+        // (Swift appends without the lock). The write must be the validated
+        // snapshot plus the new event; if it were built from a second read it
+        // would carry the merge and a label for the speaker that merge removed.
+        let scratch = Scratch::recording();
+        let merge = foreign_event(
+            "merge",
+            "\"speaker_id\":\"speaker_1\",\"target_id\":\"speaker_0\"",
+        );
+        let log = scratch.path().join("speaker_edits.jsonl");
+        SEAMS.with(|seams| {
+            seams.borrow_mut().after_validation =
+                Some(Box::new(move || fs::write(log, merge).unwrap()));
+        });
+        let sequence = run_commit(scratch.path(), &label("speaker_1")).expect("label is valid");
+        assert_eq!(sequence, 1, "the number comes from the validated snapshot");
+        let written = scratch.log();
+        assert_eq!(written.lines().count(), 1, "{written}");
+        assert!(
+            written.contains("\"kind\":\"label\"") && !written.contains("\"kind\":\"merge\""),
+            "the log mixes two snapshots: {written}"
+        );
+    }
+
+    #[test]
+    fn a_reader_error_is_a_recording_failure_not_a_refusal() {
+        // `run` prefixes `recording <id>:` to `Failure::Recording` once; a refusal
+        // reaches the caller as written.
+        let scratch = Scratch::recording();
+        fs::write(scratch.path().join("turns.raw.jsonl"), "{not json\n").unwrap();
+        match run_commit(scratch.path(), &label("speaker_0")) {
+            Err(Failure::Recording(message)) => {
+                assert!(
+                    message.starts_with("malformed turns.raw.jsonl line 1"),
+                    "{message}"
+                );
+                assert!(!message.contains("recording "), "{message}");
+            }
+            other => panic!("{other:?}"),
         }
     }
 }

@@ -878,6 +878,10 @@ struct Edits {
     /// The speakers of `turns.raw.jsonl`: the only ones Swift lets an edit
     /// name (`SpeakerCommand`, `PostRecordingPipeline.runProjection`).
     turn_speakers: BTreeSet<String>,
+    /// The bytes of `speaker_edits.jsonl` that `state` was replayed from (empty
+    /// when there is no log): one read, so a writer validates and appends on the
+    /// same snapshot.
+    log: Vec<u8>,
     state: SpeakerState,
 }
 
@@ -896,10 +900,8 @@ fn load_edits(dir: &Dir) -> Result<Edits, String> {
         known.insert(turn.speaker_id.clone());
         turn_speakers.insert(turn.speaker_id);
     }
-    let events = match read_member(dir, "speaker_edits.jsonl", LOG_LIMIT)? {
-        Some(bytes) => parse_edit_log(&bytes)?,
-        None => Vec::new(),
-    };
+    let log = read_member(dir, "speaker_edits.jsonl", LOG_LIMIT)?.unwrap_or_default();
+    let events = parse_edit_log(&log)?;
     // The reader accepts a segment id of either file, so it never rejects what
     // the Swift replay (raw segments) accepted.
     let mut ids = segment_ids(&raw_segments);
@@ -909,6 +911,7 @@ fn load_edits(dir: &Dir) -> Result<Edits, String> {
         segments,
         raw_segments,
         turn_speakers,
+        log,
         state,
     })
 }

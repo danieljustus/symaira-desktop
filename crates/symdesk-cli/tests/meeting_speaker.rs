@@ -1248,49 +1248,100 @@ fn mixed_label_merge_and_split_writers_keep_the_log_contiguous_and_replayable() 
     assert_eq!(run.code, 0, "{}", run.stderr);
 }
 
+// The lock-scope of validation is pinned deterministically in
+// `speaker.rs` (`a_label_is_validated_after_the_lock_is_taken`,
+// `a_split_of_a_segment_another_writer_moved_is_refused`): a real process cannot
+// be observed reaching `flock`, so a test here could only sleep.
+
 #[test]
-fn validation_waits_for_the_recording_lock() {
-    // A label is validated against the log as it stands when it is written,
-    // not as it stood when the command started. A merge that lands while the
-    // label waits for the lock must therefore refuse the label.
+fn concurrent_resets_and_labels_keep_the_log_contiguous_and_the_map_valid() {
+    // `reset` writes two files under the lock (the derived map, then the log).
     let sandbox = Sandbox::new();
     let note = sandbox.imported();
-    let dir = sandbox.recording(ID);
-    let held = fs::File::open(&dir).expect("open recording directory");
-    held.lock().expect("hold the recording lock");
-    let mut command = sandbox.command();
-    command.args([
-        "meeting",
-        "speaker",
-        "label",
-        note.as_str(),
-        "speaker_1",
-        "Bob",
-        "--vault",
-        sandbox.vault().to_str().unwrap(),
-    ]);
-    // Piped, or the child's stderr goes to the harness and `wait_with_output`
-    // has nothing to report.
-    command
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let child = command.spawn().expect("run symdesk");
-    // Give the child time to reach the lock; it has read nothing yet.
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    let merge = format!(
-        "{{\"event_id\":\"B1B1B1B1-0000-4000-8000-000000000001\",\"kind\":\"merge\",\"meeting_id\":\"{}\",\"occurred_at\":\"2026-11-20T10:00:00Z\",\"schema_version\":1,\"sequence_number\":1,\"speaker_id\":\"speaker_1\",\"target_id\":\"speaker_0\"}}\n",
-        ID.to_ascii_uppercase()
+    let mut jobs: Vec<Vec<String>> = Vec::new();
+    for round in 0..4 {
+        jobs.push(vec![
+            "label".into(),
+            note.clone(),
+            "speaker_0".into(),
+            format!("Alpha {round}"),
+        ]);
+        jobs.push(vec!["reset".into(), note.clone()]);
+    }
+    let handles: Vec<_> = jobs
+        .into_iter()
+        .map(|job| {
+            let mut command = sandbox.command();
+            command
+                .args(["meeting", "speaker"])
+                .args(&job)
+                .args(["--vault", sandbox.vault().to_str().unwrap()]);
+            std::thread::spawn(move || command.output().expect("run symdesk"))
+        })
+        .collect();
+    for handle in handles {
+        let output = handle.join().unwrap();
+        // Labels and resets never conflict: every writer is accepted.
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let mut sequences: Vec<i64> = sandbox
+        .edit_lines()
+        .iter()
+        .map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["sequence_number"]
+                .as_i64()
+                .unwrap()
+        })
+        .collect();
+    sequences.sort_unstable();
+    assert_eq!(sequences, (1..=8).collect::<Vec<i64>>());
+    let map: Value = serde_json::from_str(
+        &fs::read_to_string(sandbox.recording(ID).join("speaker_map.json")).unwrap(),
+    )
+    .expect("speaker_map.json is whole JSON after concurrent resets");
+    assert_eq!(map["meeting_id"], ID.to_ascii_uppercase());
+    assert_eq!(map["schema_version"], 1);
+    let leftovers: Vec<_> = fs::read_dir(sandbox.recording(ID))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "temporary files left: {leftovers:?}");
+    let run = sandbox.run(&["meeting", "speakers", &note, "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+#[test]
+fn a_refusal_and_a_reader_error_each_name_the_recording_at_most_once() {
+    // The refusal reads as the Swift-aligned text, with no prefix; a recording
+    // that cannot be read names the recording exactly once.
+    let sandbox = Sandbox::new();
+    let note = sandbox.imported();
+    let run = sandbox.run(&["meeting", "speaker", "label", &note, "speaker_9", "Bob"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr.trim_end(),
+        "speaker \"speaker_9\" cannot be edited: it is not a speaker of the diarization turns of this recording (turns.raw.jsonl)"
     );
-    fs::write(dir.join("speaker_edits.jsonl"), merge).expect("record the merge");
-    held.unlock().expect("release the recording lock");
-    let output = child.wait_with_output().expect("wait for symdesk");
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    fs::write(sandbox.recording(ID).join("turns.raw.jsonl"), "{not json\n").unwrap();
+    let run = sandbox.run(&["meeting", "speaker", "label", &note, "speaker_0", "Bob"]);
+    assert_eq!(run.code, 1);
+    let line = run.stderr.trim_end();
+    assert_eq!(
+        line.matches(&format!("recording {ID}:")).count(),
+        1,
+        "{line}"
+    );
     assert!(
-        !output.status.success(),
-        "a label for a merged speaker was accepted"
+        line.starts_with(&format!(
+            "recording {ID}: malformed turns.raw.jsonl line 1: "
+        )),
+        "{line}"
     );
-    assert!(stderr.contains("was merged into"), "{stderr}");
-    assert_eq!(sandbox.edit_lines().len(), 1, "only the merge is recorded");
 }
 
 #[test]

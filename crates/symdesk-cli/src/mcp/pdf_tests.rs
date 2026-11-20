@@ -17,10 +17,15 @@ const NAMES: [&str; 6] = [
 ];
 
 fn run(input: &str, allow_write: bool) -> Vec<u8> {
+    run_in(None, input, allow_write)
+}
+
+/// `run` with the server's configured vault.
+fn run_in(vault: Option<String>, input: &str, allow_write: bool) -> Vec<u8> {
     let (output, result) = serve_io(
         Cursor::new(input.as_bytes().to_vec()),
         Vec::new(),
-        None,
+        vault,
         allow_write,
     );
     result.expect("MCP transport");
@@ -28,13 +33,17 @@ fn run(input: &str, allow_write: bool) -> Vec<u8> {
 }
 
 fn call(name: &str, arguments: Option<&str>, allow_write: bool) -> Value {
+    call_in(None, name, arguments, allow_write)
+}
+
+fn call_in(vault: Option<String>, name: &str, arguments: Option<&str>, allow_write: bool) -> Value {
     let args = arguments
         .map(|raw| format!(",\"arguments\":{raw}"))
         .unwrap_or_default();
     let frame = format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{{\"name\":\"{name}\"{args}}}}}\n"
     );
-    serde_json::from_slice(&run(&frame, allow_write)).expect("one response")
+    serde_json::from_slice(&run_in(vault, &frame, allow_write)).expect("one response")
 }
 
 #[test]
@@ -259,13 +268,20 @@ fn pdf_facade_checks_input_before_rotation_and_preserves_it() {
             .starts_with("rotate input: stat ")
     );
     // The legacy name keeps its paths in the configured vault, so a path
-    // outside it is refused before the input is looked at.
-    let response = call("rotate_pdf", Some(&missing), true);
-    let text = response["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(
-        text.contains("must be inside the configured vault")
-            || text.contains("vault path not configured"),
-        "{text}"
+    // outside a configured vault is refused before the input is looked at, with
+    // the containment message (not the "vault path not configured" one of a
+    // server without a vault).
+    let vault = root.join("vault");
+    fs::create_dir(&vault).unwrap();
+    let vault_text = vault.to_string_lossy().into_owned();
+    let missing_path = root.join("missing.pdf");
+    let response = call_in(Some(vault_text.clone()), "rotate_pdf", Some(&missing), true);
+    assert_eq!(
+        response["result"]["content"][0]["text"],
+        format!(
+            "{} must be inside the configured vault ({vault_text}): the PDF tools read and write only there",
+            missing_path.display()
+        )
     );
     assert_eq!(response["result"]["isError"], true);
     fs::remove_dir_all(root).unwrap();

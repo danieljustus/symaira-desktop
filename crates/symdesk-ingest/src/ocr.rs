@@ -71,10 +71,37 @@ fn groups() -> std::sync::MutexGuard<'static, Vec<u32>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Runs that have been counted and may be about to start a child, but whose child's
+/// group is not listed in `GROUPS` yet (from before `spawn` until `lead`).
+static SPAWNING: AtomicUsize = AtomicUsize::new(0);
+
+/// How long [`kill_all_groups`] waits for a child that is being spawned to be listed.
+const SPAWN_LISTING_GRACE: Duration = Duration::from_millis(500);
+
+/// Waits until no run is between its `spawn` and the listing of its group, or until
+/// `grace` has passed; returns whether none is left.
+fn wait_for_spawns(grace: Duration) -> bool {
+    let until = Instant::now() + grace;
+    while SPAWNING.load(Ordering::SeqCst) > 0 {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    true
+}
+
 /// SIGKILL to the process group of every OCR child that is running, at once and
 /// from the calling thread. Best effort, for a second shutdown signal that must not
 /// wait for the runs to notice [`abort_all`]. Each run still cleans up after itself.
+///
+/// Call [`abort_all`] first. A run whose child has been spawned but whose group is
+/// not listed yet is waited for (at most [`SPAWN_LISTING_GRACE`], a few microseconds
+/// in practice), so that child is not missed: a run that starts counting after the
+/// abort flag is set sees it and spawns nothing, and one that counted before is
+/// either still in `SPAWNING` here or already listed.
 pub fn kill_all_groups() {
+    wait_for_spawns(SPAWN_LISTING_GRACE);
     for group in groups().iter() {
         kill_group(*group);
     }
@@ -83,18 +110,33 @@ pub fn kill_all_groups() {
 /// Counts one OCR child in [`children_running`] until dropped.
 struct RunningChild {
     group: Option<u32>,
+    /// Still counted in `SPAWNING`: no group is listed yet.
+    spawning: bool,
 }
 
 impl RunningChild {
     fn new() -> Self {
         RUNNING.fetch_add(1, Ordering::SeqCst);
-        Self { group: None }
+        SPAWNING.fetch_add(1, Ordering::SeqCst);
+        Self {
+            group: None,
+            spawning: true,
+        }
     }
 
     /// Lists the child's process group for [`kill_all_groups`].
     fn lead(&mut self, group: u32) {
         groups().push(group);
         self.group = Some(group);
+        self.end_spawning();
+    }
+
+    /// The child's group is listed, or there is no child: `kill_all_groups` need
+    /// not wait for this run any more.
+    fn end_spawning(&mut self) {
+        if std::mem::take(&mut self.spawning) {
+            SPAWNING.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 
     /// The group is dead and its id may be reused: it leaves the list.
@@ -107,6 +149,7 @@ impl RunningChild {
 
 impl Drop for RunningChild {
     fn drop(&mut self) {
+        self.end_spawning();
         self.release_group();
         RUNNING.fetch_sub(1, Ordering::SeqCst);
     }
@@ -984,5 +1027,43 @@ impl Drop for TempDir {
         if let Err(e) = std::fs::remove_dir_all(&self.path) {
             eprintln!("OCR temporary directory cleanup failed: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod spawn_listing_tests {
+    use super::*;
+
+    /// The second-signal path must not kill the groups while a run is between its
+    /// `spawn` and the listing of the new group (D7-fix8 M-1): it waits for that
+    /// listing. Mechanism test with a counted run that spawns no child; the
+    /// real-process second-signal test is `ocr_shutdown.rs`.
+    #[test]
+    fn waiting_for_spawns_ends_when_the_group_is_listed() {
+        let mut run = RunningChild::new();
+        // Control: while the run is spawning, a short wait gives up.
+        assert!(!wait_for_spawns(Duration::from_millis(20)));
+        let waiter = std::thread::spawn(|| {
+            let started = Instant::now();
+            let listed = wait_for_spawns(Duration::from_secs(30));
+            (listed, started.elapsed())
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        run.end_spawning();
+        let (listed, waited) = waiter.join().expect("waiter thread");
+        assert!(listed, "the wait gave up although the run was listed");
+        assert!(
+            waited >= Duration::from_millis(250),
+            "the wait ended after {waited:?}, before the run was listed"
+        );
+    }
+
+    /// A run that returns without a child (cancelled before the spawn, a spawn
+    /// error) leaves `SPAWNING` through its drop.
+    #[test]
+    fn a_run_without_a_child_does_not_hold_the_wait() {
+        let run = RunningChild::new();
+        drop(run);
+        assert!(wait_for_spawns(Duration::from_secs(30)));
     }
 }

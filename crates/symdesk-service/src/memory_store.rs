@@ -10,6 +10,12 @@
 //!   open are not one transaction; see `docs/one-core/k1-memory.md` (Known limits).
 //! * Reads never create the database. A missing file is an empty store for
 //!   reads; the first write creates it. Selecting `auto` never creates it.
+//!   Whether the file exists is decided by an error-preserving check
+//!   ([`exists`]): a metadata or permission failure is an error, never an
+//!   absent database. Residual race: Brain's `Store::open` has no
+//!   non-creating mode, so the existence check and the open are not atomic; a
+//!   file removed in between is created empty by that open. It sits beside the
+//!   schema-check/open race (`docs/one-core/k1-memory.md` §11).
 //! * Writes use the crate's named entity API (`ensure_entity`,
 //!   `relate_named`); Desktop never derives entity ids.
 //! * Published facts go through `set_with_options`, which applies the store's
@@ -106,16 +112,35 @@ pub fn open(path: &Path) -> Result<Arc<Store>, String> {
 ///
 /// # Errors
 ///
-/// As [`open`], for an existing database.
+/// As [`open`], for an existing database, and a metadata failure (see [`exists`]).
 pub fn open_existing(path: &Path) -> Result<Option<Arc<Store>>, String> {
-    if !path.exists() {
+    if !exists(path)? {
         return Ok(None);
     }
     open(path).map(Some)
 }
 
+/// Whether the database file exists, keeping metadata failures.
+///
+/// `Path::exists` turns every metadata error (for example a parent directory
+/// without search permission) into `false`, which would make an unreadable
+/// database look like an empty one. `Ok(false)` here means the file is
+/// genuinely absent.
+///
+/// # Errors
+///
+/// The metadata lookup failed for a reason other than the file being absent.
+pub fn exists(path: &Path) -> Result<bool, String> {
+    path.try_exists().map_err(|error| {
+        format!(
+            "failed to inspect memory database {}: {error}",
+            path.display()
+        )
+    })
+}
+
 fn check_schema(path: &Path) -> Result<(), String> {
-    if !path.exists() {
+    if !exists(path)? {
         // A new database is created at the schema this build knows.
         return Ok(());
     }

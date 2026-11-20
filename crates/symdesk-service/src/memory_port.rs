@@ -35,7 +35,8 @@ pub enum Mode {
     Process,
     /// Use the linked Brain memory library; fail when it cannot be used.
     Embedded,
-    /// Embedded when it opens, otherwise process.
+    /// Embedded when an existing database opens, otherwise process (never
+    /// creates a database; see [`select_at`]).
     Auto,
 }
 
@@ -224,14 +225,15 @@ pub fn select(mode: Mode, resolver: Resolver) -> Result<Selected, String> {
 /// check, and the migrating open) but never creates one: reads of a missing
 /// database are empty, and the first write creates it.
 ///
-/// `auto` uses the embedded store only when the database file already exists.
-/// It never creates a database; without one it is the process backend, or
+/// `auto` uses the embedded store only when the database file already exists
+/// (checked without coercing metadata errors to "absent"; such an error is an
+/// embedded failure and falls back with its reason). It never creates a database; without one it is the process backend, or
 /// unavailable when no `symmemory` is installed.
 ///
 /// # Errors
 ///
-/// `embedded` when the feature is compiled out or an existing database is
-/// refused or cannot be opened.
+/// `embedded` when the feature is compiled out, an existing database is refused
+/// or cannot be opened, or its location cannot be inspected.
 pub fn select_at(
     mode: Mode,
     resolver: Resolver,
@@ -246,16 +248,21 @@ pub fn select_at(
 
 /// With the feature compiled in, `auto` is embedded when an existing database
 /// opens, and process otherwise. An existing database that is refused or cannot
-/// be opened falls back to process, with the reason kept for the unavailable
-/// text. Failures after selection (a write that fails) are not retried through
+/// be opened, or whose metadata cannot be read (a permission error is not an
+/// absent file), falls back to process, with the reason kept for the
+/// unavailable text. Failures after selection (a write that fails) are not retried through
 /// the process backend; see `docs/one-core/k1-memory.md`, Known limits.
 #[cfg(feature = "embedded-memory")]
 fn auto(resolver: Resolver, database: Option<PathBuf>) -> Result<Selected, String> {
     let path = database.unwrap_or_else(crate::memory_store::default_database);
-    if !path.exists() {
-        return Ok(process_or_unavailable(resolver));
-    }
-    match embedded_at(path) {
+    // A metadata failure is an embedded-open failure, not an absent database:
+    // it falls back with its reason, like a refused database.
+    let opened = match crate::memory_store::exists(&path) {
+        Ok(false) => return Ok(process_or_unavailable(resolver)),
+        Ok(true) => embedded_at(path),
+        Err(error) => Err(error),
+    };
+    match opened {
         Ok(selected) => Ok(selected),
         Err(error) => match process_or_unavailable(resolver) {
             Selected::Port(port) => Ok(Selected::Port(port)),

@@ -312,3 +312,96 @@ fn newer_database(root: &Path) -> PathBuf {
     fs::write(&database, b"").expect("file");
     database
 }
+
+/// Restores a directory's mode on drop, so a failing assertion cannot leave an
+/// unreadable scratch directory behind.
+#[cfg(feature = "embedded-memory")]
+struct RestoreMode {
+    path: PathBuf,
+}
+
+#[cfg(feature = "embedded-memory")]
+impl RestoreMode {
+    /// Removes all access to `path`. `None` when the process is not subject to
+    /// permissions (root), where the scenario cannot be produced.
+    fn deny(path: &Path, probe: &Path) -> Option<Self> {
+        let guard = Self {
+            path: path.to_path_buf(),
+        };
+        fs::set_permissions(path, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+        if fs::metadata(probe).is_ok() {
+            return None;
+        }
+        Some(guard)
+    }
+}
+
+#[cfg(feature = "embedded-memory")]
+impl Drop for RestoreMode {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(0o755));
+    }
+}
+
+/// A database that exists under a parent directory the process cannot search.
+/// `None` when permissions do not apply (root).
+#[cfg(feature = "embedded-memory")]
+fn unreadable_database(root: &Path) -> Option<(PathBuf, RestoreMode)> {
+    let data = root.join("data");
+    let database = data.join("memory.db");
+    drop(symdesk_service::memory_store::open(&database).expect("seed"));
+    let restore = RestoreMode::deny(&data, &database)?;
+    Some((database, restore))
+}
+
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn embedded_fails_when_the_database_cannot_be_inspected() {
+    let root = scratch("embedded-unreadable");
+    let Some((database, restore)) = unreadable_database(&root) else {
+        return;
+    };
+    let error = match select_at(Mode::Embedded, resolver(&root.join("none")), Some(database)) {
+        Err(error) => error,
+        Ok(selected) => panic!("embedded must fail: {}", backend(&selected)),
+    };
+    assert!(
+        error.contains("failed to inspect memory database"),
+        "{error}"
+    );
+    drop(restore);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn auto_keeps_the_reason_when_the_database_cannot_be_inspected() {
+    let root = scratch("auto-unreadable");
+    let Some((database, restore)) = unreadable_database(&root) else {
+        return;
+    };
+    // No tool: unavailable, with both the frozen text and the embedded reason.
+    let selected = select_at(
+        Mode::Auto,
+        resolver(&root.join("none")),
+        Some(database.clone()),
+    )
+    .expect("auto degrades, it does not fail");
+    let reason = match selected {
+        Selected::Unavailable(reason) => reason,
+        Selected::Port(port) => panic!("expected unavailable, got {}", port.backend()),
+    };
+    assert!(reason.starts_with(PROCESS_UNAVAILABLE), "{reason}");
+    assert!(reason.contains("embedded memory unavailable"), "{reason}");
+    assert!(
+        reason.contains("failed to inspect memory database"),
+        "{reason}"
+    );
+    // With a tool: the process backend.
+    with_tool(&root.join("bin"));
+    let selected = select_at(Mode::Auto, resolver(&root.join("bin")), Some(database))
+        .expect("auto falls back");
+    assert_eq!(backend(&selected), "process");
+    drop(restore);
+    let _ = fs::remove_dir_all(&root);
+}

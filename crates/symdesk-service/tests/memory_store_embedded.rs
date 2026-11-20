@@ -5,6 +5,7 @@
 
 use std::{
     fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -538,4 +539,63 @@ fn two_processes_write_one_database_without_busy_errors() {
         .filter(|memory| memory.content.starts_with("child "))
         .count();
     assert_eq!(count, 300, "every child write is durable");
+}
+
+/// Restores a directory's mode on drop, so a failing assertion cannot leave an
+/// unreadable scratch directory behind.
+struct RestoreMode {
+    path: PathBuf,
+}
+
+impl RestoreMode {
+    /// Removes all access to `path`. `None` when the process is not subject to
+    /// permissions (root), where the scenario cannot be produced.
+    fn deny(path: &Path, probe: &Path) -> Option<Self> {
+        let guard = Self {
+            path: path.to_path_buf(),
+        };
+        fs::set_permissions(path, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+        if fs::metadata(probe).is_ok() {
+            return None;
+        }
+        Some(guard)
+    }
+}
+
+impl Drop for RestoreMode {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[test]
+fn explicit_embedded_reads_fail_when_the_database_cannot_be_inspected() {
+    let root = scratch("unreadable-parent");
+    let data = root.join("data");
+    let database = data.join("memory.db");
+    let port = EmbeddedPort::at(database.clone());
+    port.ensure_entity("Ann", "person")
+        .expect("seed by a write");
+
+    // No search permission on the parent: the database exists, but its
+    // metadata cannot be read. That is an error, not an empty store.
+    let Some(_restore) = RestoreMode::deny(&data, &database) else {
+        return;
+    };
+
+    let list = port.list_entities().expect_err("list must not be empty");
+    assert!(list.contains("failed to inspect memory database"), "{list}");
+    let neighbors = port.get_neighbors("Ann").expect_err("neighbors");
+    assert!(neighbors.contains("failed to inspect"), "{neighbors}");
+    assert!(!neighbors.contains("not found"), "{neighbors}");
+    let shown = port.show_entity("Ann").expect_err("show");
+    assert!(shown.contains("failed to inspect"), "{shown}");
+    let candidates = port.resolve_candidates("Ann").expect_err("candidates");
+    assert!(candidates.contains("failed to inspect"), "{candidates}");
+    let Err(opened) = memory_store::open_existing(&database) else {
+        panic!("open_existing must fail");
+    };
+    assert!(opened.contains("failed to inspect"), "{opened}");
+    let written = port.ensure_entity("Bob", "person").expect_err("write");
+    assert!(written.contains("failed to inspect"), "{written}");
 }

@@ -132,7 +132,7 @@ struct OverviewPage: View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
             SymairaPageEmpty(
                 icon: .productBrain,
-                title: "Agents Is Not Installed",
+                title: "Agents Unavailable",
                 message: "Install symbrain with Homebrew, then check again. A custom path can be set in Settings."
             ) {
                 VStack(spacing: SymairaSpacing.medium) {

@@ -103,7 +103,7 @@ struct MemoryPage: View {
         case .missing:
             SymairaPageEmpty(
                 icon: .productBrain,
-                title: "Agents Is Not Installed",
+                title: "Agents Unavailable",
                 message: "Memory runs in Agents. Install symbrain, then refresh this page."
             ) {
                 CopyableCommandView(vm.homebrewCommand).frame(maxWidth: 420)

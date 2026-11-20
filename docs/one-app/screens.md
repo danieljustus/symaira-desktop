@@ -80,9 +80,9 @@ copyable enable command.
 
 **Unreachable (STATE-4, review M5, M9).** Where `symbrain` cannot be used, the pages that need it
 (Overview, Memory, Skills) show one error state instead of starting a process. One noun: the user-facing
-area is "Agents", and the binary `symbrain` appears only where the user must act. Titles: "Agents Is
-Not Installed" (install command, searched locations), "Agents Is Not Responding" (cause and next step)
-or "Agents Path Is Not Usable" (reason), each with Check Again (primary) and Open Settings. Subtitle:
+area is "Agents", and the binary `symbrain` appears only where the user must act. Titles (noun phrases, so
+the plural area name needs no verb): "Agents Unavailable" (install command, searched locations), "Agents Not Responding" (cause and next step)
+or "Agents Path Not Usable" (reason), each with Check Again (primary) and Open Settings. Subtitle:
 "Agents cannot connect right now". Body copy names `symbrain` only in the install sentence and the
 next step. The decision is the status line's (`AgentsReachability`), so the sidebar and the page
 never disagree. Activity is always shown. Pages keep their own missing/error states for races.

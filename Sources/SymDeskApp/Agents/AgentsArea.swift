@@ -237,9 +237,9 @@ struct AgentsUnreachableView: View {
 
     private var title: String {
         switch reason {
-        case .notInstalled: "Agents Is Not Installed"
-        case .notResponding: "Agents Is Not Responding"
-        case .invalidPath: "Agents Path Is Not Usable"
+        case .notInstalled: "Agents Unavailable"
+        case .notResponding: "Agents Not Responding"
+        case .invalidPath: "Agents Path Not Usable"
         case .reachable: ""
         }
     }

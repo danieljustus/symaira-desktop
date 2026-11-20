@@ -176,7 +176,12 @@ Behaviour outside the card:
   I-1), so the count the arbiter wrote never outlives its display. Before the
   review queue has reported a count, a job's label writes no count, so nothing is
   wiped at launch; the first report is always written, zero included, which
-  clears a count an earlier launch left behind (re-review I-2). Count writes reach
+  clears a count an earlier launch left behind (re-review I-2). The launch reads
+  the notification authorization before its first refresh (re-review R-1), and a
+  refresh without permission still writes zero through the arbiter, so the count
+  is cleared at launch without a vault event. Whether the system keeps the badge
+  count across a relaunch is not verified on this system; the zero is written in
+  every authorization state as the conservative path. Count writes reach
   the notification center one at a time, in the order they were sent (re-review
   M-2). The label is re-evaluated when the activity, the recorder's active state
   or the two menu bar preferences change. Quit: the badge goes with the process;
@@ -190,7 +195,8 @@ Behaviour outside the card:
 - **Model checks (M-4).** The Meetings screen, every refresh and the automatic-start
   decision only look for the model (presence, no hashing). The SHA-256 check runs
   once per job, at its start; the engine then loads the model without hashing it
-  again (`WhisperKitEngine(verifiedModelID:)`).
+  again (`WhisperKitEngine(verified:modelStore:)`, which loads only from the root
+  the record hashed).
 - **Progress bar (M-9).** `ProcessingProgress` uses `SymairaProgressStyle`
   unchanged: since CoreKit 0.22.0 the empty track is a `raised` groove with a `line`
   outline, so 0 % no longer reads as full in dark appearance (corekit#476). Pin
@@ -325,6 +331,25 @@ SwiftUI `@AppStorage` can read the keys (pinned by `DictationIsolationTests`);
 empty uses the vault open in Desktop (then `SYMDESK_VAULT`). Speech models keep
 their caches (`~/Library/Application Support/FluidAudio/Models` for Parakeet,
 `~/.cache/symmeet/models` for WhisperKit), so nothing is downloaded again.
+
+## Behaviour changes
+
+- **`symmeet transcribe`: a stop between transcribing and exporting (re-review M-4).**
+  Before, a stop in that window made the next transition throw
+  `JobError.invalidTransition` out of `run()`: a non-zero exit and the error JSON.
+  Now the job ends `cancelled`, the command exits 0 and its JSON has
+  `state: cancelled`. The window is in-process only: `symmeet job cancel` is refused
+  while the job runs, and the MCP transcribe handler has no stop source, so its
+  response does not change in practice. No in-repo consumer parses this output (a
+  grep for `"transcribe"` in `Sources/SymDeskCore` and `Sources/SymDeskApp` finds
+  none). Pinned by
+  `TranscriptionPipelineTests.testSymmeetTranscribeStopBetweenTranscribingAndExportingReturnsCancelled`.
+  There is no changelog entry: the desktop root has no `CHANGELOG.md`, `meet/` has
+  none, and the changelogs in the repository belong to other products.
+- **Launch badge (re-review R-1).** At launch the app reads the notification
+  authorization before the first badge refresh, so a review count the previous
+  session left on the badge is cleared at launch. A first-run grant refreshes the
+  badge once. A denied status never prompts.
 
 ## Behaviour that is not visible in the cards
 

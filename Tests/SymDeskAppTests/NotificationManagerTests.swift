@@ -12,6 +12,8 @@ private final class FakeNotificationCenter: NotificationCenterProviding {
     var addedRequests: [UNNotificationRequest] = []
     var removedAll = false
     var badgeCount: Int?
+    /// Every count the center received, in order (re-review M-C: "exactly one" and "zero first").
+    private(set) var badgeWrites: [Int] = []
     var delegateInstalled = false
 
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
@@ -35,6 +37,7 @@ private final class FakeNotificationCenter: NotificationCenterProviding {
 
     func setBadgeCount(_ newBadgeCount: Int) async throws {
         badgeCount = newBadgeCount
+        badgeWrites.append(newBadgeCount)
     }
 
     func setDelegate(_ delegate: any UNUserNotificationCenterDelegate) {
@@ -47,11 +50,19 @@ private final class FakeNotificationCenter: NotificationCenterProviding {
 private final class FakeReviewQueue: ReviewQueueSource {
     var reviewCount = 0
     var documents: [DocumentItem] = []
+    /// Set to make the read fail (no vault during onboarding, or a read error).
+    var shouldThrow = false
+    /// Every read, so a test can count the refreshes it caused (re-review M-C).
+    private(set) var reads = 0
 
     func notificationQueue() async throws -> ReviewQueueSnapshot {
-        ReviewQueueSnapshot(documents: documents, reviewCount: reviewCount)
+        reads += 1
+        if shouldThrow { throw QueueBoom() }
+        return ReviewQueueSnapshot(documents: documents, reviewCount: reviewCount)
     }
 }
+
+private struct QueueBoom: Error {}
 
 @MainActor
 private final class LabelLog {
@@ -192,5 +203,59 @@ final class NotificationManagerTests: XCTestCase {
         XCTAssertNil(fake.requestedOptions, "a denied status must not prompt")
         XCTAssertEqual(fake.badgeCount, 0, "the stale count is cleared even without permission")
         XCTAssertEqual(labels.values.compactMap { $0 }, [], "the app writes no job label at launch")
+    }
+
+    /// Re-review I-A: an authorized launch whose queue read fails has no count to show, so the count
+    /// an earlier session left is zeroed at launch, through the arbiter, with no prompt.
+    func testLaunchZeroesAStaleCountWhenTheQueueReadFails() async {
+        let fake = FakeNotificationCenter()
+        fake.authStatus = .authorized
+        fake.badgeCount = 4
+        let queue = FakeReviewQueue()
+        queue.shouldThrow = true
+        let (manager, _) = makeManager(center: fake)
+
+        await manager.launch(source: queue)
+        await settle { fake.badgeCount == 0 }
+
+        XCTAssertEqual(queue.reads, 1, "the launch read the queue once, and the read failed")
+        XCTAssertEqual(fake.badgeCount, 0, "a failed read at launch zeroes the stale count")
+        XCTAssertNil(fake.requestedOptions, "an authorized status needs no prompt")
+    }
+
+    /// Re-review I-A, the other half: a transient read error on an ordinary refresh keeps the count
+    /// the badge already has. Only the good read writes, so the writes are exactly [7].
+    func testAnOrdinaryRefreshKeepsTheCountWhenTheQueueReadFails() async {
+        let fake = FakeNotificationCenter()
+        fake.authStatus = .authorized
+        let queue = FakeReviewQueue()
+        let (manager, _) = makeManager(center: fake)
+        await manager.checkPermissionStatus()
+
+        queue.shouldThrow = true
+        await manager.refreshNotifications(source: queue)
+        queue.shouldThrow = false
+        queue.reviewCount = 7
+        await manager.refreshNotifications(source: queue)
+        await settle { fake.badgeWrites.count == 1 }
+
+        XCTAssertEqual(fake.badgeWrites, [7], "the failed refresh wrote nothing")
+    }
+
+    /// Re-review M-C: a first launch with an undecided status writes the zero before the grant's count,
+    /// asks once, and after the grant reads the queue exactly once: one refresh follows the grant.
+    /// Characterization for the existing order: it passes before the I-A change too.
+    func testANotDeterminedLaunchWritesZeroThenRefreshesOnceAfterTheGrant() async {
+        let fake = FakeNotificationCenter()
+        let queue = FakeReviewQueue()
+        queue.reviewCount = 2
+        let (manager, _) = makeManager(center: fake)
+
+        await manager.launch(source: queue)
+        await settle { fake.badgeWrites.count == 2 }
+
+        XCTAssertEqual(fake.requestedOptions, [.alert, .badge, .sound], "the undecided launch asks once")
+        XCTAssertEqual(queue.reads, 1, "no read before the grant; exactly one refresh after it")
+        XCTAssertEqual(fake.badgeWrites, [0, 2], "zero first while undecided, then the grant's count")
     }
 }

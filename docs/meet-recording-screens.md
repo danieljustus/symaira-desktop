@@ -179,9 +179,12 @@ Behaviour outside the card:
   clears a count an earlier launch left behind (re-review I-2). The launch reads
   the notification authorization before its first refresh (re-review R-1), and a
   refresh without permission still writes zero through the arbiter, so the count
-  is cleared at launch without a vault event. Whether the system keeps the badge
-  count across a relaunch is not verified on this system; the zero is written in
-  every authorization state as the conservative path. Count writes reach
+  is cleared at launch without a vault event. An authorized launch whose queue read
+  fails (no vault during onboarding, or a read error) zeroes it too (re-review I-A);
+  an ordinary refresh that fails keeps the count it had. Whether the system keeps
+  the badge count across a relaunch is not verified on this system; the zero is
+  written in every authorization state and on a failed launch read, as the
+  conservative path. Count writes reach
   the notification center one at a time, in the order they were sent (re-review
   M-2). The label is re-evaluated when the activity, the recorder's active state
   or the two menu bar preferences change. Quit: the badge goes with the process;

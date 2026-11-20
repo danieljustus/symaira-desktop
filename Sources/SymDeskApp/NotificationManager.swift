@@ -69,9 +69,23 @@ final class NotificationManager: NSObject, ObservableObject {
     /// the refresh sees the status the system reports and not the `.notDetermined` default. Without
     /// that, the refresh returned before the badge was written and a count from the previous session
     /// survived. A grant from the first-run prompt refreshes once more.
+    ///
+    /// Re-review I-A: an authorized launch whose queue read fails (no vault during onboarding, or a
+    /// read error) has no count to show, so it zeroes the badge too. Only the launch does this. An
+    /// ordinary refresh keeps the count it had on a transient read error (its `catch` does not zero).
     func launch(source: any ReviewQueueSource) async {
         await checkPermissionStatus()
-        await refreshNotifications(source: source)
+        if isAuthorized {
+            do {
+                let queue = try await source.notificationQueue()
+                scheduleNotifications(documents: queue.documents, reviewCount: queue.reviewCount)
+            } catch {
+                print("NotificationManager: launch refresh failed – \(error)")
+                badge.setReviewCount(0)
+            }
+        } else {
+            badge.setReviewCount(0)
+        }
         await requestPermissionIfUndecided(source: source)
     }
 

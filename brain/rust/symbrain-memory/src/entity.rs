@@ -207,13 +207,10 @@ impl Store {
         }
         let depth = depth.clamp(1, 3);
         let conn = self.lock()?;
-        let start: Option<String> = conn
-            .query_row(
-                "SELECT id FROM entities WHERE name=? COLLATE NOCASE OR aliases LIKE ? LIMIT 1",
-                params![entity.trim(), format!("%{}%", entity.trim())],
-                |row| row.get(0),
-            )
-            .optional()?;
+        // The start is the entity `entity_by_name` returns: an exact name first,
+        // then an exact alias (`entities_aliases` rows). A substring of a name
+        // or alias never selects the start.
+        let start = crate::cli_entity::resolve(&conn, entity.trim().as_bytes())?;
         let Some(start) = start else {
             return Ok(json!({"nodes": [], "edges": []}));
         };

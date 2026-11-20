@@ -79,6 +79,103 @@ fn assert_no_dangling_relations(store: &Store) {
     );
 }
 
+/// Gives `id` the alias `alias` in both places the store keeps aliases: the
+/// JSON column and the `entities_aliases` rows that `resolve` reads.
+fn add_alias(store: &Store, id: &str, alias: &str) {
+    with_conn(store, |conn| {
+        conn.execute(
+            "UPDATE entities SET aliases=? WHERE id=?",
+            rusqlite::params![json!([alias]).to_string(), id],
+        )
+        .expect("alias column");
+        conn.execute(
+            "INSERT INTO entities_aliases(entity_id,alias) VALUES(?,?)",
+            rusqlite::params![id, alias],
+        )
+        .expect("alias row");
+    });
+}
+
+fn graph_node_names(graph: &serde_json::Value) -> Vec<String> {
+    let mut names: Vec<String> = graph["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .map(|node| node["name"].as_str().expect("name").to_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn graph_neighbors_starts_at_the_exact_name_not_an_alias_that_contains_it() {
+    // Ben Schulz is created first and carries the alias "Ben". The walk must
+    // start at the entity named "Ben", not at the earlier row that merely has
+    // an alias equal to it.
+    let store = Store::open_in_memory().expect("store");
+    let ben_schulz = store
+        .ensure_entity("Ben Schulz", "person", "test")
+        .expect("ben schulz")
+        .entity["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let ben = store
+        .ensure_entity("Ben", "person", "test")
+        .expect("ben")
+        .entity["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    add_alias(&store, &ben_schulz, "Ben");
+    for name in ["Carla", "Dora"] {
+        store
+            .ensure_entity(name, "person", "test")
+            .expect("endpoint");
+    }
+    store
+        .relate_named("Ben Schulz", "knows", "Carla", "test")
+        .expect("ben schulz edge");
+    store
+        .relate_named("Ben", "knows", "Dora", "test")
+        .expect("ben edge");
+    assert_ne!(ben, ben_schulz);
+
+    let graph = store.graph_neighbors("Ben", 1).expect("graph");
+
+    assert_eq!(graph_node_names(&graph), vec!["Ben", "Dora"], "{graph}");
+    let edges = graph["edges"].as_array().expect("edges");
+    assert_eq!(edges.len(), 1, "{graph}");
+    assert_eq!(edges[0]["from"], "Ben", "{graph}");
+    assert_eq!(edges[0]["to"], "Dora", "{graph}");
+}
+
+#[test]
+fn graph_neighbors_matches_aliases_exactly_not_as_substrings() {
+    // "Benjamin Ortiz" has the alias "Benjamin"; no entity is named or aliased
+    // "Ben", so the query for "Ben" must find nothing.
+    let store = Store::open_in_memory().expect("store");
+    let benjamin = store
+        .ensure_entity("Benjamin Ortiz", "person", "test")
+        .expect("benjamin")
+        .entity["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    add_alias(&store, &benjamin, "Benjamin");
+    store.ensure_entity("Eve", "person", "test").expect("eve");
+    store
+        .relate_named("Benjamin Ortiz", "knows", "Eve", "test")
+        .expect("edge");
+
+    let graph = store.graph_neighbors("Ben", 1).expect("graph");
+
+    assert_eq!(graph, json!({"nodes": [], "edges": []}), "{graph}");
+    // The exact alias still starts the walk.
+    let by_alias = store.graph_neighbors("Benjamin", 1).expect("graph");
+    assert_eq!(graph_node_names(&by_alias), vec!["Benjamin Ortiz", "Eve"]);
+}
+
 #[test]
 fn entity_by_name_miss_and_blank_are_none() {
     let store = Store::open_in_memory().expect("store");

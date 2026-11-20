@@ -257,7 +257,7 @@ final class MeetingProcessor: ObservableObject {
             // Reached only by an automatic start, where the model is present but damaged. The row
             // then offers Try Again, which downloads it again (review N-4: say what happened and
             // name the button the user presses).
-            case .needsUserAction: "The speech model on this Mac is incomplete. Press Try Again to download it again."
+            case .needsUserAction: "The speech model on this Mac is damaged or incomplete. Press Try Again to download it again."
             }
         }
     }

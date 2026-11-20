@@ -14,6 +14,38 @@ final class TranscriptionPipelineTests: XCTestCase {
     try? FileManager.default.removeItem(at: root)
   }
 
+  /// The `symmeet transcribe` outcome (`run`, not `transcribeRecording`) for a stop in the window
+  /// re-review N-1 named: between the `transcribing` and `exporting` transitions. Before the N-1 fix the
+  /// stop moved the job to `cancelling` and the next transition threw `invalidTransition` out of `run`,
+  /// so the CLI saw a thrown error and the record stayed `cancelling`. The outcome now is a returned
+  /// `.cancelled` outcome, the record ends `cancelled` and the data-root lock is free. The CLI behaviour
+  /// changes in this window (a thrown error before, a cancelled outcome now); this test pins the new one.
+  func testSymmeetTranscribeStopBetweenTranscribingAndExportingReturnsCancelled() async throws {
+    let pipeline = TranscriptionPipeline(dataRoot: root)
+    await pipeline.setTransitionHook { reached in
+      if reached == .exporting { await pipeline.requestCancellation() }
+    }
+    let sourceURL = try createDummyAudio()
+
+    let outcome = try await pipeline.run(
+      TranscriptionRequestOptions(
+        sourceURL: sourceURL,
+        title: nil,
+        language: "en",
+        modelID: "tiny",
+        modelVersion: "openai_whisper-tiny",
+        engineID: "fake"
+      ),
+      engine: FakeTranscriptionEngine()
+    )
+
+    XCTAssertEqual(outcome.status, .cancelled)
+    let job = try await JobCoordinator(dataRoot: root).load(meetingID: outcome.meetingID)
+    XCTAssertEqual(job.status, .cancelled, "the record ends cancelled, not stuck in cancelling")
+    let owner = try await DataRootLock(dataRoot: root).currentOwner()
+    XCTAssertNil(owner, "the data-root lock is released")
+  }
+
   func testRunProducesOutcomeAndPersistsSegments() async throws {
     let engine = FakeTranscriptionEngine()
     let pipeline = TranscriptionPipeline(dataRoot: root)

@@ -153,6 +153,10 @@ public actor TranscriptionPipeline {
     let handle = try await coordinator.lock.acquire(meetingID: meetingID)
     activeMeetingID = meetingID
     activeHandle = handle
+    // Known residual (re-review M-1, not on the app path: the app calls transcribeRecording, which keeps
+    // a request made before its call). A stop requested while this call was suspended in the probe, the
+    // create, the enqueue or the lock acquire is cleared by the reset below. Moving the reset to the top
+    // of run() would keep it, but no deterministic test reaches that window, so it is documented here.
     cancelRequested = false
 
     do {

@@ -452,7 +452,7 @@ final class MeetingProcessorTests: XCTestCase {
         XCTAssertTrue(message.contains("Try Again"), message)
         XCTAssertFalse(message.contains("Transcribe"), message)
         XCTAssertFalse(message.contains("not installed"), message)
-        XCTAssertTrue(message.contains("incomplete") || message.contains("damaged"), message)
+        XCTAssertTrue(message.contains("damaged or incomplete"), message)
         XCTAssertEqual(message.split(whereSeparator: { ".!?".contains($0) }).count, 2, message)
 
         // The button the text names is the user's own press: it downloads the model again.

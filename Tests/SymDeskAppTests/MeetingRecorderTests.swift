@@ -502,6 +502,7 @@ final class MeetingRecorderTests: XCTestCase {
         // The save waits at the gate until the test opens it, so "still saving" holds for as long
         // as the test needs, however loaded the machine is (no sleep-versus-timeout race).
         let (gate, open) = AsyncStream<Void>.makeStream()
+        defer { open.finish() }
         await h.session.setStopGate(gate)
         await startRecording(h)
         let stopping = Task { await h.recorder.stop() }

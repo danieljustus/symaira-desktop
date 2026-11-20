@@ -36,7 +36,7 @@ public actor ModelStore {
     from temporaryDirectory: URL,
     sha256: String? = nil,
     installedAt: Date = Date()
-  ) throws -> ModelRecord {
+  ) throws -> VerifiedModelRecord {
     let descriptor = try descriptor(for: id)
     try requireDirectory(temporaryDirectory)
     try prepareRoot()
@@ -77,7 +77,7 @@ public actor ModelStore {
     }
   }
 
-  public func verify(id: String) throws -> ModelRecord {
+  public func verify(id: String) throws -> VerifiedModelRecord {
     let descriptor = try descriptor(for: id)
     let directory = modelDirectory(for: descriptor.id)
     guard FileManager.default.fileExists(atPath: directory.path) else {
@@ -100,9 +100,8 @@ public actor ModelStore {
         throw ModelError.corruptModel
       }
     }
-    return ModelRecord(
+    return VerifiedModelRecord(
       descriptor: descriptor,
-      status: .installed,
       installedAt: metadata.installedAt,
       sha256: metadata.sha256)
   }

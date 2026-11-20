@@ -30,7 +30,7 @@ public actor WhisperKitModelInstaller {
   public func install(
     id: String,
     progress: (@Sendable (Double) -> Void)? = nil
-  ) async throws -> ModelRecord {
+  ) async throws -> VerifiedModelRecord {
     let descriptor = try await descriptor(for: id)
     let staging = try await store.prepareDownload(for: id)
     let downloadBase = staging.appending(path: "download", directoryHint: .isDirectory)

@@ -58,7 +58,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
   private let transcriber: any WhisperKitTranscribing
 
   public init(modelID: String, modelStore: ModelStore = ModelStore()) async throws {
-    let record: ModelRecord
+    let record: VerifiedModelRecord
     do {
       record = try await modelStore.verify(id: modelID)
     } catch {
@@ -69,14 +69,20 @@ public actor WhisperKitEngine: TranscriptionEngine {
     self.modelID = modelID
   }
 
-  /// Loads a model without hashing the payload again. The parameter is the proof of the check:
-  /// the ``ModelRecord`` that `ModelStore.verify` (or an install, which ends in a verify)
-  /// returned, so an id nobody verified cannot be passed. A job that checked the model at its
-  /// start uses this so the check runs once per job. A record that is not `installed`, or a
-  /// model that is missing or changed after the check, fails as
-  /// ``WhisperKitEngineError/modelUnavailable``.
-  public init(verified record: ModelRecord, modelStore: ModelStore = ModelStore()) async throws {
-    guard record.status == .installed else { throw WhisperKitEngineError.modelUnavailable }
+  /// Loads a model without hashing the payload again. The parameter is the proof of the check: a
+  /// ``VerifiedModelRecord``, which only `ModelStore.verify` and `ModelStore.publish` create, so an
+  /// id nobody verified cannot be passed and a presence-only `ModelStore.list()` record does not
+  /// compile here. A job that checked the model at its start uses this so the check runs once per job.
+  ///
+  /// The record names a descriptor, and the engine loads the files that descriptor selects, so the
+  /// descriptor is checked against the store's catalog before anything loads: a descriptor the
+  /// catalog does not know, or one that differs from the catalog's, fails as
+  /// ``WhisperKitEngineError/modelUnavailable``. A model that is missing or changed after the check
+  /// fails the same way.
+  public init(verified record: VerifiedModelRecord, modelStore: ModelStore = ModelStore()) async throws {
+    guard await modelStore.catalog.descriptor(for: record.descriptor.id) == record.descriptor else {
+      throw WhisperKitEngineError.modelUnavailable
+    }
     self.transcriber = try await Self.loadTranscriber(
       descriptor: record.descriptor, modelStore: modelStore)
     self.modelID = record.descriptor.id

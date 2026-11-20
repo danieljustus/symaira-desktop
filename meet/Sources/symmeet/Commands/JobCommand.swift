@@ -187,7 +187,7 @@ extension SymMeet {
         }
 
         let modelStore = ModelStore()
-        let record: ModelRecord
+        let record: VerifiedModelRecord
         do {
           record = try await modelStore.verify(id: engineProvenance.modelID)
         } catch ModelError.modelNotInstalled {

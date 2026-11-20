@@ -4,6 +4,9 @@ import SymMeetCore
 import XCTest
 
 @testable import SymDesk
+// The fake fabricates the proof of a verification (VerifiedModelRecord has an internal initializer);
+// it never reaches WhisperKitEngine. Production code builds the record only in ModelStore.
+@testable import SymMeetCore
 
 /// In-process transcription of stored recordings. Everything runs on fakes: a scripted
 /// engine and a fake model backend. No model is downloaded, no network is used, nothing
@@ -22,7 +25,7 @@ final class MeetingProcessorTests: XCTestCase {
         private var _engineCalls = 0
         private var _presenceCalls = 0
         private var _verifyCalls = 0
-        private var _engineRecords: [ModelRecord] = []
+        private var _engineRecords: [VerifiedModelRecord] = []
         private var _failInstall = false
         private var _verifies = true
         private var _installDelay: Duration = .zero
@@ -39,11 +42,11 @@ final class MeetingProcessorTests: XCTestCase {
         var presenceCalls: Int { lock.withLock { _presenceCalls } }
         var verifyCalls: Int { lock.withLock { _verifyCalls } }
         /// The records `makeEngine(verified:)` was given: the proof of the model check.
-        var engineRecords: [ModelRecord] { lock.withLock { _engineRecords } }
+        var engineRecords: [VerifiedModelRecord] { lock.withLock { _engineRecords } }
 
         /// What `ModelStore.verify` / the install return for the `tiny` model.
-        static let record = ModelRecord(
-            descriptor: ModelCatalog.beta.descriptor(for: "tiny")!, status: .installed)
+        static let record = VerifiedModelRecord(
+            descriptor: ModelCatalog.beta.descriptor(for: "tiny")!, installedAt: nil, sha256: nil)
         func setFailInstall(_ value: Bool) { lock.withLock { _failInstall = value } }
         func setVerifies(_ value: Bool) { lock.withLock { _verifies = value } }
         func setInstallDelay(_ value: Duration) { lock.withLock { _installDelay = value } }
@@ -57,14 +60,14 @@ final class MeetingProcessorTests: XCTestCase {
             }
         }
 
-        func verifyModel() async -> ModelRecord? {
+        func verifyModel() async -> VerifiedModelRecord? {
             lock.withLock {
                 _verifyCalls += 1
                 return _installed && _verifies ? Self.record : nil
             }
         }
 
-        func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> ModelRecord {
+        func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> VerifiedModelRecord {
             lock.withLock { _installCalls += 1 }
             progress(0.25)
             let delay = lock.withLock { _installDelay }
@@ -75,7 +78,7 @@ final class MeetingProcessorTests: XCTestCase {
             return Self.record
         }
 
-        func makeEngine(verified record: ModelRecord) async throws -> PreparedTranscriptionEngine {
+        func makeEngine(verified record: VerifiedModelRecord) async throws -> PreparedTranscriptionEngine {
             lock.withLock {
                 _engineCalls += 1
                 _engineRecords.append(record)

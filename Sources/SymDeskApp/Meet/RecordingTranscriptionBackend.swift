@@ -25,13 +25,13 @@ protocol RecordingTranscriptionBackend: Sendable {
     /// Checks that the cached model is complete (its SHA-256 matches) and returns the record that
     /// proves it, or `nil`. Hashes the whole payload, so it runs once per job start
     /// (`MeetingProcessor.run`) and nowhere else. Never touches the network.
-    func verifyModel() async -> ModelRecord?
+    func verifyModel() async -> VerifiedModelRecord?
     /// Downloads and publishes the model, and returns the record of its own verification. The one
     /// place that uses the network.
-    func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> ModelRecord
+    func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> VerifiedModelRecord
     /// Builds the engine from the record that `verifyModel` or `installModel` returned, so the
     /// payload is not hashed a second time and an unverified model cannot be loaded.
-    func makeEngine(verified record: ModelRecord) async throws -> PreparedTranscriptionEngine
+    func makeEngine(verified record: VerifiedModelRecord) async throws -> PreparedTranscriptionEngine
 }
 
 /// The production backend: the WhisperKit model `symmeet transcribe` uses, from the same
@@ -60,11 +60,11 @@ struct LocalWhisperKitBackend: RecordingTranscriptionBackend {
         return records?.first { $0.descriptor.id == modelID }?.status == .installed
     }
 
-    func verifyModel() async -> ModelRecord? {
+    func verifyModel() async -> VerifiedModelRecord? {
         try? await store.verify(id: modelID)
     }
 
-    func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> ModelRecord {
+    func installModel(progress: @escaping @Sendable (Double) -> Void) async throws -> VerifiedModelRecord {
         // The installer keeps a folder that already exists and verifies it, so a damaged model
         // has to go first or the download would end in the same "damaged" error.
         try await discardDamagedModel()
@@ -82,7 +82,7 @@ struct LocalWhisperKitBackend: RecordingTranscriptionBackend {
         }
     }
 
-    func makeEngine(verified record: ModelRecord) async throws -> PreparedTranscriptionEngine {
+    func makeEngine(verified record: VerifiedModelRecord) async throws -> PreparedTranscriptionEngine {
         let engine = try await WhisperKitEngine(verified: record, modelStore: store)
         return PreparedTranscriptionEngine(
             engine: engine, modelID: record.descriptor.id,

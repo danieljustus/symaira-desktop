@@ -48,7 +48,12 @@ extension SymMeet {
           Output.writeError("Downloading model (\(Int(fraction * 100))%).")
         }
         if json {
-          try Output.writeJSON(record)
+          // The JSON contract is the record's fields (same keys and values as before). The verified
+          // record itself is not Codable, so it is encoded as the presence-style record it proves.
+          try Output.writeJSON(
+            ModelRecord(
+              descriptor: record.descriptor, status: record.status,
+              installedAt: record.installedAt, sha256: record.sha256))
         } else {
           Output.writeLine("Installed \(record.descriptor.id).")
         }

@@ -60,8 +60,12 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
     func testOnlyTheBackendBuildsTheEngineFromAVerifiedRecord() throws {
         let repo = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        // Every spelling of the call: the type name, the initializer name, any whitespace or line
+        // break between the tokens. Counted per match, so a second call in the same file counts too.
+        let pattern = try NSRegularExpression(
+            pattern: #"\bWhisperKitEngine\s*(?:\.\s*init\s*)?\(\s*verified\s*:"#)
         var scanned = 0
-        var callers: [String] = []
+        var calls: [String] = []
         for folder in ["Sources", "meet/Sources"] {
             let base = repo.appending(path: folder, directoryHint: .isDirectory)
             let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
@@ -69,12 +73,14 @@ final class RecordingTranscriptionBackendTests: XCTestCase {
                 guard url.pathExtension == "swift" else { continue }
                 scanned += 1
                 let text = try String(contentsOf: url, encoding: .utf8)
-                if text.contains("WhisperKitEngine(verified:") {
-                    callers.append(url.lastPathComponent)
-                }
+                let hits = pattern.numberOfMatches(
+                    in: text, range: NSRange(text.startIndex..., in: text))
+                for _ in 0..<hits { calls.append(url.lastPathComponent) }
             }
         }
         XCTAssertGreaterThan(scanned, 100, "the scan must see the sources, not an empty folder")
-        XCTAssertEqual(callers, ["RecordingTranscriptionBackend.swift"])
+        XCTAssertEqual(
+            calls, ["RecordingTranscriptionBackend.swift"],
+            "exactly one call site of the verified initializer: the backend's")
     }
 }

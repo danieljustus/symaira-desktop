@@ -4,6 +4,8 @@ import WhisperKit
 import XCTest
 
 @testable import SymMeetWhisperKit
+// Fabricates VerifiedModelRecords for the refusal tests (the initializer is internal to SymMeetCore).
+@testable import SymMeetCore
 
 /// A stub upstream transcriber that records the mapped request and returns a
 /// canned result, so the adapter's request mapping and event shaping can be
@@ -232,40 +234,65 @@ final class WhisperKitEngineTests: XCTestCase {
   }
 }
 
-/// Re-review N-3: the engine that skips the payload hash takes the proof of the check, the
-/// `ModelRecord` that `ModelStore.verify` returns, instead of a bare id. These tests use records
-/// that are refused before any model is loaded, so nothing is downloaded or read.
+/// Re-review N-3: the engine that skips the payload hash takes a `VerifiedModelRecord`, which only
+/// `ModelStore.verify` and `ModelStore.publish` create. A presence-only `ModelStore.list()` record is a
+/// different type and does not compile here; no runtime test can express that, so it is enforced by the
+/// type alone. The refusal tests below fabricate records with `@testable` and are refused before any model
+/// is loaded, so nothing is downloaded or read.
 final class WhisperKitEngineVerifiedInitTests: XCTestCase {
-  private func record(
-    status: ModelStatus, engineID: String = "whisperkit"
-  ) -> ModelRecord {
-    ModelRecord(
-      descriptor: ModelDescriptor(
-        id: "tiny", engineID: engineID, displayName: "Tiny", source: "test", license: "MIT",
-        expectedSizeBytes: 1, upstreamRevision: "openai_whisper-tiny",
-        supportedArchitectures: ["arm64"]),
-      status: status)
+  private var tiny: ModelDescriptor { ModelCatalog.beta.descriptor(for: "tiny")! }
+
+  private func emptyStore(catalog: ModelCatalog = .beta) -> ModelStore {
+    ModelStore(root: FileManager.default.temporaryDirectory, catalog: catalog)
   }
 
-  func testARecordThatIsNotInstalledIsRefused() async {
-    for status in [ModelStatus.available, .downloading, .corrupt, .incompatible] {
-      do {
-        _ = try await WhisperKitEngine(
-          verified: record(status: status),
-          modelStore: ModelStore(root: FileManager.default.temporaryDirectory))
-        XCTFail("a \(status) record must not load")
-      } catch WhisperKitEngineError.modelUnavailable {
-      } catch {
-        XCTFail("expected modelUnavailable for \(status), got \(error)")
-      }
+  /// A record whose descriptor differs from the catalog's: the engine would load other files.
+  func testARecordWhoseDescriptorIsNotTheCatalogsIsRefused() async {
+    let base = tiny
+    let altered = ModelDescriptor(
+      id: base.id, engineID: base.engineID, displayName: base.displayName, source: base.source,
+      license: base.license, expectedSizeBytes: base.expectedSizeBytes,
+      expectedSHA256: base.expectedSHA256, upstreamRevision: "some-other-revision",
+      supportedArchitectures: base.supportedArchitectures)
+    do {
+      _ = try await WhisperKitEngine(
+        verified: VerifiedModelRecord(descriptor: altered, installedAt: nil, sha256: nil),
+        modelStore: emptyStore())
+      XCTFail("a descriptor that differs from the catalog must not load")
+    } catch WhisperKitEngineError.modelUnavailable {
+    } catch {
+      XCTFail("expected modelUnavailable, got \(error)")
     }
   }
 
-  func testARecordOfAnotherEngineIsRefused() async {
+  /// A descriptor the catalog does not know at all.
+  func testARecordOfAModelNotInTheCatalogIsRefused() async {
+    let base = tiny
+    let unknown = ModelDescriptor(
+      id: "not-a-model", engineID: base.engineID, displayName: base.displayName, source: base.source,
+      license: base.license, expectedSizeBytes: base.expectedSizeBytes,
+      expectedSHA256: base.expectedSHA256, upstreamRevision: base.upstreamRevision,
+      supportedArchitectures: base.supportedArchitectures)
     do {
       _ = try await WhisperKitEngine(
-        verified: record(status: .installed, engineID: "parakeet"),
-        modelStore: ModelStore(root: FileManager.default.temporaryDirectory))
+        verified: VerifiedModelRecord(descriptor: unknown, installedAt: nil, sha256: nil),
+        modelStore: emptyStore())
+      XCTFail("a model the catalog does not know must not load")
+    } catch WhisperKitEngineError.modelUnavailable {
+    } catch {
+      XCTFail("expected modelUnavailable, got \(error)")
+    }
+  }
+
+  /// A catalog entry of another engine: the descriptor matches the catalog, the engine check refuses it.
+  func testARecordOfAnotherEngineIsRefused() async {
+    let parakeet = ModelDescriptor(
+      id: "tiny", engineID: "parakeet", displayName: "Tiny", source: "test", license: "MIT",
+      expectedSizeBytes: 1, upstreamRevision: "parakeet-tiny", supportedArchitectures: ["arm64"])
+    do {
+      _ = try await WhisperKitEngine(
+        verified: VerifiedModelRecord(descriptor: parakeet, installedAt: nil, sha256: nil),
+        modelStore: emptyStore(catalog: ModelCatalog(descriptors: [parakeet])))
       XCTFail("a model of another engine must not load")
     } catch WhisperKitEngineError.unsupportedModel {
     } catch {
@@ -273,4 +300,3 @@ final class WhisperKitEngineVerifiedInitTests: XCTestCase {
     }
   }
 }
-

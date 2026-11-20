@@ -33,7 +33,7 @@ public actor SpeakerKitEngine: DiarizationEngine {
   ///   - modelID: The model catalog identifier for the diarization model.
   ///   - modelStore: The local model store for verification.
   public init(modelID: String, modelStore: ModelStore = ModelStore()) async throws {
-    let record: ModelRecord
+    let record: VerifiedModelRecord
     do {
       record = try await modelStore.verify(id: modelID)
     } catch {

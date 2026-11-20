@@ -179,7 +179,7 @@ final class MeetingProcessor: ObservableObject {
             // The one SHA-256 check of this job. Its record (or the install's own, which ends in
             // the same check) is the proof the engine is built from, so the model is not hashed
             // again and an unverified model cannot be loaded.
-            let record: ModelRecord
+            let record: VerifiedModelRecord
             if let verified = await backend.verifyModel() {
                 record = verified
             } else {

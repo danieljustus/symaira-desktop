@@ -796,10 +796,10 @@ jobs:
 
       # meet/ is the Meet library package linked into the app (umbau D3a). The
       # app scheme builds its products but does not run its test targets, and no
-      # other job tested it before. All seven test targets are hermetic (fakes
-      # and fixtures: no model download, no TCC prompt). Keep the default
-      # scratch path: SymMeetCLITests runs <package>/.build/debug/symmeet and
-      # fails with a custom --scratch-path (issue #1402).
+      # other job tested it before. All six test targets are hermetic (fakes
+      # and fixtures: no model download, no TCC prompt). The symmeet program and
+      # its CLI tests (which needed the default scratch path, issue #1402) were
+      # removed in D4, so a custom --scratch-path works.
       - name: Run Meet Package Tests
         run: swift test --package-path meet
 

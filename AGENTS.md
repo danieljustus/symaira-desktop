@@ -60,7 +60,7 @@ testdata/port/          # Go-recorded, byte-frozen fixtures (+ provenance.json)
 scripts/rust-port/      # frozen-contract runner, provenance check, replay harnesses, local gate
 scripts/release/        # Rust release packaging
 room/client/            # Swift Project Journal UI module, embedded in the SymDesk app target
-meet/                   # nested Swift package, embedded in the SymDesk app target
+meet/                   # nested Swift package (capture, dictation, transcription libraries), embedded in the SymDesk app target
 Sources/
   SymDeskCore/   # Swift shared library bridging the core (consumes symaira-corekit, exact-pinned)
   SymDeskApp/    # macOS SwiftUI app
@@ -74,7 +74,7 @@ docs/            # ARCHITECTURE.md, PLAN.md, SELF_HOSTING.md, rust-port/
 The absorbed tools (`print`, `seek`, `relate`, `ingest`, `room`) are Rust crates in this workspace and are linked in-process; the former Go facades (`internal/pdf`, `internal/retrieval`, `internal/contacts`, `internal/ingest`) map to `symdesk-render`, `symdesk-index`, `symdesk-contacts`, `symdesk-ingest`.
 
 - Depend on a crate only through its public API; never reach into another crate's private modules or copy its assets. Assets belong to the owning crate (`crates/symdesk-render/assets`, `crates/*/migrations`).
-- `symdesk` is the single unified binary and human shell of the ecosystem; the journal is linked in as `symdesk room` (the release archive ships `symroom` only as a symlink to `symdesk`), and the Project Journal surface calls `symdesk room`, falling back to a standalone `symroom` if present (issue #541). `meet/` stays a standalone Swift menu-bar agent (not linked into the core).
+- `symdesk` is the single unified binary and human shell of the ecosystem; the journal is linked in as `symdesk room` (the release archive ships `symroom` only as a symlink to `symdesk`), and the Project Journal surface calls `symdesk room`, falling back to a standalone `symroom` if present (issue #541). `meet/` is a Swift package of capture, dictation and transcription libraries embedded in the SymDesk app target (not linked into the core); the former Meet agent app, the `symmeet` program and `SymMeetMCP` were removed in D4.
 - Do not add compile-time dependencies on **separately released** Symaira tools — those are found at runtime with graceful fallback.
 - Enforced by the Cargo workspace layout, `cargo clippy -D warnings`, `cargo deny` and the unsafe inventory (`make rust-gates`).
 
@@ -84,7 +84,7 @@ The absorbed tools (`print`, `seek`, `relate`, `ingest`, `room`) are Rust crates
 - **Pure-Rust core** with locked dependencies (`--locked`), static musl Linux release binaries; `deny(unsafe_code)` is the default (inventory in `scripts/rust-port/unsafe-allowlist.json`).
 - **Zero stdio pollution** in `symdesk mcp` — stdout carries JSON-RPC frames only; logs to stderr.
 - **Swift apps consume `symaira-corekit` exact-pinned**: do not reintroduce app-local Theme/Process-runner code; extend the AppKit modules in `symaira-corekit/swift` (workspace rule, applies here too).
-- **GUI work follows the Symaira Interface Guidelines** in `symaira-corekit/swift`: read `swift/GUIDELINES.md`, then `swift/DESIGN.md` and `swift/docs/workspace-foundation.md`. Review `Sources/SymDeskApp`, `Sources/SymDeskMobile`, `ingest/client/Sources` and `room/client/Sources` with `python3 <symaira-corekit>/swift/scripts/gui-review.py <root>` plus the manual checklist in GUIDELINES.md section 13 before a UI change lands.
+- **GUI work follows the Symaira Interface Guidelines** in `symaira-corekit/swift`: read `swift/GUIDELINES.md`, then `swift/DESIGN.md` and `swift/docs/workspace-foundation.md`. Review `Sources/SymDeskApp`, `Sources/SymDeskMobile` and `room/client/Sources` with `python3 <symaira-corekit>/swift/scripts/gui-review.py <root>` plus the manual checklist in GUIDELINES.md section 13 before a UI change lands.
 - **XcodeGen**: `SymDesk.xcodeproj` is generated from `project.yml` — edit `project.yml`, never the `.xcodeproj`.
 - **Frozen fixtures:** `testdata/port/**` is Go-recorded and byte-identical; do not normalize, hand-edit or regenerate it. `make port-contract` fails on any drift.
 - **CLI commands newer than the Go oracle** (such as `room` in `symdesk --help`) are never added to the recorded help/completion/tree fixtures. Declare them in `crates/symdesk-cli/assets/cli-additions.json` and extend `tests/cli_additions.rs`; the replay tests compare against the recording plus those additions. Rules and how-to: `docs/rust-port/cli-additions.md`.

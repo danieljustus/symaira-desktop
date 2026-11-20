@@ -1,6 +1,6 @@
 # Privacy and local-first operation
 
-`symmeet` is local-first in its first stable release. Meeting audio, transcript artifacts,
+The meeting libraries (and the Symaira Desktop app that hosts them) are local-first. Meeting audio, transcript artifacts,
 speaker labels, and derived Markdown stay on the device by default. The product
 does not include telemetry, cloud transcription, accounts, or remote diagnostic
 uploads.

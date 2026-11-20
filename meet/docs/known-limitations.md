@@ -46,7 +46,7 @@ produces lower-quality transcripts.
 | Limitation | Workaround |
 |-----------|-----------|
 | No cloud transcription | Use a local model; ensure sufficient disk space |
-| No auto-detection | Use `symmeet record` with explicit start/stop |
+| No auto-detection | Start and stop recordings explicitly in Symaira Desktop |
 | Intel Mac not supported | Use an Apple Silicon Mac or wait for future support |
 | No live captions | Review the transcript after recording |
 | Basic diarization | Use the review UI to correct speaker labels |

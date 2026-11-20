@@ -1,9 +1,10 @@
-# Push-to-talk dictation (Meet agent)
+# Push-to-talk dictation (Desktop app)
 
-Dictation is an optional mode of the `SymMeetAgent` menu-bar app (issue #1401). It is **off by
-default** and is a human input surface: it is controlled only from the agent's settings and the
-keyboard. No MCP tool, CLI command or agent profile can start dictation or insert text;
-`SymMeetMCP` does not reference any dictation code.
+Dictation is an optional mode of the Symaira Desktop app (issue #1401; it lived in the separate
+Symaira Meet agent until that app was folded into Desktop and removed in D4). It is **off by
+default** and is a human input surface: it is controlled only from the app's settings and the
+keyboard. No MCP tool, CLI command or agent profile can start dictation or insert text; the
+former `SymMeetMCP` server is removed and no replacement exists.
 
 ## Behavior
 
@@ -15,7 +16,7 @@ keyboard. No MCP tool, CLI command or agent profile can start dictation or inser
 - Speech recognition runs locally. Default engine: Parakeet Ultra through FluidAudio (pinned to
   0.18.3, model downloaded on first enable). WhisperKit remains selectable as a fallback.
 - Optional vocabulary: `<vault>/.symdesk/dictation/{dictionary,corrections}.md`, from the
-  agent setting or `SYMDESK_VAULT`. Missing files are not an error. `styles.md` is not read yet
+  app setting or `SYMDESK_VAULT`. Missing files are not an error. `styles.md` is not read yet
   because `SymDictationCore` has no parser for it.
 
 ## Insertion rules (`SymDictationCore.InsertionPolicy`)
@@ -33,7 +34,7 @@ keyboard. No MCP tool, CLI command or agent profile can start dictation or inser
 
 - Microphone: system prompt on first enable.
 - Accessibility: needed for the key event tap (it consumes Esc while dictation is active) and for
-  posting Cmd+V or typed characters. The agent is not sandboxed; no extra entitlement is needed.
+  posting Cmd+V or typed characters. The app is not sandboxed; no extra entitlement is needed.
   Without the permission the settings show a German hint and dictation waits; text is never lost.
 
 ## Code map
@@ -44,5 +45,5 @@ keyboard. No MCP tool, CLI command or agent profile can start dictation or inser
 - `Sources/SymMeetCore/Engines/SingleShotTranscription.swift`: in-memory recording through any
   `TranscriptionEngine`.
 - `Sources/SymMeetParakeet`: `ParakeetEngine` behind `TranscriptionEngine`.
-- `Sources/SymMeetAgent/Dictation`: CGEventTap, AVAudioEngine recorder, pasteboard and CGEvent
+- `Sources/SymDeskApp/Dictation` (in the app, outside this package): CGEventTap, AVAudioEngine recorder, pasteboard and CGEvent
   adapters, Accessibility probing, non-activating panels, settings and onboarding.

@@ -8,8 +8,9 @@
 > Die Badges, Installations- und Release-Hinweise unten stammen aus der
 > Zeit als eigenes Repo und gelten nicht mehr.
 >
-> Dieses Verzeichnis dient als historische Ablage für Dokumentation (`docs/`), Packaging-Skripte (`scripts/`),
-> Standalone-Client-Referenz (`client/`) und Marken-Assets (`assets/`).
+> Dieses Verzeichnis dient als historische Ablage für Dokumentation (`docs/`), Packaging-Skripte (`scripts/`)
+> und Marken-Assets (`assets/`). Die Standalone-Client-Referenz (`client/`) wurde entfernt (D4);
+> die Oberfläche ist die Desktop-App.
 
 [![CI](https://github.com/danieljustus/symaira-ingest/actions/workflows/ci.yml/badge.svg)](https://github.com/danieljustus/symaira-ingest/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)

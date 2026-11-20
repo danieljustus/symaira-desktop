@@ -72,7 +72,7 @@ updates:
   # Swift packages plus SymDesk.xcodeproj ("/": project.pbxproj and
   # Package.resolved). Dependabot never edits project.yml, so a CoreKit bump
   # must also update its exactVersion (scripts/check-corekit-pins.sh enforces
-  # it). ingest/client has no tracked Xcode project and stays manual.
+  # it). The meet package has no corekit dependency any more (D4).
   - package-ecosystem: "swift"
     directories:
       - "/"

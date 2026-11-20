@@ -112,12 +112,23 @@ def scan(path: Path):
     return tokens, bool(ROOT_ATTR.search(cleaned)), allow_lines, comments
 
 
+# `brain/` is a separate Cargo workspace with its own lint policy (workspace
+# `unsafe_code = "deny"`, gated by `make -C brain rust-check`) and archived
+# evidence files that are not Rust source. ponytail: it leaves this inventory's
+# scope until the workspaces are joined (docs/one-core/plan.md P6), which must
+# bring `brain/rust/` back in together with its allowlist entries.
+EXCLUDED_PREFIXES = ("brain/",)
+
+
 def tracked_rs(root: Path) -> list[str]:
     out = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z", "--", "*.rs"],
         check=True, capture_output=True,
     ).stdout.decode()
-    return sorted(p for p in out.split("\0") if p and (root / p).is_file())
+    return sorted(
+        p for p in out.split("\0")
+        if p and not p.startswith(EXCLUDED_PREFIXES) and (root / p).is_file()
+    )
 
 
 def has_safety_comment(comments: dict[int, str], line: int) -> bool:

@@ -64,6 +64,14 @@ class UnsafeInventory(unittest.TestCase):
     def test_clean_tree_passes(self):
         self.assertEqual(Repo({"crates/a/src/lib.rs": SAFE_SRC}, []).errors(), [])
 
+    def test_separate_brain_workspace_is_out_of_scope(self):
+        # Neither undocumented unsafe nor a non-UTF-8 file under brain/ counts.
+        r = Repo({"crates/a/src/lib.rs": SAFE_SRC, "brain/rust/x/src/lib.rs": UNSAFE_SRC}, [])
+        (r.root / "brain/migration/evidence").mkdir(parents=True)
+        (r.root / "brain/migration/evidence/archived.rs").write_bytes(b"\x1f\x8b\x08\x00")
+        subprocess.run(["git", "-C", str(r.root), "add", "-A"], check=True)
+        self.assertEqual(r.errors(), [])
+
     def test_documented_exception_passes(self):
         r = Repo({"crates/a/src/lib.rs": UNSAFE_SRC}, [entry("crates/a/src/lib.rs", 1)])
         self.assertEqual(r.errors(), [])

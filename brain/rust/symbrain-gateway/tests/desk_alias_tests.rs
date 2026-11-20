@@ -50,7 +50,10 @@ impl GatewayBackend for FakeBackend {
         name: &str,
         _arguments: Option<&serde_json::value::RawValue>,
     ) -> Result<CallToolResult, BackendError> {
-        self.calls.lock().expect("calls lock").push(name.to_string());
+        self.calls
+            .lock()
+            .expect("calls lock")
+            .push(name.to_string());
         Ok(CallToolResult {
             content: vec![ContentBlock {
                 kind: "text".to_string(),
@@ -75,10 +78,7 @@ fn harness(profile_toml: &str, children: &[(&'static str, &[&'static str])]) -> 
     for (alias, tools) in children {
         let backend = FakeBackend::new(tools);
         backends.insert(*alias, Arc::clone(&backend));
-        servers.insert(
-            (*alias).to_string(),
-            backend as Arc<dyn GatewayBackend>,
-        );
+        servers.insert((*alias).to_string(), backend as Arc<dyn GatewayBackend>);
     }
     let gateway = Gateway::with_memory_db(
         profile,
@@ -111,12 +111,7 @@ fn call(gateway: &Gateway, name: &str) -> Value {
 }
 
 const VAULT_HEALTH_CHILD: &[&str] = &["health", "get_entry"];
-const DESK_CHILD: &[&str] = &[
-    "vault_health",
-    "desk_status",
-    "desk_ls",
-    "desk_related",
-];
+const DESK_CHILD: &[&str] = &["vault_health", "desk_status", "desk_ls", "desk_related"];
 
 #[test]
 fn vault_and_desk_both_enabled_start_and_keep_both_health_tools() {
@@ -137,15 +132,28 @@ tools_allow = ["desk_vault_health", "desk_status"]
     );
     let names = listed_names(&harness.gateway);
     assert!(names.contains(&"vault_health".to_string()), "{names:?}");
-    assert!(names.contains(&"desk_vault_health".to_string()), "{names:?}");
+    assert!(
+        names.contains(&"desk_vault_health".to_string()),
+        "{names:?}"
+    );
     assert!(names.contains(&"desk_status".to_string()), "{names:?}");
-    assert!(!names.contains(&"desk_ls".to_string()), "non-allowlisted tool leaked: {names:?}");
+    assert!(
+        !names.contains(&"desk_ls".to_string()),
+        "non-allowlisted tool leaked: {names:?}"
+    );
     assert_eq!(
-        names.iter().filter(|name| name.ends_with("vault_health")).count(),
+        names
+            .iter()
+            .filter(|name| name.ends_with("vault_health"))
+            .count(),
         2,
         "exactly the credential and the desk tool: {names:?}"
     );
-    assert!(harness.gateway.degradations().is_empty(), "{:?}", harness.gateway.degradations());
+    assert!(
+        harness.gateway.degradations().is_empty(),
+        "{:?}",
+        harness.gateway.degradations()
+    );
 }
 
 #[test]
@@ -166,9 +174,15 @@ tools_allow = ["desk_vault_health", "desk_status"]
         &[("vault", VAULT_HEALTH_CHILD), ("desk", DESK_CHILD)],
     );
     let desk_reply = call(&harness.gateway, "desk_vault_health");
-    assert!(desk_reply.to_string().contains("called vault_health"), "{desk_reply}");
+    assert!(
+        desk_reply.to_string().contains("called vault_health"),
+        "{desk_reply}"
+    );
     let vault_reply = call(&harness.gateway, "vault_health");
-    assert!(vault_reply.to_string().contains("called health"), "{vault_reply}");
+    assert!(
+        vault_reply.to_string().contains("called health"),
+        "{vault_reply}"
+    );
     assert_eq!(harness.backends["desk"].calls(), ["vault_health"]);
     assert_eq!(harness.backends["vault"].calls(), ["health"]);
 }
@@ -181,7 +195,10 @@ fn enabling_desk_without_an_allowlist_exposes_no_desk_tool() {
     );
     let names = listed_names(&harness.gateway);
     for name in DESK_CHILD {
-        assert!(!names.contains(&(*name).to_string()), "default-deny broken for {name}: {names:?}");
+        assert!(
+            !names.contains(&(*name).to_string()),
+            "default-deny broken for {name}: {names:?}"
+        );
     }
     let reply = call(&harness.gateway, "desk_status");
     assert!(reply.to_string().contains("Unknown tool"), "{reply}");
@@ -205,8 +222,14 @@ tools_allow = ["desk_related", "desk_status"]
     assert!(names.contains(&"desk_status".to_string()));
     assert!(!names.contains(&"desk_related".to_string()), "{names:?}");
     let reply = call(&harness.gateway, "desk_related");
-    assert!(reply.to_string().contains("Unknown tool"), "refused at call time: {reply}");
-    assert!(harness.backends["desk"].calls().is_empty(), "never forwarded");
+    assert!(
+        reply.to_string().contains("Unknown tool"),
+        "refused at call time: {reply}"
+    );
+    assert!(
+        harness.backends["desk"].calls().is_empty(),
+        "never forwarded"
+    );
 }
 
 #[test]

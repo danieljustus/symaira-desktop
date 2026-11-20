@@ -6,15 +6,17 @@ pub const SERVER_SKILLS: &str = "skills";
 pub const SERVER_USAGE: &str = "usage";
 pub const SERVER_OPERATE: &str = "operate";
 pub const SERVER_SCOPE: &str = "scope";
+pub const SERVER_DESK: &str = "desk";
 
 /// Canonical aliases for all built-in and optional Brain modules.
-pub const CORE_SERVER_ALIASES: [&str; 6] = [
+pub const CORE_SERVER_ALIASES: [&str; 7] = [
     SERVER_VAULT,
     SERVER_MEMORY,
     SERVER_SKILLS,
     SERVER_USAGE,
     SERVER_OPERATE,
     SERVER_SCOPE,
+    SERVER_DESK,
 ];
 
 #[must_use]

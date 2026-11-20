@@ -1,5 +1,6 @@
 //! Policy evaluation, mode presets, tool exposure classification, and default-deny gatekeeping.
 
+pub mod desk;
 pub mod eval;
 pub mod foreign;
 pub mod identity;
@@ -9,10 +10,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub use desk::{
+    DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX, desk_exposed_name,
+    desk_is_write, desk_requires_write,
+};
 pub use eval::{evaluate, evaluate_preset};
 pub use foreign::evaluate_foreign;
 pub use identity::identity_parameter;
-pub use presets::{known_tools, preset_tools};
+pub use presets::{DESK_TOOLS, DESK_TOOLS_READ, known_tools, preset_tools};
 
 /// Classification verdict of one live tool against effective server policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

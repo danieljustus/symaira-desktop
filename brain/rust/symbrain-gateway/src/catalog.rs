@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use symbrain_audit::Degradation;
 use symbrain_catalog::{Catalog, ServerTools, Tool as CatalogTool};
-use symbrain_policy::{ForeignTool, Profile, ToolAnnotations, evaluate, evaluate_foreign};
+use symbrain_policy::{ForeignTool, Profile, Report, ToolAnnotations, evaluate, evaluate_foreign};
 
 use crate::{GatewayBackend, GatewayError};
 
@@ -65,6 +65,11 @@ pub fn build_catalog(
             evaluate_foreign(alias, &config, &foreign_tools)
         }
         .map_err(|error| GatewayError::Policy(error.to_string()))?;
+        let report = if alias == symbrain_policy::SERVER_DESK {
+            gate_desk_related(report, profile)
+        } else {
+            report
+        };
 
         if !symbrain_policy::is_core_alias(alias)
             && config.access == symbrain_policy::FOREIGN_ACCESS_READ
@@ -93,6 +98,35 @@ pub fn build_catalog(
     Ok(CatalogAssembly {
         catalog: Catalog::build(&server_tools)?,
         degradations,
+    })
+}
+
+/// `desk_related` reads Brain's entity graph, so it follows the profile's memory
+/// setting: it is exposed only when memory serves `entity_list` and
+/// `graph_neighbors`. Otherwise it is hidden, and routing refuses a call to a
+/// hidden entry, so the call never reaches the worker.
+fn gate_desk_related(mut report: Report, profile: &Profile) -> Report {
+    const RELATED: &str = "desk_related";
+    if !report.exposed.iter().any(|tool| tool == RELATED) || memory_serves_entities(profile) {
+        return report;
+    }
+    report.exposed.retain(|tool| tool != RELATED);
+    report.hidden.push(RELATED.to_string());
+    report.hidden.sort();
+    report
+}
+
+fn memory_serves_entities(profile: &Profile) -> bool {
+    let known = symbrain_policy::known_tools(symbrain_policy::SERVER_MEMORY);
+    symbrain_policy::evaluate(
+        symbrain_policy::SERVER_MEMORY,
+        &profile.server(symbrain_policy::SERVER_MEMORY),
+        &known,
+    )
+    .is_ok_and(|report| {
+        ["entity_list", "graph_neighbors"]
+            .iter()
+            .all(|tool| report.exposed.iter().any(|exposed| exposed == tool))
     })
 }
 

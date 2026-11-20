@@ -35,12 +35,22 @@ fn vault_and_desk_health_coexist_without_collision() {
     ];
     let catalog = Catalog::build(&servers).expect("no collision once desk renames its tool");
 
-    assert_eq!(catalog.names(), ["desk_status", "desk_vault_health", "vault_health"]);
-    let renamed = catalog.lookup("desk_vault_health").expect("desk_vault_health present");
+    assert_eq!(
+        catalog.names(),
+        ["desk_status", "desk_vault_health", "vault_health"]
+    );
+    let renamed = catalog
+        .lookup("desk_vault_health")
+        .expect("desk_vault_health present");
     assert_eq!(renamed.server, "desk");
-    assert_eq!(renamed.original_name, "vault_health", "calls keep the Desktop name");
+    assert_eq!(
+        renamed.original_name, "vault_health",
+        "calls keep the Desktop name"
+    );
     assert_eq!(renamed.verdict, Verdict::Exposed);
-    let credential = catalog.lookup("vault_health").expect("credential health present");
+    let credential = catalog
+        .lookup("vault_health")
+        .expect("credential health present");
     assert_eq!(credential.server, "vault");
     assert_eq!(credential.original_name, "health");
 }
@@ -62,7 +72,9 @@ fn a_desk_tool_named_vault_health_is_renamed_even_when_hidden() {
     }];
     let catalog = Catalog::build(&servers).expect("builds");
     assert!(catalog.lookup("vault_health").is_none());
-    let entry = catalog.lookup("desk_vault_health").expect("renamed entry exists");
+    let entry = catalog
+        .lookup("desk_vault_health")
+        .expect("renamed entry exists");
     assert_eq!(entry.verdict, Verdict::Hidden);
     assert!(catalog.names().is_empty(), "hidden entries are not exposed");
 }
@@ -113,7 +125,11 @@ fn rename_is_stable_across_input_order() {
         let catalog = Catalog::build(&servers).expect("builds");
         orders.insert(
             format!("{reversed}"),
-            catalog.names().iter().map(|name| (*name).to_string()).collect(),
+            catalog
+                .names()
+                .iter()
+                .map(|name| (*name).to_string())
+                .collect(),
         );
     }
     assert_eq!(orders["false"], orders["true"]);

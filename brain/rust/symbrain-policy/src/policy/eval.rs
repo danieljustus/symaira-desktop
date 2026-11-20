@@ -3,11 +3,12 @@
 use std::collections::BTreeSet;
 
 use crate::constants::{
-    SERVER_MEMORY, SERVER_OPERATE, SERVER_SCOPE, SERVER_SKILLS, SERVER_USAGE, SERVER_VAULT,
-    VAULT_MODE_OFF,
+    SERVER_DESK, SERVER_MEMORY, SERVER_OPERATE, SERVER_SCOPE, SERVER_SKILLS, SERVER_USAGE,
+    SERVER_VAULT, VAULT_MODE_OFF,
 };
 use crate::error::PolicyError;
 use crate::policy::Report;
+use crate::policy::desk::desk_exposed_name;
 use crate::policy::presets::{
     ACTIVITY_TOOLS, USAGE_TOOLS, known_tools, preset_for_mode, universe_for,
 };
@@ -26,7 +27,7 @@ pub fn evaluate(
 ) -> Result<Report, PolicyError> {
     match alias {
         SERVER_VAULT | SERVER_MEMORY | SERVER_SKILLS | SERVER_USAGE | SERVER_OPERATE
-        | SERVER_SCOPE => {}
+        | SERVER_SCOPE | SERVER_DESK => {}
         _ => return Err(PolicyError::UnknownServerAlias(alias.to_string())),
     }
 
@@ -59,9 +60,10 @@ pub fn evaluate(
                 cfg.tools_allow.iter().cloned().collect()
             }
         }
-        SERVER_OPERATE | SERVER_SCOPE => {
+        SERVER_OPERATE | SERVER_SCOPE | SERVER_DESK => {
             // Optional modules are opt-in twice: enabling the module does not
             // grant tools; each exposed tool must be explicitly allowlisted.
+            // Desk tools are allowlisted by their gateway-side name.
             let universe = universe_for(alias).unwrap_or(&[]);
             cfg.tools_allow
                 .iter()
@@ -88,7 +90,8 @@ pub fn evaluate(
     let mut exposed = Vec::new();
     let mut exposed_set = BTreeSet::new();
     for tool in live_tools {
-        if base.contains(tool) && !deny.contains(tool.as_str()) {
+        let name = policy_name(alias, tool);
+        if base.contains(name.as_str()) && !deny.contains(name.as_str()) {
             exposed.push(tool.clone());
             exposed_set.insert(tool.clone());
         }
@@ -139,7 +142,8 @@ fn classify(
         || alias == SERVER_MEMORY
         || alias == SERVER_USAGE
         || alias == SERVER_OPERATE
-        || alias == SERVER_SCOPE;
+        || alias == SERVER_SCOPE
+        || alias == SERVER_DESK;
 
     let mut known: BTreeSet<&str> =
         universe.map_or_else(BTreeSet::new, |tools| tools.iter().copied().collect());
@@ -156,7 +160,7 @@ fn classify(
         if exposed.contains(tool) {
             continue;
         }
-        if !bounded || known.contains(tool.as_str()) {
+        if !bounded || known.contains(policy_name(alias, tool).as_str()) {
             hidden.push(tool.clone());
         } else {
             unknown.push(tool.clone());
@@ -166,4 +170,15 @@ fn classify(
     hidden.sort();
     unknown.sort();
     (hidden, unknown)
+}
+
+/// The name a live tool is matched and classified under. Desk tools use their
+/// gateway-side name (`vault_health` is `desk_vault_health`); other aliases keep
+/// the child's name.
+fn policy_name(alias: &str, tool: &str) -> String {
+    if alias == SERVER_DESK {
+        desk_exposed_name(tool)
+    } else {
+        tool.to_string()
+    }
 }

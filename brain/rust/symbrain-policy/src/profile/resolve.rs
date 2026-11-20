@@ -2,12 +2,16 @@
 
 use crate::constants::{
     FOREIGN_ACCESS_READ, FOREIGN_ACCESS_WRITE, MEMORY_MODE_READ_ONLY, MEMORY_MODE_READ_WRITE,
-    SERVER_MEMORY, SERVER_OPERATE, SERVER_SCOPE, SERVER_SKILLS, SERVER_USAGE, SERVER_VAULT,
-    VAULT_MODE_FULL, VAULT_MODE_OFF, VAULT_MODE_REQUEST_ONLY, is_core_alias,
+    SERVER_DESK, SERVER_MEMORY, SERVER_OPERATE, SERVER_SCOPE, SERVER_SKILLS, SERVER_USAGE,
+    SERVER_VAULT, VAULT_MODE_FULL, VAULT_MODE_OFF, VAULT_MODE_REQUEST_ONLY, is_core_alias,
 };
 use crate::error::ProfileError;
-use crate::profile::{ServerConfig, Servers};
+use crate::policy::desk::DESK_MIGRATION_WARNING_PREFIX;
+use crate::profile::{ServerConfig, ServerOptions, Servers};
 use std::collections::BTreeMap;
+
+/// Servers, their per-alias options and the non-fatal warnings of one profile.
+pub type ResolvedServers = (Servers, BTreeMap<String, ServerOptions>, Vec<String>);
 
 /// Intermediate representation of a decoded server block before validation and defaulting.
 #[derive(Debug, Clone, Default)]
@@ -32,6 +36,10 @@ pub struct RawServer {
     pub tools_read: Vec<String>,
     /// Foreign server tools write classification overrides.
     pub tools_write: Vec<String>,
+    /// Per-call timeout in seconds (`call_timeout`).
+    pub call_timeout: Option<u64>,
+    /// Desk vault directory (`servers.desk.vault`).
+    pub vault: String,
 }
 
 /// Resolves raw server tables into finalized [`ServerConfig`]s, enforcing core invariants
@@ -41,17 +49,22 @@ pub struct RawServer {
 ///
 /// Returns [`ProfileError::InvalidServer`] if a core server carries foreign transport fields,
 /// a foreign server lacks a transport or has an invalid access class, or a core server has an invalid mode.
-pub fn resolve_servers(
-    raw: &BTreeMap<String, RawServer>,
-) -> Result<(Servers, Vec<String>), ProfileError> {
+pub fn resolve_servers(raw: &BTreeMap<String, RawServer>) -> Result<ResolvedServers, ProfileError> {
     let mut warnings = Vec::new();
 
-    // Check that core aliases are not redefined as foreign servers.
+    // Check that core aliases are not redefined as foreign servers. A legacy
+    // foreign `desk` keeps loading: the alias now means the bundled worker, so its
+    // transport is dropped with a warning instead of starting an unknown command.
     for (alias, fs) in raw {
         if !is_core_alias(alias) {
             continue;
         }
-        if !fs.command.is_empty() || !fs.args.is_empty() || !fs.url.is_empty() {
+        let has_transport = !fs.command.is_empty() || !fs.args.is_empty() || !fs.url.is_empty();
+        if has_transport && alias == SERVER_DESK {
+            warnings.push(format!(
+                "{DESK_MIGRATION_WARNING_PREFIX}, which is now the core desk alias (the bundled symdesk mcp worker); its command, args and url are ignored, so list the desk tools it should expose in tools_allow"
+            ));
+        } else if has_transport {
             return Err(ProfileError::InvalidServer {
                 name: alias.clone(),
                 message: format!(
@@ -91,7 +104,7 @@ pub fn resolve_servers(
                 warnings.extend(uw);
                 servers.insert(alias.to_string(), sc);
             }
-            SERVER_OPERATE | SERVER_SCOPE => {
+            SERVER_OPERATE | SERVER_SCOPE | SERVER_DESK => {
                 // Optional modules are absent unless explicitly declared;
                 // their zero-value lookup remains disabled for gateway use.
                 if raw.contains_key(alias) {
@@ -113,7 +126,32 @@ pub fn resolve_servers(
         servers.insert(alias.clone(), sc);
     }
 
-    Ok((servers, warnings))
+    // Options that do not change exposure. Only `servers.desk.vault` is read.
+    let mut options = BTreeMap::new();
+    for (alias, fs) in raw {
+        let vault = if alias == SERVER_DESK {
+            fs.vault.clone()
+        } else {
+            if !fs.vault.is_empty() {
+                warnings.push(format!(
+                    "servers.{alias}: vault is ignored (only servers.desk reads a vault)"
+                ));
+            }
+            String::new()
+        };
+        if fs.call_timeout.is_none() && vault.is_empty() {
+            continue;
+        }
+        options.insert(
+            alias.clone(),
+            ServerOptions {
+                call_timeout: fs.call_timeout,
+                vault,
+            },
+        );
+    }
+
+    Ok((servers, options, warnings))
 }
 
 fn resolve_vault(fs: &RawServer) -> Result<ServerConfig, ProfileError> {

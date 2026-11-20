@@ -387,6 +387,25 @@ this** — on a machine where Operate's TCC permissions are already granted
 thing standing between a profile and the input/screen tools. Widening it
 is a security decision, not a config tweak.
 
+### Document tools: the `desk` alias
+
+`[servers.desk]` exposes Symaira Desktop's document tools through the same gateway. `symbrain mcp` starts the bundled `symdesk mcp` worker when the profile enables `desk` (lookup: the copy beside `symbrain`, then `PATH`, then `~/.symaira/bin`; `servers.desk.binary_path` overrides it). Like Operate and Scope, enabling `desk` grants no tool: each tool must be listed in `tools_allow` under its gateway-side name.
+
+```toml
+[servers.desk]
+enabled    = true
+vault      = "/Users/you/Documents/Vault"   # optional: passed as --vault
+call_timeout = 120                           # optional: seconds per call (default 120)
+tools_allow = ["desk_status", "desk_search", "desk_docs"]
+```
+
+* **Universe.** The 65 names of `symdesk mcp`: 33 read-only and 32 write-class (the 29/57 recorded catalog plus the 8 `room_*` additions). The list is pinned in `symbrain-policy` and checked against Desktop's catalog files by a test that reads files only, so a Desktop addition fails until the list is updated. `import_paperless` is not in the universe yet.
+* **Write tools.** `symdesk` is started with `--allow-write` only when `tools_allow` names a write-class tool that `tools_deny` does not remove. A read-only allowlist never gets a write-capable worker.
+* **`vault_health` is `desk_vault_health`** in the gateway. The credential vault keeps `vault_health`, so both can be enabled at once. The worker itself is unchanged.
+* **`desk_related` follows memory.** It reads the entity graph, so it is listed and callable only while `[servers.memory]` serves `entity_list` and `graph_neighbors` for the profile. Otherwise it is hidden and calls to it are refused.
+* **Timeouts.** Document tools can run for minutes (`desk_ask` with a local model, ingest, PDF). Every backend's `call_timeout` is set per alias; the default is 120 s for `desk` and 30 s for the other backends.
+* **Migration.** A profile that declared a foreign server named `desk` (`command = "symdesk"`) still loads. The alias now means the bundled worker, so `command`, `args` and `url` are ignored and `symbrain mcp` prints `servers.desk: a foreign server named "desk", which is now the core desk alias …` on stderr. Move the tool names into `tools_allow` (the foreign `access` setting no longer applies), and rename `vault_health` to `desk_vault_health`.
+
 ### Building module binaries from Brain sources
 
 The receiving copies under `browse/`, `operate/`, and `scope/` (see their

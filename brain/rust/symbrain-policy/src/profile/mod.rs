@@ -30,6 +30,10 @@ pub struct Profile {
     /// Non-fatal warnings found during parsing or validation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// Per-alias options that do not change exposure (call timeout, desk vault).
+    /// Kept beside `servers` so that adding them does not change `ServerConfig`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub server_options: BTreeMap<String, ServerOptions>,
 }
 
 impl Profile {
@@ -37,6 +41,12 @@ impl Profile {
     #[must_use]
     pub fn server(&self, alias: &str) -> ServerConfig {
         self.servers.get(alias).cloned().unwrap_or_default()
+    }
+
+    /// Returns the [`ServerOptions`] for `alias`, or the defaults if none were declared.
+    #[must_use]
+    pub fn server_options(&self, alias: &str) -> ServerOptions {
+        self.server_options.get(alias).cloned().unwrap_or_default()
     }
 
     /// Returns server aliases in canonical order:
@@ -93,6 +103,18 @@ pub struct ServerConfig {
     /// Explicit write classification overrides for foreign server tools.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools_write: Vec<String>,
+}
+
+/// Options of one server alias that do not change which tools are exposed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerOptions {
+    /// Per-call timeout in seconds for this alias's backend. Unset: the alias default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_timeout: Option<u64>,
+    /// Vault directory passed to the `desk` worker (`--vault`). Empty: the worker
+    /// inherits `SYMDESK_VAULT` or its own configuration.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub vault: String,
 }
 
 /// Audit configuration for a profile.

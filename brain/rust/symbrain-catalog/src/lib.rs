@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use symbrain_policy::{Report, ToolAnnotations, Verdict};
+use symbrain_policy::{Report, SERVER_DESK, ToolAnnotations, Verdict, desk_exposed_name};
 
 /// MCP tool definition received from one server.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,7 +114,7 @@ impl Catalog {
         for server_tools in servers {
             let prefix = server_prefix(&server_tools.server);
             for tool in &server_tools.tools {
-                let name = namespace(&tool.name, prefix);
+                let name = exposed_name(&server_tools.server, &tool.name, prefix);
                 if let Some(existing) = seen.get(&name) {
                     return Err(CollisionError {
                         name,
@@ -184,6 +184,16 @@ impl Catalog {
 
 fn server_prefix(server: &str) -> &'static str {
     if server == "vault" { "vault_" } else { "" }
+}
+
+/// The gateway-side name of a child tool. The desk worker's `vault_health` is
+/// exposed as `desk_vault_health` because the credential vault owns `vault_health`.
+fn exposed_name(server: &str, name: &str, prefix: &str) -> String {
+    if server == SERVER_DESK {
+        desk_exposed_name(name)
+    } else {
+        namespace(name, prefix)
+    }
 }
 
 fn namespace(name: &str, prefix: &str) -> String {

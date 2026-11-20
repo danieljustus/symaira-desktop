@@ -1,6 +1,6 @@
 # K3 — One MCP entry point with profiles
 
-Status: design inventory (package I3). Base `8ef52ba83`. Contract: §10 step 4 "one MCP
+Status: design inventory (package I3), implemented as package P7 on `umbau/p7-desk-alias`: the core `desk` alias, its universe and the `vault_health` rename are in `brain/`, operator notes in `brain/README.md` ("Document tools: the `desk` alias"). Desktop is unchanged. Base `8ef52ba83`. Contract: §10 step 4 "one MCP
 entry point", "exposure policy still decides what each agent profile may see, now
 including document tools, and call-time enforcement stays a separate layer behind a
 module boundary"; retained names `symdesk`, `symbrain`, all MCP tool names.

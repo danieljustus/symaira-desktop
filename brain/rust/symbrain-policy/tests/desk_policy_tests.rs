@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 
 use symbrain_policy::profile::parse::parse;
 use symbrain_policy::{
-    CORE_SERVER_ALIASES, DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX,
-    DESK_TOOLS, DESK_TOOLS_READ, Report, SERVER_DESK, ServerConfig, Verdict, desk_exposed_name,
+    CORE_SERVER_ALIASES, DESK_DEFAULT_CALL_TIMEOUT_SECS, DESK_MIGRATION_WARNING_PREFIX, DESK_TOOLS,
+    DESK_TOOLS_READ, Report, SERVER_DESK, ServerConfig, Verdict, desk_exposed_name,
     desk_requires_write, evaluate, is_core_alias, known_tools,
 };
 
@@ -26,7 +26,10 @@ fn live_child_tools() -> Vec<String> {
             }
         })
         .collect();
-    for name in DESK_TOOLS.iter().filter(|name| !DESK_TOOLS_READ.contains(name)) {
+    for name in DESK_TOOLS
+        .iter()
+        .filter(|name| !DESK_TOOLS_READ.contains(name))
+    {
         names.push(if *name == "desk_vault_health" {
             "vault_health".to_string()
         } else {
@@ -53,14 +56,10 @@ fn exposed_set(report: &Report) -> BTreeSet<String> {
 fn desk_is_a_core_alias_appended_after_the_existing_six() {
     assert_eq!(CORE_SERVER_ALIASES.len(), 7);
     assert_eq!(CORE_SERVER_ALIASES[6], SERVER_DESK);
-    assert_eq!(&CORE_SERVER_ALIASES[..6], [
-        "vault",
-        "memory",
-        "skills",
-        "usage",
-        "operate",
-        "scope"
-    ]);
+    assert_eq!(
+        &CORE_SERVER_ALIASES[..6],
+        ["vault", "memory", "skills", "usage", "operate", "scope"]
+    );
     assert!(is_core_alias("desk"));
 }
 
@@ -69,8 +68,15 @@ fn enabling_desk_without_allowlist_grants_no_tool() {
     let cfg = desk_cfg(&[], &[]);
     let live = live_child_tools();
     let report = evaluate(SERVER_DESK, &cfg, &live).expect("desk evaluates");
-    assert!(report.exposed.is_empty(), "default-deny: {:?}", report.exposed);
-    assert_eq!(report.exposed.len() + report.hidden.len() + report.unknown.len(), live.len());
+    assert!(
+        report.exposed.is_empty(),
+        "default-deny: {:?}",
+        report.exposed
+    );
+    assert_eq!(
+        report.exposed.len() + report.hidden.len() + report.unknown.len(),
+        live.len()
+    );
 }
 
 #[test]
@@ -89,10 +95,13 @@ fn disabled_desk_exposes_nothing() {
 fn allowlist_exposes_only_named_tools_by_exposed_name() {
     let cfg = desk_cfg(&["desk_status", "desk_search", "desk_docs"], &[]);
     let report = evaluate(SERVER_DESK, &cfg, &live_child_tools()).expect("desk evaluates");
-    assert_eq!(exposed_set(&report), ["desk_docs", "desk_search", "desk_status"]
-        .iter()
-        .map(|s| (*s).to_string())
-        .collect());
+    assert_eq!(
+        exposed_set(&report),
+        ["desk_docs", "desk_search", "desk_status"]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect()
+    );
     assert_eq!(report.verdict("desk_status"), Verdict::Exposed);
     assert_eq!(report.verdict("desk_ls"), Verdict::Hidden);
 }
@@ -106,7 +115,10 @@ fn vault_health_is_allowlisted_under_its_exposed_name_only() {
     // The bare child name is not a desk-alias name: it must not expose anything.
     let by_child = desk_cfg(&["vault_health"], &[]);
     let report = evaluate(SERVER_DESK, &by_child, &live_child_tools()).expect("evaluates");
-    assert!(report.exposed.is_empty(), "bare vault_health must not be exposed via desk");
+    assert!(
+        report.exposed.is_empty(),
+        "bare vault_health must not be exposed via desk"
+    );
 }
 
 #[test]
@@ -130,11 +142,19 @@ fn names_outside_the_universe_are_default_denied_and_reported_unknown() {
 
 #[test]
 fn every_live_tool_lands_in_exactly_one_bucket() {
-    let cfg = desk_cfg(&["desk_status", "room_status", "desk_vault_health"], &["room_status"]);
+    let cfg = desk_cfg(
+        &["desk_status", "room_status", "desk_vault_health"],
+        &["room_status"],
+    );
     let live = live_child_tools();
     let report = evaluate(SERVER_DESK, &cfg, &live).expect("evaluates");
     let mut seen = BTreeSet::new();
-    for name in report.exposed.iter().chain(&report.hidden).chain(&report.unknown) {
+    for name in report
+        .exposed
+        .iter()
+        .chain(&report.hidden)
+        .chain(&report.unknown)
+    {
         assert!(seen.insert(name.clone()), "duplicate bucket entry {name}");
     }
     assert_eq!(seen.len(), live.len());
@@ -144,31 +164,59 @@ fn every_live_tool_lands_in_exactly_one_bucket() {
 fn write_class_classification_comes_from_the_universe() {
     assert_eq!(DESK_TOOLS.len(), 65, "33 read + 32 write");
     assert_eq!(DESK_TOOLS_READ.len(), 33);
-    for name in ["desk_status", "desk_related", "desk_vault_health", "room_status"] {
+    for name in [
+        "desk_status",
+        "desk_related",
+        "desk_vault_health",
+        "room_status",
+    ] {
         assert!(DESK_TOOLS_READ.contains(&name), "{name} must be read class");
     }
-    for name in ["desk_ingest", "desk_note_new", "room_note_post", "add_rule", "split_pdf"] {
-        assert!(!DESK_TOOLS_READ.contains(&name), "{name} must be write class");
+    for name in [
+        "desk_ingest",
+        "desk_note_new",
+        "room_note_post",
+        "add_rule",
+        "split_pdf",
+    ] {
+        assert!(
+            !DESK_TOOLS_READ.contains(&name),
+            "{name} must be write class"
+        );
         assert!(DESK_TOOLS.contains(&name), "{name} must be in the universe");
     }
 }
 
 #[test]
 fn read_only_allowlist_never_requires_allow_write() {
-    let cfg = desk_cfg(&["desk_status", "desk_search", "desk_vault_health", "room_status"], &[]);
+    let cfg = desk_cfg(
+        &[
+            "desk_status",
+            "desk_search",
+            "desk_vault_health",
+            "room_status",
+        ],
+        &[],
+    );
     assert!(!desk_requires_write(&cfg));
     assert!(!desk_requires_write(&desk_cfg(&[], &[])));
 }
 
 #[test]
 fn write_allowlist_requires_allow_write() {
-    assert!(desk_requires_write(&desk_cfg(&["desk_status", "desk_ingest"], &[])));
+    assert!(desk_requires_write(&desk_cfg(
+        &["desk_status", "desk_ingest"],
+        &[]
+    )));
     assert!(desk_requires_write(&desk_cfg(&["room_note_post"], &[])));
 }
 
 #[test]
 fn a_write_tool_removed_by_deny_does_not_require_allow_write() {
-    assert!(!desk_requires_write(&desk_cfg(&["desk_ingest"], &["desk_ingest"])));
+    assert!(!desk_requires_write(&desk_cfg(
+        &["desk_ingest"],
+        &["desk_ingest"]
+    )));
 }
 
 #[test]
@@ -219,10 +267,15 @@ tools_allow = ["desk_status"]
     .expect("profile parses");
     let desk = profile.server("desk");
     assert!(desk.enabled);
-    assert_eq!(desk.vault, "/Users/daniel/Vault");
-    assert_eq!(desk.call_timeout, Some(200));
+    let options = profile.server_options("desk");
+    assert_eq!(options.vault, "/Users/daniel/Vault");
+    assert_eq!(options.call_timeout, Some(200));
     assert_eq!(desk.tools_allow, vec!["desk_status".to_string()]);
-    assert!(profile.warnings.is_empty(), "unexpected warnings: {:?}", profile.warnings);
+    assert!(
+        profile.warnings.is_empty(),
+        "unexpected warnings: {:?}",
+        profile.warnings
+    );
 }
 
 #[test]
@@ -232,8 +285,12 @@ fn declared_desk_without_timeout_keeps_the_default_unset() {
         "[profile]\nname = \"desk-default\"\n\n[servers.desk]\nenabled = true\n",
     )
     .expect("profile parses");
-    assert_eq!(profile.server("desk").call_timeout, None);
-    assert_eq!(profile.server("desk").vault, "");
+    assert_eq!(profile.server_options("desk").call_timeout, None);
+    assert_eq!(profile.server_options("desk").vault, "");
+    assert!(
+        profile.server_options.is_empty(),
+        "no options serialize by default"
+    );
 }
 
 #[test]
@@ -248,7 +305,10 @@ fn call_timeout_must_be_a_positive_integer_in_range() {
         let text = format!(
             "[profile]\nname = \"bad\"\n\n[servers.desk]\nenabled = true\ncall_timeout = {bad}\n"
         );
-        assert!(parse("bad", &text).is_err(), "call_timeout = {bad} must be rejected");
+        assert!(
+            parse("bad", &text).is_err(),
+            "call_timeout = {bad} must be rejected"
+        );
     }
 }
 
@@ -270,7 +330,10 @@ tools_allow = ["desk_status"]
     )
     .expect("legacy desk profile still loads");
     let desk = profile.server("desk");
-    assert!(desk.command.is_empty(), "foreign transport must not survive");
+    assert!(
+        desk.command.is_empty(),
+        "foreign transport must not survive"
+    );
     assert!(desk.args.is_empty());
     assert_eq!(desk.tools_allow, vec!["desk_status".to_string()]);
     assert!(
@@ -297,9 +360,12 @@ vault = "/nope"
 "#,
     )
     .expect("parses");
-    assert_eq!(profile.server("operate").vault, "");
+    assert_eq!(profile.server_options("operate").vault, "");
     assert!(
-        profile.warnings.iter().any(|w| w.contains("servers.operate") && w.contains("vault")),
+        profile
+            .warnings
+            .iter()
+            .any(|w| w.contains("servers.operate") && w.contains("vault")),
         "vault on a non-desk alias must warn: {:?}",
         profile.warnings
     );

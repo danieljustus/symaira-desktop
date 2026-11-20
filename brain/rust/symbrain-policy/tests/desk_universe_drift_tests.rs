@@ -46,10 +46,27 @@ fn names_of(array: &Value, key: &str) -> Vec<String> {
         .collect()
 }
 
+fn string_set(array: &Value, key: &str) -> BTreeSet<String> {
+    let names = array
+        .as_array()
+        .unwrap_or_else(|| panic!("expected an array for {key}"))
+        .iter()
+        .map(|name| {
+            name.as_str()
+                .unwrap_or_else(|| panic!("non-string entry in {key}"))
+                .to_string()
+        });
+    set(names)
+}
+
 fn set(names: impl IntoIterator<Item = String>) -> BTreeSet<String> {
     let collected: Vec<String> = names.into_iter().collect();
     let unique: BTreeSet<String> = collected.iter().cloned().collect();
-    assert_eq!(unique.len(), collected.len(), "duplicate names in a Desktop source");
+    assert_eq!(
+        unique.len(),
+        collected.len(),
+        "duplicate names in a Desktop source"
+    );
     unique
 }
 
@@ -87,20 +104,34 @@ fn load_sources() -> Sources {
 #[test]
 fn recorded_catalogs_are_nested_and_match_the_port_fixture() {
     let sources = load_sources();
-    assert_eq!(sources.read_only.len(), 29, "recorded read-only catalog size");
-    assert_eq!(sources.read_write.len(), 57, "recorded read-write catalog size");
+    assert_eq!(
+        sources.read_only.len(),
+        29,
+        "recorded read-only catalog size"
+    );
+    assert_eq!(
+        sources.read_write.len(),
+        57,
+        "recorded read-write catalog size"
+    );
     assert!(sources.read_only.is_subset(&sources.read_write));
 
     let port = read_json("testdata/port/mcp/symdesk-tools.json");
     let tools = port["tools"].as_array().expect("port tools");
     let port_names = set(names_of(&port["tools"], "port"));
-    assert_eq!(port_names, sources.read_write, "port fixture names != read-write catalog");
+    assert_eq!(
+        port_names, sources.read_write,
+        "port fixture names != read-write catalog"
+    );
     let port_read_only: BTreeSet<String> = tools
         .iter()
         .filter(|tool| tool["read_only"] == true)
         .map(|tool| tool["name"].as_str().expect("name").to_string())
         .collect();
-    assert_eq!(port_read_only, sources.read_only, "port fixture read_only != read-only catalog");
+    assert_eq!(
+        port_read_only, sources.read_only,
+        "port fixture read_only != read-only catalog"
+    );
 }
 
 #[test]
@@ -112,8 +143,14 @@ fn desk_read_class_matches_desktop_sources() {
         .chain(&sources.additions_read)
         .map(|name| exposed(name))
         .collect();
-    let have: BTreeSet<String> = DESK_TOOLS_READ.iter().map(|name| (*name).to_string()).collect();
-    assert_eq!(have, want, "DESK_TOOLS_READ drifted from the Desktop read class");
+    let have: BTreeSet<String> = DESK_TOOLS_READ
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect();
+    assert_eq!(
+        have, want,
+        "DESK_TOOLS_READ drifted from the Desktop read class"
+    );
 }
 
 #[test]
@@ -141,11 +178,15 @@ fn sealed_desk_universe_fixture_matches_the_constants() {
     let fixture: Value = serde_json::from_str(&text).expect("fixture parses");
     assert_eq!(fixture["schema_version"], 1);
     assert_eq!(fixture["alias"], "desk");
-    let read = set(names_of(&fixture["read"], "read"));
-    let write = set(names_of(&fixture["write"], "write"));
+    let read = string_set(&fixture["read"], "read");
+    let write = string_set(&fixture["write"], "write");
     let have_read: BTreeSet<String> = DESK_TOOLS_READ.iter().map(|n| (*n).to_string()).collect();
     let have_all: BTreeSet<String> = DESK_TOOLS.iter().map(|n| (*n).to_string()).collect();
     assert_eq!(read, have_read, "fixture read class != DESK_TOOLS_READ");
-    assert_eq!(write, have_all.difference(&have_read).cloned().collect(), "fixture write class != universe minus read");
+    assert_eq!(
+        write,
+        have_all.difference(&have_read).cloned().collect(),
+        "fixture write class != universe minus read"
+    );
     assert!(read.is_disjoint(&write));
 }

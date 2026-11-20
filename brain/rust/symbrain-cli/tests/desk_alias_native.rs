@@ -83,7 +83,14 @@ impl Setup {
     }
 
     /// Writes a fake executable `binary` into `dir`, logging argv to `log_name`.
-    fn install_in(&self, dir: &Path, binary: &str, name: &str, tools: &str, log_name: &str) -> PathBuf {
+    fn install_in(
+        &self,
+        dir: &Path,
+        binary: &str,
+        name: &str,
+        tools: &str,
+        log_name: &str,
+    ) -> PathBuf {
         let log = self.path(log_name);
         let script = FAKE_WORKER
             .replace("{log}", &log.to_string_lossy())
@@ -133,7 +140,7 @@ impl Setup {
         path
     }
 
-    /// Runs the real gateway: initialize, tools/list, tools/call desk_status, EOF.
+    /// Runs the real gateway: `initialize`, `tools/list`, `tools/call` `desk_status`, EOF.
     fn run(&self, profile: &Path, path_env: &str) -> Output {
         let root = self.root.path();
         let mut child = Command::new(env!("CARGO_BIN_EXE_symbrain"))
@@ -197,9 +204,7 @@ fn tool_names(output: &Output) -> Vec<String> {
 
 fn call_reply(output: &Output) -> String {
     let all = responses(output);
-    all.get(2)
-        .map(|reply| reply.to_string())
-        .unwrap_or_default()
+    all.get(2).map(ToString::to_string).unwrap_or_default()
 }
 
 fn assert_clean_stderr(output: &Output) {
@@ -231,9 +236,19 @@ fn read_only_allowlist_starts_symdesk_mcp_without_allow_write() {
     let names = tool_names(&output);
     assert!(names.contains(&"desk_status".to_string()), "{names:?}");
     assert!(names.contains(&"desk_search".to_string()), "{names:?}");
-    assert!(!names.contains(&"desk_ingest".to_string()), "write tool leaked: {names:?}");
-    assert!(!names.contains(&"desk_related".to_string()), "memory is off: {names:?}");
-    assert!(call_reply(&output).contains("called desk_status by symdesk"), "{}", call_reply(&output));
+    assert!(
+        !names.contains(&"desk_ingest".to_string()),
+        "write tool leaked: {names:?}"
+    );
+    assert!(
+        !names.contains(&"desk_related".to_string()),
+        "memory is off: {names:?}"
+    );
+    assert!(
+        call_reply(&output).contains("called desk_status by symdesk"),
+        "{}",
+        call_reply(&output)
+    );
     assert_eq!(setup.invocations("symdesk-path.log"), [["mcp"]]);
 }
 
@@ -250,7 +265,10 @@ fn write_allowlist_passes_allow_write_to_the_worker() {
     assert!(output.status.success(), "{:?}", output.stderr);
     assert_clean_stderr(&output);
     assert!(tool_names(&output).contains(&"desk_ingest".to_string()));
-    assert_eq!(setup.invocations("symdesk-path.log"), [["mcp", "--allow-write"]]);
+    assert_eq!(
+        setup.invocations("symdesk-path.log"),
+        [["mcp", "--allow-write"]]
+    );
 }
 
 #[test]
@@ -266,8 +284,17 @@ fn enabled_desk_without_allowlist_starts_the_worker_and_exposes_nothing() {
     assert!(output.status.success(), "{:?}", output.stderr);
     assert_clean_stderr(&output);
     let names = tool_names(&output);
-    for leaked in ["desk_status", "desk_search", "desk_ingest", "desk_related", "vault_health"] {
-        assert!(!names.contains(&leaked.to_string()), "default-deny broken: {names:?}");
+    for leaked in [
+        "desk_status",
+        "desk_search",
+        "desk_ingest",
+        "desk_related",
+        "vault_health",
+    ] {
+        assert!(
+            !names.contains(&leaked.to_string()),
+            "default-deny broken: {names:?}"
+        );
     }
     assert_eq!(setup.invocations("symdesk-path.log"), [["mcp"]]);
 }
@@ -324,11 +351,20 @@ fn vault_and_desk_enabled_together_start_and_keep_both_health_tools() {
     assert!(output.status.success(), "{:?}", output.stderr);
     assert_clean_stderr(&output);
     let names = tool_names(&output);
-    assert!(names.contains(&"vault_health".to_string()), "credential health: {names:?}");
-    assert!(names.contains(&"desk_vault_health".to_string()), "desk health: {names:?}");
+    assert!(
+        names.contains(&"vault_health".to_string()),
+        "credential health: {names:?}"
+    );
+    assert!(
+        names.contains(&"desk_vault_health".to_string()),
+        "desk health: {names:?}"
+    );
     assert!(names.contains(&"desk_status".to_string()), "{names:?}");
     assert_eq!(
-        names.iter().filter(|name| name.as_str() == "vault_health").count(),
+        names
+            .iter()
+            .filter(|name| name.as_str() == "vault_health")
+            .count(),
         1,
         "{names:?}"
     );
@@ -388,10 +424,7 @@ fn a_managed_copy_is_used_only_when_no_path_copy_exists() {
         "symdesk-managed.log",
     );
     assert!(managed.is_file());
-    let profile = setup.write_profile(
-        "managed-only",
-        &read_only_desk_profile(""),
-    );
+    let profile = setup.write_profile("managed-only", &read_only_desk_profile(""));
     let output = setup.run(&profile, "/usr/bin:/bin");
 
     assert!(output.status.success(), "{:?}", output.stderr);

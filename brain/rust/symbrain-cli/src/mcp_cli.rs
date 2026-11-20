@@ -18,10 +18,14 @@ use symbrain_audit::{Config as AuditConfig, Logger};
 use symbrain_broker::{Config as BrokerConfig, ManagedServer};
 use symbrain_core::exit;
 use symbrain_gateway::{Gateway, GatewayBackend};
-use symbrain_policy::{Profile, SERVER_OPERATE, SERVER_SCOPE, VAULT_MODE_OFF, load, load_file};
+use symbrain_policy::{
+    Profile, SERVER_DESK, SERVER_OPERATE, SERVER_SCOPE, ServerConfig, ServerOptions,
+    VAULT_MODE_OFF, load, load_file,
+};
 use toml_edit::{DocumentMut, Item, Value};
 
 mod audit_config;
+mod mcp_desk;
 
 const VAULT_BINARY: &str = "symvault";
 const VAULT_BINARY_ENV: &str = "SYMBRAIN_SERVERS_VAULT_BINARY_PATH";
@@ -29,6 +33,8 @@ const OPERATE_BINARY: &str = "symoperate";
 const OPERATE_BINARY_ENV: &str = "SYMBRAIN_SERVERS_OPERATE_BINARY_PATH";
 const SCOPE_BINARY: &str = "symscope";
 const SCOPE_BINARY_ENV: &str = "SYMBRAIN_SERVERS_SCOPE_BINARY_PATH";
+const DESK_BINARY: &str = "symdesk";
+const DESK_BINARY_ENV: &str = "SYMBRAIN_SERVERS_DESK_BINARY_PATH";
 const MCP_USAGE: &str = "Usage of mcp:\n  -profile string\n    \tprofile name to serve (required unless --profile-file is given)\n  -profile-file string\n    \tload the profile from this TOML file instead of the profiles directory\n  -vault-agent string\n    \tvault agent name for --stdio mode (default: harness-detected or 'claude-code')\n";
 
 #[derive(Debug, Default)]
@@ -71,6 +77,9 @@ pub(crate) fn run(args: &[OsString], stderr: &mut dyn Write) -> u8 {
     };
     if !check_embedded_handlers(&profile, stderr) {
         return exit::NO_INPUT;
+    }
+    for warning in mcp_desk::migration_warnings(&profile) {
+        let _ = writeln!(stderr, "symbrain mcp: {warning}");
     }
 
     let global_audit_enabled = match audit_config::load_global_audit_enabled() {
@@ -339,7 +348,8 @@ fn build_backends(
         {
             Ok(path) => {
                 let args = vault_child_args(vault_agent.unwrap_or(DEFAULT_VAULT_AGENT));
-                insert_managed("vault", path, args, managed, backends);
+                let timeout = mcp_desk::call_timeout("vault", &profile.server_options("vault"));
+                insert_managed("vault", path, args, timeout, managed, backends);
             }
             Err(error) => {
                 let _ = writeln!(stderr, "symbrain mcp: vault: {error}");
@@ -355,7 +365,7 @@ fn build_backends(
         // worker's tools are exposed (operate/scope are default-deny).
         if let Some(worker) = BUNDLED_WORKERS.iter().find(|worker| worker.alias == alias) {
             if config.enabled {
-                start_worker(worker, stderr, managed, backends);
+                start_worker(worker, profile, stderr, managed, backends);
             }
             continue;
         }
@@ -384,8 +394,16 @@ fn build_backends(
         } else {
             (config.command.as_str(), "")
         };
+        let timeout = mcp_desk::call_timeout(&alias, &profile.server_options(&alias));
         match symbrain_broker::discover(binary_name, override_path) {
-            Ok(path) => insert_managed(&alias, path, config.args.clone(), managed, backends),
+            Ok(path) => insert_managed(
+                &alias,
+                path,
+                config.args.clone(),
+                timeout,
+                managed,
+                backends,
+            ),
             Err(error) => {
                 let _ = writeln!(stderr, "symbrain mcp: {alias}: {error}");
             }
@@ -399,22 +417,34 @@ struct BundledWorker {
     binary: &'static str,
     /// Environment override for the binary path; wins over `servers.<alias>.binary_path`.
     binary_env: &'static str,
-    /// The worker's stdio MCP entry command (`symoperate serve`, `symscope serve`).
-    args: &'static [&'static str],
+    /// The worker's argv after its binary, derived from the alias configuration
+    /// (`serve` for operate and scope; `mcp`, plus `--vault` and `--allow-write`
+    /// as configured, for desk).
+    args: fn(&ServerConfig, &ServerOptions) -> Vec<String>,
 }
 
-const BUNDLED_WORKERS: [BundledWorker; 2] = [
+fn serve_args(_config: &ServerConfig, _options: &ServerOptions) -> Vec<String> {
+    vec!["serve".to_string()]
+}
+
+const BUNDLED_WORKERS: [BundledWorker; 3] = [
     BundledWorker {
         alias: SERVER_OPERATE,
         binary: OPERATE_BINARY,
         binary_env: OPERATE_BINARY_ENV,
-        args: &["serve"],
+        args: serve_args,
     },
     BundledWorker {
         alias: SERVER_SCOPE,
         binary: SCOPE_BINARY,
         binary_env: SCOPE_BINARY_ENV,
-        args: &["serve"],
+        args: serve_args,
+    },
+    BundledWorker {
+        alias: SERVER_DESK,
+        binary: DESK_BINARY,
+        binary_env: DESK_BINARY_ENV,
+        args: mcp_desk::worker_args,
     },
 ];
 
@@ -423,6 +453,7 @@ const BUNDLED_WORKERS: [BundledWorker; 2] = [
 /// reported once on stderr and left out, like any other missing backend.
 fn start_worker(
     worker: &BundledWorker,
+    profile: &Profile,
     stderr: &mut dyn Write,
     managed: &mut Vec<Arc<ManagedServer>>,
     backends: &mut BTreeMap<String, Arc<dyn GatewayBackend>>,
@@ -433,8 +464,11 @@ fn start_worker(
         .or_else(|| configured_module_path(worker.alias));
     match symbrain_broker::discover(worker.binary, override_path.as_deref().unwrap_or_default()) {
         Ok(path) => {
-            let args = worker.args.iter().map(|arg| (*arg).to_string()).collect();
-            insert_managed(worker.alias, path, args, managed, backends);
+            let config = profile.server(worker.alias);
+            let options = profile.server_options(worker.alias);
+            let args = (worker.args)(&config, &options);
+            let timeout = mcp_desk::call_timeout(worker.alias, &options);
+            insert_managed(worker.alias, path, args, timeout, managed, backends);
         }
         Err(error) => {
             let _ = writeln!(stderr, "symbrain mcp: {}: {error}", worker.alias);
@@ -446,6 +480,7 @@ fn insert_managed(
     alias: &str,
     path: String,
     args: Vec<String>,
+    call_timeout: Duration,
     managed: &mut Vec<Arc<ManagedServer>>,
     backends: &mut BTreeMap<String, Arc<dyn GatewayBackend>>,
 ) {
@@ -454,7 +489,7 @@ fn insert_managed(
         binary_path: path,
         args,
         init_timeout: Duration::from_secs(10),
-        call_timeout: Duration::from_secs(30),
+        call_timeout,
         max_restarts: 3,
         backoff_base: Duration::from_secs(1),
         shutdown_timeout: Duration::from_secs(5),

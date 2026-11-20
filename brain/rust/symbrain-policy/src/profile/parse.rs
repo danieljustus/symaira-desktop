@@ -8,7 +8,7 @@ use crate::profile::resolve::{RawServer, resolve_servers};
 use crate::profile::undecoded::{collect_declared_keys, is_key_decoded};
 use crate::profile::{AuditConfig, Profile};
 
-pub const KNOWN_SERVER_FIELDS: [&str; 10] = [
+pub const KNOWN_SERVER_FIELDS: [&str; 12] = [
     "enabled",
     "mode",
     "tools_allow",
@@ -19,6 +19,8 @@ pub const KNOWN_SERVER_FIELDS: [&str; 10] = [
     "access",
     "tools_read",
     "tools_write",
+    "vault",
+    "call_timeout",
 ];
 
 /// Decodes just the `[profile].name` field from a TOML string.
@@ -88,13 +90,14 @@ pub fn parse(name: &str, data: &str) -> Result<Profile, ProfileError> {
     let raw_servers = parse_raw_servers(name, &doc)?;
 
     // Resolve servers with presets, defaulting, and foreign validation.
-    let (servers, server_warnings) = resolve_servers(&raw_servers).map_err(|err| match err {
-        ProfileError::InvalidServer { message, .. } => ProfileError::InvalidServer {
-            name: name.to_string(),
-            message,
-        },
-        other => other,
-    })?;
+    let (servers, server_options, server_warnings) =
+        resolve_servers(&raw_servers).map_err(|err| match err {
+            ProfileError::InvalidServer { message, .. } => ProfileError::InvalidServer {
+                name: name.to_string(),
+                message,
+            },
+            other => other,
+        })?;
 
     // Collect undecoded keys.
     let mut declared_keys = Vec::new();
@@ -114,6 +117,7 @@ pub fn parse(name: &str, data: &str) -> Result<Profile, ProfileError> {
         servers,
         audit,
         warnings,
+        server_options,
     })
 }
 
@@ -278,6 +282,12 @@ fn parse_raw_server(
         &format!("servers.{alias}.tools_write"),
         table.get_item("tools_write"),
     )?;
+    let vault = parse_str_field(
+        profile_name,
+        &format!("servers.{alias}.vault"),
+        table.get_item("vault"),
+    )?;
+    let call_timeout = parse_call_timeout(profile_name, alias, table.get_item("call_timeout"))?;
 
     Ok(RawServer {
         enabled,
@@ -290,6 +300,28 @@ fn parse_raw_server(
         access,
         tools_read,
         tools_write,
+        call_timeout,
+        vault,
+    })
+}
+
+/// `call_timeout` in whole seconds, 1 to 3600.
+fn parse_call_timeout(
+    profile_name: &str,
+    alias: &str,
+    item: Option<ItemRef<'_>>,
+) -> Result<Option<u64>, ProfileError> {
+    let Some(item) = item else {
+        return Ok(None);
+    };
+    let seconds = item
+        .as_integer()
+        .and_then(|value| u64::try_from(value).ok())
+        .filter(|value| (1..=3600).contains(value));
+    seconds.map(Some).ok_or_else(|| ProfileError::ParseFailed {
+        name: Some(profile_name.to_string()),
+        path: None,
+        message: format!("expected an integer from 1 to 3600 for servers.{alias}.call_timeout"),
     })
 }
 
@@ -378,6 +410,13 @@ impl<'a> ItemRef<'a> {
         match self {
             Self::Item(item) => item.as_bool(),
             Self::Value(v) => v.as_bool(),
+        }
+    }
+
+    fn as_integer(self) -> Option<i64> {
+        match self {
+            Self::Item(item) => item.as_integer(),
+            Self::Value(v) => v.as_integer(),
         }
     }
 

@@ -183,7 +183,21 @@ is not in it. So every command that runs OCR handles SIGINT and SIGTERM itself: 
 `symdesk mail fetch`. (Caller inventory, every user of the OCR `Runner` and of
 `ocr::run_process`: those five, plus `symdesk worker`, whose recorded behaviour is a
 graceful exit 0 that cancels its lease and kills the OCR child, `worker_sigterm_stops_a_running_ocr_child`
-in `signals-process.json`, kept as recorded; `events`, `serve` and `sources watch` start no OCR.)
+in `signals-process.json`, kept as recorded, and `symdesk serve --local-worker`, which runs
+the same worker in a thread of the server process; `events`, `sources watch`, the HTTP API
+endpoints (`/api/v1/ingest` only queues a job for a worker) and `serve` without
+`--local-worker` start no OCR. The `ask --agent` tool runner is read-only and runs no OCR
+either.)
+
+`serve --local-worker` ends as recorded, gracefully with exit 0 (the HTTP server's own signal
+handling, `serve_sigterm_shuts_down_gracefully` in `signals-process.json`), but its worker thread is
+not joined. When the server has stopped, `serve` therefore cancels every OCR run and waits up to
+10 seconds for the children to be gone (`LocalWorker::shutdown`, `lifecycle::stop_ocr_children`)
+before it returns its exit status. That wait does not count signals (`serve` installs no lifecycle handler; the
+server's own signal handling is tokio's), so a second signal does not shorten the (normally
+millisecond-long) wait; this was not probed, as the window is too short to hit from a test; a `kill -9` of `serve` leaves the OCR child to finish, like for the other
+commands. Real-process tests: `serve_local_worker_sigint_stops_the_ocr_children` and
+`serve_local_worker_sigterm_stops_the_ocr_children` in `ocr_shutdown.rs`.
 The signal cancels every OCR run of the process (each running child is killed with its
 group, none starts), waits up to 10 seconds for the children to be gone, then restores the
 default action and raises the same signal again, so the process dies BY SIGINT or SIGTERM
@@ -209,6 +223,13 @@ A child is counted before the shutdown's first cancellation check, so a shutdown
 finds no child left has not missed one that is about to start: either the new run is
 counted when the shutdown reads the counter, or it sees the abort flag set before that
 and does not start a child.
+
+The second-signal kill (`kill_all_groups`) waits, up to half a second, for a run that has
+been counted and has spawned its child but not yet listed the child's group, so that child is
+not missed either. Residual: the wait is bounded, and a spawn that is stalled for longer than
+that between `spawn` and listing (not seen in practice: it is a few microseconds) could still
+be missed. The mechanism is covered by a unit test (`spawn_listing_tests` in `ocr.rs`); the
+interleaving itself cannot be forced from outside the process.
 
 A rerun is idempotent: documents the earlier run recorded as imported are skipped
 (`skipped`), so the second call completes the import. A clean end of the input (EOF)

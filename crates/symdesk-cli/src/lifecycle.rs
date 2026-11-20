@@ -1,6 +1,6 @@
 //! Process lifecycle shared by the long-running commands (`events`, `worker`,
 //! `mcp`, and the commands that run OCR: `ingest`, `ingest reocr`, `mail fetch`,
-//! `paperless migrate`): Go's `signal.Notify(SIGINT, SIGTERM)` and the stdin-EOF watcher of
+//! `paperless migrate`, and `serve --local-worker` at its end): Go's `signal.Notify(SIGINT, SIGTERM)` and the stdin-EOF watcher of
 //! `symdesk events`, plus Go's SIGPIPE rule.
 //!
 //! Go ends the process with `SIGPIPE` only when a write to file descriptor 1
@@ -158,15 +158,19 @@ pub fn stop_ocr_on_shutdown(on_signal: impl FnOnce() + Send + 'static) -> io::Re
     Ok(())
 }
 
-/// Ends the process after a shutdown signal: cancels every OCR run (each running
-/// child is killed with its group, none starts), waits until no OCR child is left
-/// (at most [`OCR_STOP_GRACE`]; a second signal ends the wait at once, after a
-/// best-effort kill of every OCR group) and ends the process BY the last signal that arrived:
-/// the default action is restored and the signal raised again, so the parent sees
-/// death by SIGINT or SIGTERM exactly as it does for Go, which has no handler for
-/// `symdesk mcp` (`testdata/port/cli/signals-process.json`, `mcp_idle_sigterm`).
+/// Stops every OCR child of this process and waits until none is left: cancels every
+/// OCR run (each running child is killed with its group, none starts) and waits at
+/// most [`OCR_STOP_GRACE`]. A second shutdown signal, when this process counts them
+/// (see [`install_shutdown_handlers`]), ends the wait at once after a best-effort
+/// kill of every OCR group.
+///
+/// `symdesk serve --local-worker` calls this when the server has stopped: the signal
+/// handling of `serve` is the HTTP server's own graceful stop (recorded exit 0), which
+/// does not wait for the worker thread, so without this its OCR child group would
+/// outlive the process. The process is meant to exit afterwards; there is no way back
+/// from [`symdesk_ingest::ocr::abort_all`].
 #[cfg(unix)]
-fn exit_after_shutdown() -> ! {
+pub fn stop_ocr_children() {
     symdesk_ingest::ocr::abort_all();
     let until = std::time::Instant::now() + OCR_STOP_GRACE;
     while symdesk_ingest::ocr::children_running() > 0 && std::time::Instant::now() < until {
@@ -178,6 +182,16 @@ fn exit_after_shutdown() -> ! {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Ends the process after a shutdown signal: [`stop_ocr_children`], then death BY the
+/// last signal that arrived: the default action is restored and the signal raised
+/// again, so the parent sees death by SIGINT or SIGTERM exactly as it does for Go,
+/// which has no handler for `symdesk mcp` (`testdata/port/cli/signals-process.json`,
+/// `mcp_idle_sigterm`).
+#[cfg(unix)]
+fn exit_after_shutdown() -> ! {
+    stop_ocr_children();
     die_by_signal(LAST_SIGNAL.load(Ordering::SeqCst))
 }
 
@@ -189,6 +203,10 @@ pub fn exit_if_shutdown_requested() {
         exit_after_shutdown();
     }
 }
+
+/// Non-Unix builds start no OCR process group: nothing to stop.
+#[cfg(not(unix))]
+pub fn stop_ocr_children() {}
 
 /// Non-Unix builds have no signals to handle: nothing to install.
 #[cfg(not(unix))]

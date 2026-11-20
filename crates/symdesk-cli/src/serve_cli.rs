@@ -371,11 +371,18 @@ pub(crate) fn run(matches: &ArgMatches, vault_flag: Option<String>) -> ExitCode 
         .build()
     {
         Ok(runtime) => runtime,
-        Err(error) => return fail(&format!("create runtime: {error}")),
+        Err(error) => {
+            if let Some(worker) = local_worker {
+                worker.shutdown();
+            }
+            return fail(&format!("create runtime: {error}"));
+        }
     };
     let result = runtime.block_on(prepared.serve());
+    // The server's own graceful stop (SIGINT/SIGTERM, exit 0 as recorded) does not
+    // wait for the worker thread: stop its OCR child groups before the process ends.
     if let Some(worker) = local_worker {
-        worker.stop();
+        worker.shutdown();
     }
     match result {
         Ok(()) => crate::process_exit(CoreExitCode::Ok),

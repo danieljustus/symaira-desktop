@@ -47,6 +47,12 @@ Notable changes to this repository. The format follows
   running OCR child to finish. A second signal ends the 10-second wait for the children at once.
   `worker` keeps its recorded graceful exit 0. A cancel does not abort a vision (Ollama) request
   already sent.
+- `symdesk serve --local-worker` keeps its recorded graceful shutdown (exit 0) and now also
+  stops the OCR child groups of its built-in worker before it returns: the worker thread was
+  not joined, so the process could end first and leave the separately grouped OCR child
+  running. The wait is bounded to 10 seconds and does not count signals, so a second signal does not
+  shorten it. A second SIGINT or SIGTERM
+  of the other commands no longer misses a child that was spawned but not yet listed.
 - `symdesk mcp` removes the download residue of killed imports (`symingest-import-<digits>.tmp`,
   optionally with an extension) older than six hours from the temporary directory at the
   start of each import. Only regular files owned by the user are removed, never links or

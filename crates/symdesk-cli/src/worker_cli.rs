@@ -558,6 +558,15 @@ impl LocalWorker {
         self.cancel.cancel();
         self.ocr_cancel.store(true, Ordering::SeqCst);
     }
+
+    /// [`LocalWorker::stop`], then waits (bounded) until the OCR children of this
+    /// process are killed and reaped. `stop` alone only sets flags that the worker
+    /// thread notices later, and the process may end before it does: each OCR child
+    /// leads a process group of its own, so nothing else would stop it.
+    pub(crate) fn shutdown(&self) {
+        self.stop();
+        lifecycle::stop_ocr_children();
+    }
 }
 
 /// Go `selfhost.NewWorker` validation followed by `worker.Run` on a thread.

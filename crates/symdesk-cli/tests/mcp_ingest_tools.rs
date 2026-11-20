@@ -746,6 +746,227 @@ fn rotate_pdf_writes_a_rotated_copy_and_keeps_the_input() {
     finish_clean(session);
 }
 
+// ------------------------------------------- the symingest PDF argument names
+
+fn text(path: &Path) -> String {
+    path.to_str().expect("utf-8 path").to_owned()
+}
+
+/// A PDF of `pages` pages written into the vault; the tools may use it there.
+fn vault_pdf(fixture: &Fixture, name: &str, pages: usize) -> PathBuf {
+    fs::create_dir_all(&fixture.vault).expect("vault");
+    let path = fixture.vault.join(name);
+    fs::write(&path, pdf(pages)).expect("pdf");
+    path
+}
+
+/// symingest's `split_pdf`, `merge_pdf` and `rotate_pdf` take `input_path`,
+/// `split_at`, `input_paths`, `output_path` and `ingest` (the Go structs of
+/// `ingest/internal/mcp/pdf_tools.go`). Each is accepted as a synonym of the
+/// symdesk argument it stands for.
+#[test]
+fn legacy_pdf_argument_names_are_accepted_end_to_end() {
+    let fixture = Fixture::new("ingest-legacy-pdf-names");
+    let input = vault_pdf(&fixture, "in.pdf", 3);
+    let other = vault_pdf(&fixture, "other.pdf", 2);
+    let parts = fixture.vault.join("parts");
+    let merged = fixture.vault.join("merged.pdf");
+    let rotated = fixture.vault.join("rotated.pdf");
+    let mut session = fixture.write();
+    if pdf_tools_installed() {
+        let split = ok(
+            &mut session,
+            "split_pdf",
+            json!({"input_path": text(&input), "split_at": "1", "output_dir": text(&parts)}),
+        );
+        let outputs = split["parts"].as_array().expect("parts");
+        assert_eq!(outputs.len(), 2, "{split}");
+        assert_eq!(
+            page_count(&fixture, Path::new(outputs[0].as_str().unwrap())),
+            1
+        );
+        assert_eq!(
+            page_count(&fixture, Path::new(outputs[1].as_str().unwrap())),
+            2
+        );
+
+        let merge = ok(
+            &mut session,
+            "merge_pdf",
+            json!({"input_paths": [text(&input), text(&other)], "output_path": text(&merged)}),
+        );
+        assert_eq!(merge, json!({"output": text(&merged)}));
+        assert_eq!(page_count(&fixture, &merged), 5);
+
+        let rotate = ok(
+            &mut session,
+            "rotate_pdf",
+            json!({"input_path": text(&input), "output_path": text(&rotated), "degrees": 90, "pages": "1"}),
+        );
+        assert_eq!(rotate, json!({"output": text(&rotated)}));
+        assert_eq!(page_count(&fixture, &rotated), 3);
+        assert_eq!(fs::read(&input).unwrap(), pdf(3), "the input is untouched");
+    } else {
+        without_pdf_tools(
+            &mut session,
+            "split_pdf",
+            json!({"input_path": text(&input), "split_at": "1", "output_dir": text(&parts)}),
+        );
+    }
+    finish_clean(session);
+}
+
+/// Go allowed any path; the legacy names keep the paths inside the vault. A link
+/// inside the vault that leads out is refused too.
+#[test]
+fn legacy_pdf_paths_outside_the_vault_are_refused() {
+    let fixture = Fixture::new("ingest-legacy-pdf-containment");
+    let outside = fixture.cwd().join("outside.pdf");
+    fs::write(&outside, pdf(2)).expect("outside pdf");
+    let inside_out = fixture.vault.join("rotated.pdf");
+    let mut session = fixture.write();
+    let message = failed(
+        &mut session,
+        "rotate_pdf",
+        json!({"input_path": text(&outside), "output_path": text(&inside_out), "degrees": 90}),
+    );
+    assert!(
+        message.contains("must be inside the configured vault"),
+        "{message}"
+    );
+    let message = failed(
+        &mut session,
+        "rotate_pdf",
+        json!({"input_path": text(&vault_pdf(&fixture, "in.pdf", 1)), "output_path": text(&fixture.cwd().join("out.pdf")), "degrees": 90}),
+    );
+    assert!(
+        message.contains("must be inside the configured vault"),
+        "{message}"
+    );
+    let message = failed(
+        &mut session,
+        "merge_pdf",
+        json!({"input_paths": [text(&outside), text(&outside)], "output_path": text(&inside_out)}),
+    );
+    assert!(
+        message.contains("must be inside the configured vault"),
+        "{message}"
+    );
+    assert!(
+        !fixture.cwd().join("out.pdf").exists(),
+        "nothing was written outside"
+    );
+    #[cfg(unix)]
+    {
+        let link = fixture.vault.join("escape");
+        std::os::unix::fs::symlink(fixture.cwd(), &link).expect("link");
+        let message = failed(
+            &mut session,
+            "rotate_pdf",
+            json!({"input_path": text(&vault_pdf(&fixture, "in2.pdf", 1)), "output_path": text(&link.join("out.pdf")), "degrees": 90}),
+        );
+        assert!(
+            message.contains("must be inside the configured vault"),
+            "{message}"
+        );
+        assert!(
+            !fixture.cwd().join("out.pdf").exists(),
+            "a link did not lead out"
+        );
+    }
+    finish_clean(session);
+}
+
+/// A legacy name and its symdesk name given together must agree.
+#[test]
+fn legacy_and_symdesk_pdf_names_that_disagree_are_a_tool_error() {
+    let fixture = Fixture::new("ingest-legacy-pdf-conflict");
+    let a = vault_pdf(&fixture, "a.pdf", 1);
+    let b = vault_pdf(&fixture, "b.pdf", 1);
+    let out = fixture.vault.join("out.pdf");
+    let mut session = fixture.write();
+    let message = failed(
+        &mut session,
+        "rotate_pdf",
+        json!({"input_path": text(&a), "input": text(&b), "output_path": text(&out), "degrees": 90}),
+    );
+    assert!(message.contains("input and input_path differ"), "{message}");
+    let message = failed(
+        &mut session,
+        "merge_pdf",
+        json!({"input_paths": [text(&a), text(&b)], "inputs": [text(&b), text(&a)], "output_path": text(&out)}),
+    );
+    assert!(
+        message.contains("inputs and input_paths differ"),
+        "{message}"
+    );
+    finish_clean(session);
+}
+
+/// `ingest: true` ingests the generated PDF into the vault, as Go did.
+#[test]
+fn legacy_pdf_ingest_flag_ingests_the_generated_pdf() {
+    let fixture = Fixture::new("ingest-legacy-pdf-ingest");
+    let a = vault_pdf(&fixture, "a.pdf", 1);
+    let b = vault_pdf(&fixture, "b.pdf", 1);
+    let merged = fixture.vault.join("merged.pdf");
+    let mut session = fixture.write();
+    if pdf_tools_installed() {
+        let outcome = ok(
+            &mut session,
+            "merge_pdf",
+            json!({"input_paths": [text(&a), text(&b)], "output_path": text(&merged), "ingest": true}),
+        );
+        let ingested = outcome["ingested_paths"]
+            .as_array()
+            .expect("ingested_paths");
+        assert_eq!(ingested.len(), 1, "{outcome}");
+        let note = ingested[0].as_str().expect("note path");
+        assert!(
+            fixture.vault.join(note).is_file(),
+            "the note exists: {note}"
+        );
+    } else {
+        without_pdf_tools(
+            &mut session,
+            "merge_pdf",
+            json!({"input_paths": [text(&a), text(&b)], "output_path": text(&merged), "ingest": true}),
+        );
+    }
+    finish_clean(session);
+}
+
+/// Without `output_dir` the legacy split writes `<input without extension>.parts`.
+#[test]
+fn legacy_split_pdf_without_output_dir_writes_next_to_the_input() {
+    let fixture = Fixture::new("ingest-legacy-pdf-default-dir");
+    let input = vault_pdf(&fixture, "doc.pdf", 3);
+    let mut session = fixture.write();
+    if pdf_tools_installed() {
+        let outcome = ok(
+            &mut session,
+            "split_pdf",
+            json!({"input_path": text(&input), "split_at": "1"}),
+        );
+        let outputs = outcome["parts"].as_array().expect("parts");
+        assert_eq!(outputs.len(), 2, "{outcome}");
+        let directory = fixture.vault.join("doc.parts");
+        for part in outputs {
+            assert!(
+                Path::new(part.as_str().unwrap()).starts_with(&directory),
+                "{part}"
+            );
+        }
+    } else {
+        without_pdf_tools(
+            &mut session,
+            "split_pdf",
+            json!({"input_path": text(&input), "split_at": "1"}),
+        );
+    }
+    finish_clean(session);
+}
+
 // ---------------------------------------------------------- import_paperless
 
 fn paperless(documents: &[(i64, &str, &str)]) -> PaperlessFake {

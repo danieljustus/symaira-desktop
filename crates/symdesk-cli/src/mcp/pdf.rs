@@ -1,10 +1,16 @@
 //! Canonical Go PDF tool handlers; filesystem/process policy stays in pdfops.
-use std::path::Path;
+//!
+//! The symingest names (`split_pdf`, `merge_pdf`, `rotate_pdf`) are the same
+//! tools with their own argument names. A call that uses one of those names
+//! keeps its paths in the configured vault: Go accepted any path, and the server
+//! does not widen what an agent can read or write.
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json, value::RawValue};
-use symdesk_render::pdfops::{self, Context, Tools};
+use symdesk_render::pdfops::{self, Tools};
 
-use super::{go_json_type as value_type, go_raw_fields};
+use super::{ServerConfig, go_json_type as value_type, go_raw_fields};
+use crate::ingest_common::{go_abs, go_clean};
 
 pub(super) fn canonical_name(name: &str) -> Option<&'static str> {
     match name {
@@ -132,12 +138,135 @@ fn decode_string(target: &mut String, raw: &str, field: &str) -> Result<(), Stri
     Ok(())
 }
 
-pub(super) fn call(name: &str, raw: Option<&str>, ctx: &Context) -> Result<Value, String> {
+/// The symingest argument names of the three tools, each with the symdesk name
+/// it stands for (`ingest/internal/mcp/pdf_tools.go`). `output_dir` and `ingest`
+/// need no entry here: `output_dir` is already the symdesk name, and `ingest`
+/// (below) has none.
+const LEGACY_SYNONYMS: [(&str, &str, &str); 6] = [
+    ("desk_split_pdf", "input_path", "input"),
+    ("desk_split_pdf", "split_at", "at"),
+    ("desk_merge_pdf", "input_paths", "inputs"),
+    ("desk_merge_pdf", "output_path", "output"),
+    ("desk_rotate_pdf", "input_path", "input"),
+    ("desk_rotate_pdf", "output_path", "output"),
+];
+/// The symingest flag that ingests the generated PDFs into the vault.
+const INGEST_KEY: &str = "ingest";
+
+/// A call with its symingest names read as synonyms: the arguments in the
+/// symdesk names, whether the call used a symingest name, and the flag.
+struct Shape {
+    raw: Option<String>,
+    legacy: bool,
+    ingest: bool,
+}
+
+/// A value given under both names must agree, as the symdesk and symingest
+/// names of the same argument: the same value twice is accepted.
+fn shape(name: &str, raw: Option<&str>) -> Result<Shape, String> {
+    let Some(text) = raw.filter(|text| text.trim_start().starts_with('{')) else {
+        return Ok(Shape {
+            raw: raw.map(str::to_owned),
+            legacy: false,
+            ingest: false,
+        });
+    };
+    let fields = go_raw_fields(text)?.0;
+    // The last non-null value of a key, as Go's struct decoding keeps it.
+    let given = |key: &str| {
+        fields
+            .iter()
+            .rev()
+            .find(|(field, token)| {
+                symdesk_vault::dataset::go_equal_fold(field, key) && token.get() != "null"
+            })
+            .map(|(_, token)| token.get().to_owned())
+    };
+    let mut legacy = false;
+    let mut renamed: Vec<(&str, String)> = Vec::new();
+    let mut dropped: Vec<&str> = Vec::new();
+    for (legacy_key, canonical_key) in LEGACY_SYNONYMS
+        .iter()
+        .filter(|(tool, _, _)| *tool == name)
+        .map(|(_, legacy_key, canonical_key)| (*legacy_key, *canonical_key))
+    {
+        let Some(token) = given(legacy_key) else {
+            continue;
+        };
+        legacy = true;
+        dropped.push(legacy_key);
+        match given(canonical_key) {
+            Some(canonical) => {
+                let agree = serde_json::from_str::<Value>(&canonical).ok()
+                    == serde_json::from_str::<Value>(&token).ok();
+                if !agree {
+                    return Err(format!(
+                        "{canonical_key} and {legacy_key} differ: give one of them, or the same value"
+                    ));
+                }
+            }
+            None => renamed.push((canonical_key, token)),
+        }
+    }
+    let ingest = match given(INGEST_KEY) {
+        None => false,
+        Some(token) => {
+            legacy = true;
+            match token.as_str() {
+                "true" => true,
+                "false" => false,
+                other => {
+                    return Err(format!(
+                        "json: cannot unmarshal {} into Go struct field .{INGEST_KEY} of type bool",
+                        value_type(other)
+                    ));
+                }
+            }
+        }
+    };
+    if !legacy {
+        return Ok(Shape {
+            raw: raw.map(str::to_owned),
+            legacy,
+            ingest,
+        });
+    }
+    let mut members: Vec<String> = Vec::new();
+    for (key, token) in &fields {
+        if dropped
+            .iter()
+            .any(|legacy_key| symdesk_vault::dataset::go_equal_fold(key, legacy_key))
+        {
+            continue;
+        }
+        members.push(member(key, token.get()));
+    }
+    for (canonical_key, token) in &renamed {
+        members.push(member(canonical_key, token));
+    }
+    Ok(Shape {
+        raw: Some(format!("{{{}}}", members.join(","))),
+        legacy,
+        ingest,
+    })
+}
+
+fn member(key: &str, token: &str) -> String {
+    format!("{}:{token}", serde_json::to_string(key).unwrap_or_default())
+}
+
+pub(super) fn call(name: &str, raw: Option<&str>, config: &ServerConfig) -> Result<Value, String> {
     let name = canonical_name(name).ok_or_else(|| format!("Unknown tool: {name}"))?;
-    let args = arguments(name, raw)?;
+    let shape = shape(name, raw)?;
+    let mut args = arguments(name, shape.raw.as_deref())?;
     let tools = Tools::default();
+    let ctx = &config.pdf_context;
     match name {
         "desk_split_pdf" => {
+            // symingest: without output_dir the parts go next to the input.
+            if shape.legacy && args.output.is_empty() && !args.input.is_empty() {
+                args.output = default_parts_dir(&args.input);
+            }
             if args.input.is_empty() || args.at.is_empty() || args.output.is_empty() {
                 return Err("input, at and output_dir are required".into());
             }
@@ -145,9 +274,9 @@ pub(super) fn call(name: &str, raw: Option<&str>, ctx: &Context) -> Result<Value
             if !on_path("pdfinfo") || !on_path("qpdf") {
                 return Err("PDF splitting requires pdfinfo and qpdf on PATH".into());
             }
-            let parts =
-                pdfops::split_pdf_at_spec(ctx, &tools, &args.input, &args.at, &args.output)?;
-            Ok(json!({"parts": parts}))
+            let (input, output) = locations(config, &shape, &args.input, &args.output)?;
+            let parts = pdfops::split_pdf_at_spec(ctx, &tools, &input, &args.at, &output)?;
+            answer(config, &shape, json!({"parts": parts}), &parts)
         }
         "desk_merge_pdf" => {
             if args.inputs.len() < 2 {
@@ -156,25 +285,135 @@ pub(super) fn call(name: &str, raw: Option<&str>, ctx: &Context) -> Result<Value
             if args.output.is_empty() {
                 return Err("output is required".into());
             }
-            pdfops::merge_pdfs(ctx, &tools, &args.inputs, &args.output)?;
-            Ok(json!({"output": args.output}))
+            let vault = vault_for(config, &shape)?;
+            let inputs = args
+                .inputs
+                .iter()
+                .map(|input| contained(&shape, vault.as_deref(), input))
+                .collect::<Result<Vec<_>, _>>()?;
+            let output = contained(&shape, vault.as_deref(), &args.output)?;
+            pdfops::merge_pdfs(ctx, &tools, &inputs, &output)?;
+            answer(
+                config,
+                &shape,
+                json!({"output": args.output}),
+                std::slice::from_ref(&output),
+            )
         }
         "desk_rotate_pdf" => {
             if args.input.is_empty() || args.output.is_empty() {
                 return Err("input and output are required".into());
             }
-            pdfops::rotate_pdf(
-                ctx,
-                &tools,
-                &args.input,
-                &args.output,
-                args.degrees,
-                &args.pages,
-            )?;
-            Ok(json!({"output": args.output}))
+            let (input, output) = locations(config, &shape, &args.input, &args.output)?;
+            pdfops::rotate_pdf(ctx, &tools, &input, &output, args.degrees, &args.pages)?;
+            answer(
+                config,
+                &shape,
+                json!({"output": args.output}),
+                std::slice::from_ref(&output),
+            )
         }
         _ => unreachable!("canonical PDF names above"),
     }
+}
+
+/// The vault a legacy call must keep its paths in; `None` for a symdesk call.
+fn vault_for(config: &ServerConfig, shape: &Shape) -> Result<Option<String>, String> {
+    if !shape.legacy {
+        return Ok(None);
+    }
+    let vault = crate::resolve_vault(config.vault.as_deref())?;
+    Ok(Some(vault.to_string_lossy().into_owned()))
+}
+
+/// The paths a call works on: as given for a symdesk call, inside the vault for a
+/// symingest one.
+fn locations(
+    config: &ServerConfig,
+    shape: &Shape,
+    input: &str,
+    output: &str,
+) -> Result<(String, String), String> {
+    let vault = vault_for(config, shape)?;
+    Ok((
+        contained(shape, vault.as_deref(), input)?,
+        contained(shape, vault.as_deref(), output)?,
+    ))
+}
+
+fn contained(shape: &Shape, vault: Option<&str>, path: &str) -> Result<String, String> {
+    match vault {
+        Some(vault) => inside_vault(path, vault),
+        None if shape.legacy => Err("no vault configured".into()),
+        None => Ok(path.to_owned()),
+    }
+}
+
+/// The absolute, cleaned form of `path` when it lies inside `vault`. The location
+/// is judged after the links of its existing part are followed, so a link inside
+/// the vault that leads out is refused.
+fn inside_vault(path: &str, vault: &str) -> Result<String, String> {
+    let absolute = go_clean(&go_abs(path)?);
+    let root = go_clean(&go_abs(vault)?);
+    match (resolved(Path::new(&absolute)), resolved(Path::new(&root))) {
+        (Some(location), Some(root)) if location.starts_with(&root) => Ok(absolute),
+        _ => Err(format!(
+            "{path} must be inside the configured vault ({vault}): the PDF tools read and write only there"
+        )),
+    }
+}
+
+/// `path` with the links of its existing part followed; `None` when that part
+/// cannot be resolved (a dangling link, for one).
+fn resolved(path: &Path) -> Option<PathBuf> {
+    let mut existing = path;
+    let mut missing = Vec::new();
+    while std::fs::symlink_metadata(existing).is_err() {
+        missing.push(existing.file_name()?.to_owned());
+        existing = existing.parent()?;
+    }
+    let mut location = std::fs::canonicalize(existing).ok()?;
+    for name in missing.iter().rev() {
+        location.push(name);
+    }
+    Some(location)
+}
+
+/// Go's default output directory of `split_pdf`: the input without its extension,
+/// plus `.parts`.
+fn default_parts_dir(input: &str) -> String {
+    let absolute = go_abs(input).unwrap_or_else(|_| input.to_owned());
+    let name_start = absolute.rfind('/').map_or(0, |slash| slash + 1);
+    let stem_end = absolute[name_start..]
+        .rfind('.')
+        .map_or(absolute.len(), |dot| name_start + dot);
+    format!("{}.parts", &absolute[..stem_end])
+}
+
+/// The answer, plus `ingested_paths` when the call asked for ingestion: each
+/// generated PDF goes through the normal ingest pipeline, as Go did.
+fn answer(
+    config: &ServerConfig,
+    shape: &Shape,
+    mut result: Value,
+    outputs: &[String],
+) -> Result<Value, String> {
+    if shape.ingest {
+        let (root, mut sidecar) = super::open_sidecar(config)?;
+        let mut notes = Vec::with_capacity(outputs.len());
+        for output in outputs {
+            match crate::ingest_cli::service_ingest_with(&root, &mut sidecar, output, None) {
+                Ok(note) => notes.push(note),
+                Err(error) => {
+                    crate::ingest_cli::close_sidecar(sidecar);
+                    return Err(format!("ingest generated PDF {output}: {error}"));
+                }
+            }
+        }
+        crate::ingest_cli::close_sidecar(sidecar);
+        result["ingested_paths"] = json!(notes);
+    }
+    Ok(result)
 }
 
 // Availability only, without executing a tool or opening a vault. The renderer

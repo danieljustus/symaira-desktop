@@ -702,7 +702,7 @@ fn call_tool(
             ingest_tools::call(name, raw_arguments, config)
         }
         _ if config.allow_write && pdf::canonical_name(name).is_some() => {
-            pdf::call(name, raw_arguments, &config.pdf_context)
+            pdf::call(name, raw_arguments, config)
         }
         _ => Err(format!("Unknown tool: {name}")),
     }

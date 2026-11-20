@@ -149,7 +149,7 @@ fn embedded_without_the_feature_names_the_feature_and_creates_nothing() {
 }
 
 #[test]
-fn embedded_related_opens_the_shared_store_and_answers_from_it() {
+fn embedded_related_on_a_missing_store_answers_empty_and_creates_nothing() {
     if !EMBEDDED_COMPILED {
         return;
     }
@@ -157,7 +157,34 @@ fn embedded_related_opens_the_shared_store_and_answers_from_it() {
     let output = sandbox.run(Some("embedded"), &["related", NOTE, "--json"]);
     let (stdout, stderr) = text(&output);
     assert!(output.status.success(), "{stdout} {stderr}");
-    assert!(sandbox.database().exists(), "embedded opens the store");
+    assert!(
+        !sandbox.database().exists(),
+        "a read must not create the store"
+    );
+}
+
+#[test]
+fn embedded_related_answers_from_an_existing_store() {
+    if !EMBEDDED_COMPILED {
+        return;
+    }
+    let sandbox = Sandbox::new("related-existing");
+    seed_store(&sandbox);
+    let output = sandbox.run(Some("embedded"), &["related", NOTE, "--json"]);
+    let (stdout, stderr) = text(&output);
+    assert!(output.status.success(), "{stdout} {stderr}");
+    assert!(sandbox.database().exists(), "the seeded store is still there");
+}
+
+/// Creates the shared store the way Desktop does: by a first write.
+fn seed_store(sandbox: &Sandbox) {
+    let output = sandbox.run(
+        Some("embedded"),
+        &["meeting", "publish", NOTE, "--fact", "Seed fact"],
+    );
+    let (stdout, stderr) = text(&output);
+    assert!(output.status.success(), "seed: {stdout} {stderr}");
+    assert!(sandbox.database().exists(), "the first write creates the store");
 }
 
 #[test]
@@ -198,8 +225,7 @@ fn embedded_refuses_a_newer_schema_with_a_clear_message_and_leaves_it_alone() {
         return;
     }
     let sandbox = Sandbox::new("newer");
-    let seeded = sandbox.run(Some("embedded"), &["related", NOTE]);
-    assert!(seeded.status.success(), "{:?}", text(&seeded));
+    seed_store(&sandbox);
     {
         let connection = rusqlite::Connection::open(sandbox.database()).expect("open");
         connection
@@ -241,8 +267,7 @@ fn auto_falls_back_to_process_where_the_store_is_refused_and_never_fails() {
         return;
     }
     let sandbox = Sandbox::new("auto-fallback");
-    let seeded = sandbox.run(Some("embedded"), &["related", NOTE]);
-    assert!(seeded.status.success(), "{:?}", text(&seeded));
+    seed_store(&sandbox);
     {
         let connection = rusqlite::Connection::open(sandbox.database()).expect("open");
         connection

@@ -251,13 +251,23 @@ fn pdf_facade_checks_input_before_rotation_and_preserves_it() {
     assert_eq!(fs::read(&input).unwrap(), b"sentinel input, not a real PDF");
     assert!(!output.parent().unwrap().exists());
     let missing = json!({"input":root.join("missing.pdf"),"output":output,"degrees":0}).to_string();
-    let response = call("rotate_pdf", Some(&missing), true);
+    let response = call("desk_rotate_pdf", Some(&missing), true);
     assert!(
         response["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
             .starts_with("rotate input: stat ")
     );
+    // The legacy name keeps its paths in the configured vault, so a path
+    // outside it is refused before the input is looked at.
+    let response = call("rotate_pdf", Some(&missing), true);
+    let text = response["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("must be inside the configured vault")
+            || text.contains("vault path not configured"),
+        "{text}"
+    );
+    assert_eq!(response["result"]["isError"], true);
     fs::remove_dir_all(root).unwrap();
 }
 

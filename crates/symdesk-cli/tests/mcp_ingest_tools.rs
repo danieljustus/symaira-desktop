@@ -757,9 +757,11 @@ fn without_pdf_tools(session: &mut Session, name: &str, arguments: Value) {
 #[test]
 fn split_pdf_splits_a_pdf_after_the_given_page() {
     let fixture = Fixture::new("ingest-split-pdf");
-    let input = fixture.cwd().join("a.pdf");
+    // The legacy PDF tool names read and write only inside the configured vault.
+    fs::create_dir_all(&fixture.vault).expect("vault");
+    let input = fixture.vault.join("a.pdf");
     fs::write(&input, pdf(3)).expect("pdf");
-    let out = fixture.cwd().join("out");
+    let out = fixture.vault.join("out");
     let mut session = fixture.write();
     let arguments = json!({
         "input": input.to_str().unwrap(),
@@ -789,10 +791,11 @@ fn split_pdf_splits_a_pdf_after_the_given_page() {
 #[test]
 fn merge_pdf_merges_pdfs_into_one() {
     let fixture = Fixture::new("ingest-merge-pdf");
-    let (a, b) = (fixture.cwd().join("a.pdf"), fixture.cwd().join("b.pdf"));
+    fs::create_dir_all(&fixture.vault).expect("vault");
+    let (a, b) = (fixture.vault.join("a.pdf"), fixture.vault.join("b.pdf"));
     fs::write(&a, pdf(3)).expect("pdf");
     fs::write(&b, pdf(2)).expect("pdf");
-    let merged = fixture.cwd().join("merged.pdf");
+    let merged = fixture.vault.join("merged.pdf");
     let mut session = fixture.write();
     let arguments = json!({
         "inputs": [a.to_str().unwrap(), b.to_str().unwrap()],
@@ -813,9 +816,10 @@ fn merge_pdf_merges_pdfs_into_one() {
 #[test]
 fn rotate_pdf_writes_a_rotated_copy_and_keeps_the_input() {
     let fixture = Fixture::new("ingest-rotate-pdf");
-    let input = fixture.cwd().join("a.pdf");
+    fs::create_dir_all(&fixture.vault).expect("vault");
+    let input = fixture.vault.join("a.pdf");
     fs::write(&input, pdf(2)).expect("pdf");
-    let rotated = fixture.cwd().join("rotated.pdf");
+    let rotated = fixture.vault.join("rotated.pdf");
     let mut session = fixture.write();
     let arguments = json!({
         "input": input.to_str().unwrap(),

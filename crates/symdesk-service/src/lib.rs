@@ -10,6 +10,9 @@ pub mod ai;
 pub mod gofmt;
 pub(crate) mod gojson;
 pub mod memory;
+pub mod memory_port;
+#[cfg(feature = "embedded-memory")]
+pub mod memory_store;
 pub mod process;
 pub mod recipes;
 pub mod secrets;

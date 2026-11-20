@@ -8,8 +8,8 @@ use std::{collections::BTreeMap, path::Path, process::ExitCode};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use noyalib::{Mapping, Number, Value};
 use serde::Serialize;
-use symdesk_core::{compose::Resolver, compose_probe::ToolCache};
-use symdesk_service::memory;
+use symdesk_core::compose::Resolver;
+use symdesk_service::memory_port::{self, MemoryPort, Provenance, Selected};
 use symdesk_vault::{
     Document, go_quote, render_go_yaml_map, render_go_yaml_meeting_map, secure_path,
     set_frontmatter_value,
@@ -24,7 +24,6 @@ use crate::{
     write_go_json, write_stdout,
 };
 
-const SYMMEMORY_UNAVAILABLE: &str = "symmemory not found on PATH";
 const PUBLISHED_FACTS_KEY: &str = "symmeet_published_facts";
 
 fn positional() -> Arg {
@@ -1107,23 +1106,22 @@ fn link_contact(
 
 // ----------------------------------------------------------- memory-backed
 
-fn symmemory() -> Result<Resolver, String> {
+/// The memory backend for this command: `SYMDESK_MEMORY`, default `process`.
+/// Process mode keeps the frozen `symmemory` availability text.
+fn memory_port() -> Result<Box<dyn MemoryPort>, String> {
+    let mode = memory_port::mode_from_env()?;
     let resolver = Resolver::from_environment().map_err(|error| error.to_string())?;
-    if ToolCache::default()
-        .has_tool(&resolver, "symmemory")
-        .available
-    {
-        Ok(resolver)
-    } else {
-        Err(SYMMEMORY_UNAVAILABLE.to_owned())
+    match memory_port::select(mode, resolver)? {
+        Selected::Port(port) => Ok(port),
+        Selected::Unavailable(reason) => Err(reason),
     }
 }
 
 fn candidates(args: &[String], json: bool) -> Result<ExitCode, String> {
-    let resolver = symmemory()?;
-    let resolve = |name: &str| resolver.resolve(name);
+    let port = memory_port()?;
     let label = arg(args, 0);
-    let matches = memory::resolve_candidates(&resolve, label)
+    let matches = port
+        .resolve_candidates(label)
         .map_err(|error| {
             format!(
                 "failed to resolve candidates for {}: {error}",
@@ -1165,13 +1163,12 @@ fn create(
     json: bool,
 ) -> Result<ExitCode, String> {
     let (note, speaker, name) = (arg(args, 0), arg(args, 1), arg(args, 2));
-    let resolver = symmemory()?;
-    let resolve = |tool: &str| resolver.resolve(tool);
+    let port = memory_port()?;
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err("a person name is required".to_owned());
     }
-    let entity = memory::ensure_entity(&resolve, trimmed, "person").map_err(|error| {
+    let entity = port.ensure_entity(trimmed, "person").map_err(|error| {
         format!(
             "failed to create Memory person {}: {error}",
             go_quote(trimmed)
@@ -1209,14 +1206,14 @@ fn publish(root: &Path, command: &ArgMatches, json: bool) -> Result<ExitCode, St
         .flatten()
         .cloned()
         .collect();
-    let resolver = symmemory()?;
-    let resolve = |tool: &str| resolver.resolve(tool);
+    let port = memory_port()?;
     let (doc, fm) = load(root, &note)?;
     if fm.meeting_id.is_empty() {
         return Err(format!("{note} has no meeting_id in frontmatter"));
     }
     let meeting_name = format!("Meeting {}", fm.meeting_id);
-    let meeting = memory::ensure_entity(&resolve, &meeting_name, "other")
+    let meeting = port
+        .ensure_entity(&meeting_name, "other")
         .map_err(|error| format!("failed to ensure a Memory entity for {meeting_name}: {error}"))?;
     let mut result = PublishResult {
         meeting_entity_id: meeting.id,
@@ -1225,7 +1222,8 @@ fn publish(root: &Path, command: &ArgMatches, json: bool) -> Result<ExitCode, St
         facts_skipped: 0,
     };
     if !fm.participants.is_empty() {
-        let entities = memory::list_entities(&resolve)
+        let entities = port
+            .list_entities()
             .map_err(|error| format!("failed to list Memory entities: {error}"))?
             .unwrap_or_default();
         for participant in &fm.participants {
@@ -1243,14 +1241,13 @@ fn publish(root: &Path, command: &ArgMatches, json: bool) -> Result<ExitCode, St
                     go_quote(&participant.entity_id)
                 ));
             };
-            memory::relate_entities(&resolve, &entity.name, "attended", &meeting_name).map_err(
-                |error| {
+            port.relate_entities(&entity.name, "attended", &meeting_name)
+                .map_err(|error| {
                     format!(
                         "failed to relate {} to {meeting_name}: {error}",
                         entity.name
                     )
-                },
-            )?;
+                })?;
             result.relations_created += 1;
         }
     }
@@ -1276,13 +1273,17 @@ fn publish(root: &Path, command: &ArgMatches, json: bool) -> Result<ExitCode, St
             result.facts_skipped += 1;
             continue;
         }
-        let record = memory::set_memory(
-            &resolve,
-            value,
-            "project",
-            std::slice::from_ref(&meeting_name),
-        )
-        .map_err(|error| format!("failed to publish fact {}: {error}", go_quote(value)))?;
+        let record = port
+            .set_memory(
+                value,
+                "project",
+                std::slice::from_ref(&meeting_name),
+                Provenance {
+                    source_ref: &note,
+                    fact_sha256: &hash,
+                },
+            )
+            .map_err(|error| format!("failed to publish fact {}: {error}", go_quote(value)))?;
         result
             .facts_published
             .get_or_insert_with(Vec::new)

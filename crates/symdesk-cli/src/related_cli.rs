@@ -5,8 +5,11 @@
 use std::{path::Path, process::ExitCode};
 
 use serde::Serialize;
-use symdesk_core::{compose::Resolver, compose_probe::ToolCache};
-use symdesk_service::memory::{self, MemoryEntity};
+use symdesk_core::compose::Resolver;
+use symdesk_service::{
+    memory::MemoryEntity,
+    memory_port::{self, Selected},
+};
 use symdesk_vault::Document;
 
 use crate::{mutate_cli::parse, service_cli::with_deps, write_go_json, write_stdout};
@@ -98,14 +101,12 @@ pub(crate) fn related(
             notes: Vec::new(),
         };
         let resolver = Resolver::from_environment().map_err(|error| error.to_string())?;
-        if !ToolCache::default()
-            .has_tool(&resolver, "symmemory")
-            .available
-        {
-            return Ok(result);
-        }
-        let resolve = |name: &str| resolver.resolve(name);
-        let entities = memory::list_entities(&resolve)?.unwrap_or_default();
+        let port = match memory_port::select(memory_port::mode_from_env()?, resolver)? {
+            Selected::Port(port) => port,
+            // No memory backend: the answer is empty, as it always was.
+            Selected::Unavailable(_) => return Ok(result),
+        };
+        let entities = port.list_entities()?.unwrap_or_default();
 
         let lower_title = document.title.to_lowercase();
         let lower_name = Path::new(&document.path)
@@ -146,7 +147,7 @@ pub(crate) fn related(
 
         let mut neighbors: Vec<MemoryEntity> = Vec::new();
         for entity in &matched {
-            let Ok(found) = memory::get_neighbors(&resolve, &entity.name) else {
+            let Ok(found) = port.get_neighbors(&entity.name) else {
                 continue;
             };
             let edges = found.edges.unwrap_or_default();

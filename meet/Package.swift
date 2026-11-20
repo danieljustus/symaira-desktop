@@ -11,14 +11,12 @@ let package = Package(
     .library(name: "SymMeetCore", targets: ["SymMeetCore"]),
     .library(name: "SymDictationCore", targets: ["SymDictationCore"]),
     .library(name: "SymMeetCapture", targets: ["SymMeetCapture"]),
-    .library(name: "SymMeetMCP", targets: ["SymMeetMCP"]),
     .library(name: "SymMeetWhisperKit", targets: ["SymMeetWhisperKit"]),
     .library(name: "SymMeetSpeakerKit", targets: ["SymMeetSpeakerKit"]),
     .library(name: "SymMeetParakeet", targets: ["SymMeetParakeet"]),
   ],
   dependencies: [
     .package(url: "https://github.com/argmaxinc/argmax-oss-swift", exact: "1.1.1"),
-    .package(url: "https://github.com/danieljustus/symaira-corekit.git", exact: "0.23.0"),
     // Pinned to 0.18.3 (revision c8b41f98eae668794dd0083bbe028fe7e6585051); Apache-2.0.
     .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.3"),
   ],
@@ -30,13 +28,6 @@ let package = Package(
       dependencies: ["SymMeetCore"],
       swiftSettings: [
         .enableUpcomingFeature("ExistentialAny"),
-      ]
-    ),
-    .target(
-      name: "SymMeetMCP",
-      dependencies: [
-        "SymMeetCore",
-        .product(name: "SymairaMCP", package: "symaira-corekit"),
       ]
     ),
     .target(
@@ -68,7 +59,7 @@ let package = Package(
       dependencies: ["SymMeetCore"],
       path: "Tests",
       exclude: [
-        "SymMeetMCPTests", "SymMeetWhisperKitTests",
+        "SymMeetWhisperKitTests",
         "SymMeetCaptureTests", "SymMeetSpeakerKitTests", "SymDictationCoreTests",
         "SymMeetParakeetTests",
       ],
@@ -84,13 +75,6 @@ let package = Package(
       name: "SymMeetParakeetTests",
       dependencies: ["SymMeetParakeet", "SymMeetCore"],
       path: "Tests/SymMeetParakeetTests"
-    ),
-    .testTarget(
-      name: "SymMeetMCPTests",
-      dependencies: [
-        "SymMeetMCP",
-        .product(name: "SymairaMCP", package: "symaira-corekit"),
-      ]
     ),
     .testTarget(name: "SymMeetWhisperKitTests", dependencies: ["SymMeetWhisperKit"]),
     .testTarget(

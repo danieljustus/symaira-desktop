@@ -1,5 +1,5 @@
 {
-  "originHash" : "ed6ee532b35c5621d8231452168dbd3c31d4a2cbeb3b9bfb53c38dcbf2648b1a",
+  "originHash" : "b3ba633777d5a82348c2500f1f784f58f90001657cc8e96a7323b96949b49af4",
   "pins" : [
     {
       "identity" : "argmax-oss-swift",
@@ -26,15 +26,6 @@
       "state" : {
         "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
         "version" : "1.8.2"
-      }
-    },
-    {
-      "identity" : "symaira-corekit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/danieljustus/symaira-corekit.git",
-      "state" : {
-        "revision" : "a5b0c631b97d4472f7ea4eb145f67468f366340e",
-        "version" : "0.23.0"
       }
     }
   ],

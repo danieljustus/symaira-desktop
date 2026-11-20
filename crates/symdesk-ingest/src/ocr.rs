@@ -68,6 +68,13 @@ impl Context {
         child
     }
 
+    /// Time left before the deadline; `None` without one.
+    #[must_use]
+    pub fn remaining(&self) -> Option<Duration> {
+        self.deadline
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+    }
+
     /// Go `ctx.Err()` text, when done.
     #[must_use]
     pub fn err(&self) -> Option<&'static str> {

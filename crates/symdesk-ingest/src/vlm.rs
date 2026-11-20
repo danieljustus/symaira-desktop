@@ -14,6 +14,10 @@ use symdesk_vault::go_quote;
 /// Default Ollama endpoint when none is configured.
 pub const DEFAULT_BASE_URL: &str = "http://localhost:11434";
 
+/// The longest wait for one Ollama answer on a call without a deadline. A call
+/// with a deadline waits no longer than the time left before it.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
 /// Default OCR instruction (`defaultVlmPrompt`).
 pub const DEFAULT_PROMPT: &str = "Transcribe all text from this document image exactly as it appears.\nPreserve line breaks. Do not translate, summarize, or add commentary.\nOutput only the transcribed text \u{2014} no preamble, no markdown formatting.";
 
@@ -59,14 +63,28 @@ impl VlmRunner {
         }
     }
 
-    fn generate(&self, b64: String) -> Result<String, String> {
+    /// One vision request, bounded by `ctx`: it waits no longer than the time left
+    /// before the deadline, and no longer than [`REQUEST_TIMEOUT`]. A call without a
+    /// deadline waits up to [`REQUEST_TIMEOUT`], as before.
+    fn generate(&self, ctx: &Context, b64: String) -> Result<String, String> {
+        if let Some(reason) = ctx.err() {
+            return Err(reason.to_owned());
+        }
+        let bound = ctx
+            .remaining()
+            .map_or(REQUEST_TIMEOUT, |left| left.min(REQUEST_TIMEOUT))
+            .max(Duration::from_millis(1));
         let descriptor = lookup("ollama").ok_or_else(|| {
             "ollama provider descriptor missing from embedded registry".to_owned()
         })?;
-        let agent = symdesk_core::ai::go_agent_config(0).proxy(None).build();
+        // The agent carries the timeout: `ClientBuilder::timeout` applies only to a
+        // default agent, and this client injects its own.
+        let agent = symdesk_core::ai::go_agent_config(0)
+            .timeout_global(Some(bound))
+            .proxy(None)
+            .build();
         let client = ClientBuilder::new(descriptor.clone(), "")
             .agent(ureq::Agent::new_with_config(agent))
-            .timeout(Duration::from_secs(5 * 60))
             .base_url(&self.base_url)
             .build()
             .map_err(|e| e.to_string())?;
@@ -96,7 +114,7 @@ impl VlmRunner {
             )
         })?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
-        match self.generate(b64) {
+        match self.generate(ctx, b64) {
             Err(error) => {
                 let fallback = self.fallback.extract(ctx, path, kind).map_err(|fb| {
                     format!(

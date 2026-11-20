@@ -30,8 +30,9 @@ The separate **Symaira Meet** menu-bar app (`SymMeetAgent.app`, bundle id
 `dev.symaira.symmeet.agent`), the `symmeet` command-line program and its MCP server
 (`SymMeetMCP`) are gone from this repository. If you still have them installed:
 
-- Quit and remove `Symaira Meet.app`. Symaira Desktop shows a notice while it is installed
-  or running, because two apps would compete for the dictation key. Nothing is deleted for you.
+- Quit **Symaira Meet** and remove `SymMeetAgent.app`. Symaira Desktop shows a notice while it
+  is installed or running, because two apps would compete for the dictation key. Nothing is
+  deleted for you.
 - Grant Microphone, Screen Recording and Accessibility to **Symaira Desktop** again
   (permissions belong to the app's bundle identity).
 - The dictation hotkey, "always type", vault path and engine of the old agent are copied once on
@@ -41,8 +42,13 @@ The separate **Symaira Meet** menu-bar app (`SymMeetAgent.app`, bundle id
   `brew uninstall symmeet`, `brew uninstall --cask symmeet-agent` removes what is left. The cask's
   `zap` list covers `~/Library/Preferences/dev.symaira.symmeet.agent.plist` and
   `~/Library/Caches/dev.symaira.symmeet.agent`.
-- Scripts that called `symmeet export` or `symmeet mcp`: use `symdesk meeting …` and
-  `symdesk mcp`; an MCP tool that starts a recording or transcription does not exist by design.
+- Scripts that called `symmeet export`: `symdesk meeting import <id>` turns a stored meeting
+  into a Markdown note in the document vault (`symdesk meeting available`, `list`, `show`,
+  `refresh`, `segments`, `speakers` and `speaker` read the store and edit speaker labels). The other export formats and options of `symmeet export`
+  (text, JSON, JSONL, SRT, VTT) have no command-line replacement.
+- Clients of `symmeet mcp`: `symdesk mcp` offers read-only `meeting_list` and `meeting_get` for
+  imported meeting notes. The recording, transcription and job-control tools of the old server
+  have no replacement, by design: only the app's own controls start them.
 
 ## Build and test
 

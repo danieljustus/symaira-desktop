@@ -2,8 +2,9 @@
 //! temp vault and a temp Meet store (issue #1404, package D3c).
 //!
 //! The edit contract is the Swift one: `SpeakerEditor` / `SpeakerEditEvent` /
-//! `SpeakerMap` (`meet/Sources/SymMeetCore/Speakers/`), the old
-//! `symmeet speaker` command (`meet/Sources/symmeet/Commands/SpeakerCommand.swift`)
+//! `SpeakerMap` (`meet/Sources/SymMeetCore/Speakers/`), the former
+//! `symmeet speaker` command (removed in D4;
+//! `meet/Sources/symmeet/Commands/SpeakerCommand.swift` at commit 5cae0fa9e)
 //! and `MeetingStore.appendSpeakerEdit` / `writeSpeakerMap`. The recording
 //! fixture is built here in the exact on-disk shape the Swift `Codable` types
 //! produce (snake_case keys, upper-case UUIDs, ISO-8601 without fractions).

@@ -1100,8 +1100,9 @@ fn load_recording(id: &str) -> Result<Recording, String> {
 
 /// Like [`load_recording`], for the commands that read a recording to build a
 /// note (`available`, `import`, `refresh`): its transcription job must have
-/// completed. This is the rule of `symmeet export` without `--allow-incomplete`
-/// (`meet/Sources/symmeet/Commands/ExportCommand.swift:147-149`): refused when
+/// completed. This is the rule of the former `symmeet export` without
+/// `--allow-incomplete` (removed in D4; lines 147-149 of
+/// `meet/Sources/symmeet/Commands/ExportCommand.swift` at commit 5cae0fa9e): refused when
 /// `manifest.job?.state != .completed`, and a manifest without a job counts as
 /// `not_started` (`ExportError.meetingIncomplete`, `ExportError.swift:35-38`).
 fn load_completed_recording(id: &str) -> Result<Recording, String> {

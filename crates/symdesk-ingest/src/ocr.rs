@@ -61,18 +61,53 @@ pub fn children_running() -> usize {
     RUNNING.load(Ordering::SeqCst)
 }
 
+/// The process groups of the OCR children that have been spawned and not yet reaped
+/// and killed; [`kill_all_groups`] ends them without waiting for their runs.
+static GROUPS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn groups() -> std::sync::MutexGuard<'static, Vec<u32>> {
+    GROUPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// SIGKILL to the process group of every OCR child that is running, at once and
+/// from the calling thread. Best effort, for a second shutdown signal that must not
+/// wait for the runs to notice [`abort_all`]. Each run still cleans up after itself.
+pub fn kill_all_groups() {
+    for group in groups().iter() {
+        kill_group(*group);
+    }
+}
+
 /// Counts one OCR child in [`children_running`] until dropped.
-struct RunningChild;
+struct RunningChild {
+    group: Option<u32>,
+}
 
 impl RunningChild {
     fn new() -> Self {
         RUNNING.fetch_add(1, Ordering::SeqCst);
-        Self
+        Self { group: None }
+    }
+
+    /// Lists the child's process group for [`kill_all_groups`].
+    fn lead(&mut self, group: u32) {
+        groups().push(group);
+        self.group = Some(group);
+    }
+
+    /// The group is dead and its id may be reused: it leaves the list.
+    fn release_group(&mut self) {
+        if let Some(group) = self.group.take() {
+            groups().retain(|listed| *listed != group);
+        }
     }
 }
 
 impl Drop for RunningChild {
     fn drop(&mut self) {
+        self.release_group();
         RUNNING.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -585,6 +620,13 @@ pub(crate) fn run_process(
     orig_name: &str,
     env: &[(String, String)],
 ) -> Result<ProcessOutput, String> {
+    // Counted before the first cancellation check, so that a shutdown which sees no
+    // child left (`children_running` is 0) has not missed one that is about to
+    // start: either this run is counted when the shutdown reads the counter, or it
+    // reads the abort flag set before that and does not start a child. A run that
+    // is counted and then finds the abort flag set after the spawn kills its child
+    // in the wait loop below.
+    let mut counted = RunningChild::new();
     if let Some(e) = ctx.err() {
         return Err(e.to_owned());
     }
@@ -593,10 +635,6 @@ pub(crate) fn run_process(
     if lacks_exec_format(exec) {
         return Err(format!("fork/exec {orig_name}: exec format error"));
     }
-    // Counted from before the spawn until the group is killed and the pipes are
-    // collected, so a shutdown that sees no child left (`children_running`) has
-    // not missed one that is just starting.
-    let counted = RunningChild::new();
     let mut cmd = Command::new(exec);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -614,9 +652,9 @@ pub(crate) fn run_process(
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("fork/exec {orig_name}: {}", io_message(&e)))?;
-    let _counted = counted;
     // A process group's id is the pid of its leader.
     let group = child.id();
+    counted.lead(group);
     let mut so = child.stdout.take().unwrap();
     let mut se = child.stderr.take().unwrap();
     let (pipes_tx, pipes_rx) = std::sync::mpsc::channel::<(usize, Vec<u8>)>();
@@ -653,6 +691,7 @@ pub(crate) fn run_process(
     // unused for the few microseconds between the reap and this call. (Killing
     // before the reap would need `waitid(WNOWAIT)`, which std does not offer.)
     kill_group(group);
+    counted.release_group();
     let [stdout, stderr] = collect_pipes(&pipes_rx, PIPE_GRACE);
     if (stdout.is_none() || stderr.is_none()) && ctx.err().is_none() {
         return Err(format!(

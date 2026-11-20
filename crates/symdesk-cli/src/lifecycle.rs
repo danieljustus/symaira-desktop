@@ -1,5 +1,6 @@
 //! Process lifecycle shared by the long-running commands (`events`, `worker`,
-//! `mcp`): Go's `signal.Notify(SIGINT, SIGTERM)` and the stdin-EOF watcher of
+//! `mcp`, and the commands that run OCR: `ingest`, `ingest reocr`, `mail fetch`,
+//! `paperless migrate`): Go's `signal.Notify(SIGINT, SIGTERM)` and the stdin-EOF watcher of
 //! `symdesk events`, plus Go's SIGPIPE rule.
 //!
 //! Go ends the process with `SIGPIPE` only when a write to file descriptor 1
@@ -7,14 +8,14 @@
 //! ignores the signal at startup, so [`die_by_sigpipe`] restores the default
 //! action and raises the signal on exactly that write failure.
 //!
-//! The handler is a plain `extern "C"` function that only stores an atomic and
-//! writes one byte to a self-pipe (both async-signal-safe); waiters poll the
-//! pipe. Handlers are reset to the default by `exec`, so spawned children do
+//! The handler is a plain `extern "C"` function that only does atomic operations
+//! (it records the signal number, raises the shutdown flag and counts the signal)
+//! and writes one byte to a self-pipe, all async-signal-safe; waiters poll the pipe. Handlers are reset to the default by `exec`, so spawned children do
 //! not inherit them.
 #![allow(unsafe_code)]
 
 #[cfg(unix)]
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::{
     io::{self, Read},
     time::Duration,
@@ -35,10 +36,14 @@ static WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 static READ_FD: AtomicI32 = AtomicI32::new(-1);
 #[cfg(unix)]
 static LAST_SIGNAL: AtomicI32 = AtomicI32::new(0);
+/// How many shutdown signals have arrived; a second one cuts the grace short.
+#[cfg(unix)]
+static SIGNALS: AtomicU32 = AtomicU32::new(0);
 
 #[cfg(unix)]
 extern "C" fn on_signal(signal: libc::c_int) {
     LAST_SIGNAL.store(signal, Ordering::SeqCst);
+    SIGNALS.fetch_add(1, Ordering::SeqCst);
     SHUTDOWN.store(true, Ordering::SeqCst);
     let fd = WRITE_FD.load(Ordering::SeqCst);
     if fd >= 0 {
@@ -128,9 +133,18 @@ const OCR_STOP_GRACE: Duration = Duration::from_secs(10);
 /// own work) and then [`exit_after_shutdown`]. A command whose main thread can end
 /// first calls [`exit_if_shutdown_requested`] before it reports its result.
 ///
-/// Children that are not OCR children (`magika`, the vault helper) stay in the
-/// foreground group and still receive a terminal Ctrl-C, but not a `kill` of
-/// `symdesk` alone; they are short-lived and neither holds a temporary file.
+/// The watcher does not wait for the command's own work to notice `on_signal`: once
+/// no OCR child is left (or the grace ends) the process dies by the signal, like the
+/// default action Go's `symdesk mcp` has. Work that is not an OCR child (a download,
+/// a half-written note) is abandoned at that point exactly as a plain `kill` would
+/// abandon it; `on_signal` only lets the work that is still running see itself as
+/// cancelled during that short window.
+///
+/// Every child started through `symdesk_ingest::ocr::run_process` is covered,
+/// `magika` included. Children that are not (the vault helper, the barcode
+/// `pdftoppm`) stay in the foreground group and still receive a terminal Ctrl-C,
+/// but not a `kill` of `symdesk` alone; they are short-lived and neither holds a
+/// temporary file.
 #[cfg(unix)]
 pub fn stop_ocr_on_shutdown(on_signal: impl FnOnce() + Send + 'static) -> io::Result<()> {
     install_shutdown_handlers()?;
@@ -146,7 +160,8 @@ pub fn stop_ocr_on_shutdown(on_signal: impl FnOnce() + Send + 'static) -> io::Re
 
 /// Ends the process after a shutdown signal: cancels every OCR run (each running
 /// child is killed with its group, none starts), waits until no OCR child is left
-/// (at most [`OCR_STOP_GRACE`]) and ends the process BY the signal that arrived:
+/// (at most [`OCR_STOP_GRACE`]; a second signal ends the wait at once, after a
+/// best-effort kill of every OCR group) and ends the process BY the last signal that arrived:
 /// the default action is restored and the signal raised again, so the parent sees
 /// death by SIGINT or SIGTERM exactly as it does for Go, which has no handler for
 /// `symdesk mcp` (`testdata/port/cli/signals-process.json`, `mcp_idle_sigterm`).
@@ -155,6 +170,12 @@ fn exit_after_shutdown() -> ! {
     symdesk_ingest::ocr::abort_all();
     let until = std::time::Instant::now() + OCR_STOP_GRACE;
     while symdesk_ingest::ocr::children_running() > 0 && std::time::Instant::now() < until {
+        if SIGNALS.load(Ordering::SeqCst) > 1 {
+            // The user asked again: stop waiting. The groups are killed from here
+            // rather than by their runs, which may be slow to notice.
+            symdesk_ingest::ocr::kill_all_groups();
+            break;
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
     die_by_signal(LAST_SIGNAL.load(Ordering::SeqCst))
@@ -168,6 +189,16 @@ pub fn exit_if_shutdown_requested() {
         exit_after_shutdown();
     }
 }
+
+/// Non-Unix builds have no signals to handle: nothing to install.
+#[cfg(not(unix))]
+pub fn stop_ocr_on_shutdown(_on_signal: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    Ok(())
+}
+
+/// Non-Unix builds have no shutdown signal.
+#[cfg(not(unix))]
+pub fn exit_if_shutdown_requested() {}
 
 /// Terminates the process the way a failed write to descriptor 1 or 2 does in
 /// Go: default `SIGPIPE` action, no output, signal exit status.

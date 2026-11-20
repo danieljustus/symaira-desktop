@@ -136,6 +136,13 @@ fn create_private_dir(directory: &Path) -> Result<(), SidecarError> {
 /// the other is still about to rename it (`ENOENT` on the second rename). The
 /// process id and a per-process counter keep names apart, the instant keeps
 /// them readable, and `create_new` refuses to reuse a leftover file.
+///
+/// A write that fails removes its own temporary file. A process killed between
+/// the create and the rename leaves `.metadata-<pid>-<n>-<ns>.tmp` behind: each
+/// name is used once, so such leftovers are not overwritten and accumulate (the
+/// former fixed name was reused). They are never read and hold one metadata
+/// record (a few hundred bytes); nothing sweeps them, and one that is found can
+/// be deleted by hand once no `symdesk` process is running.
 fn write_private_file(
     directory: &Path,
     last_used: SystemTime,

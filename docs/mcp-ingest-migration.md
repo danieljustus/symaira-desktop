@@ -36,13 +36,13 @@ symdesk keys.
 | `delete_rule` | `delete_rule` = `desk_rules_delete` | `--allow-write` | present (alias) | `id`, or the legacy `rule_id` (integer) |
 | `import_paperless` | `import_paperless` | `--allow-write` | **added** (declared addition) | `since`, `limit`, `ids`, `preserve_storage_paths`, `dry_run`, `deadline_seconds` (new). `base_url`, `token`, `vault_path`, `archive_path`, `db_path`, `report_path` are refused, see below |
 | `ingest_file` | `ingest_file` = `desk_ingest` | `--allow-write` | present (alias) | `source_path`, or the legacy `path`; presets `category`, `tags`, `correspondent`, `document_type`; `vault_path` and `archive_path` only when they name the configured vault and archive, otherwise refused |
-| `list_jobs` | `list_jobs` = `desk_ingest_jobs` | both modes | present (alias) | the legacy `limit` (a positive value caps the list; absent or 0 lists all jobs). The canonical `desk_ingest_jobs` keeps its first page of 100 |
+| `list_jobs` | `list_jobs` = `desk_ingest_jobs` | both modes | present (alias) | the legacy `limit` (a positive value caps the list; absent or 0 lists all jobs; a value that is not an integer is a tool error, as in Go). The canonical `desk_ingest_jobs` keeps its first page of 100 |
 | `list_rules` | `list_rules` = `desk_rules_list` | both modes | present (alias) | none |
-| `merge_pdf` | `merge_pdf` = `desk_merge_pdf` | `--allow-write` | present (alias) | current arguments (legacy not compared): `inputs`, `output`; needs `qpdf` on `PATH` |
+| `merge_pdf` | `merge_pdf` = `desk_merge_pdf` | `--allow-write` | present (alias) | `inputs` or the legacy `input_paths` (at least two); `output` or the legacy `output_path`; the legacy `ingest`; a call with a legacy name keeps its paths in the vault; needs `qpdf` on `PATH` |
 | `reocr` | `reocr` = `desk_ingest_reocr` | `--allow-write` | present (alias) | `document_id`, `source`, `archive_path`; the legacy `lang` (Tesseract language, e.g. `deu+eng`) is honoured; `vault_path` must name the configured vault |
 | `retry_job` | `retry_job` = `desk_ingest_retry` | `--allow-write` | present (alias) | `id` (string), or the legacy `job_id` (integer) |
-| `rotate_pdf` | `rotate_pdf` = `desk_rotate_pdf` | `--allow-write` | present (alias) | current arguments (legacy not compared): `input`, `output`, `degrees`, `pages`; needs `qpdf` |
-| `split_pdf` | `split_pdf` = `desk_split_pdf` | `--allow-write` | present (alias) | current arguments (legacy not compared): `input`, `at`, `output_dir`; needs `qpdf` on `PATH` |
+| `rotate_pdf` | `rotate_pdf` = `desk_rotate_pdf` | `--allow-write` | present (alias) | `input` or the legacy `input_path`; `output` or the legacy `output_path`; `degrees`, `pages`; the legacy `ingest`; a call with a legacy name keeps its paths in the vault; needs `qpdf` |
+| `split_pdf` | `split_pdf` = `desk_split_pdf` | `--allow-write` | present (alias) | `input` or the legacy `input_path`; `at` or the legacy `split_at`; `output_dir` (a legacy call without it writes `<input>.parts`); the legacy `ingest`; a call with a legacy name keeps its paths in the vault; needs `pdfinfo` and `qpdf` on `PATH` |
 | `start_watch` | — | never | **omitted on purpose** | see below |
 | `stop_watch` | — | never | **omitted on purpose** | see below |
 
@@ -51,12 +51,22 @@ error that names both keys; the same value twice is accepted. An unknown key is
 ignored, as before.
 
 The legacy argument lists come from the `symingest` MCP source recovered from git
-history (`c4ca325a3:ingest/internal/mcp/mcp.go`, ten tools; the three PDF tools
-were registered from a file that is not in that snapshot, so their legacy
-arguments are not compared here). In read-only mode every write tool is absent
-from `tools/list` and `tools/call` answers `-32601 Unknown tool: <name>`.
+history (`c4ca325a3:ingest/internal/mcp/mcp.go`, ten tools). The three PDF tools are
+registered in `ingest/internal/mcp/pdf_tools.go`, recovered from
+`197b49d1a^:ingest/internal/mcp/pdf_tools.go` (copy with the schemas:
+`evidence/symaira/umbau-2026-11/d7/go-pdf_tools.go.txt`). In read-only mode every
+write tool is absent from `tools/list` and `tools/call` answers
+`-32601 Unknown tool: <name>`.
 
-### Response envelopes (I5): what differs from `symingest`
+**PDF names.** Go accepted any path for the PDF tools. A call that uses a legacy
+name (`input_path`, `split_at`, `input_paths`, `output_path`, or the flag `ingest`,
+or a legacy tool name) keeps its input and output inside the configured vault: a
+path outside it is a tool error, and a link inside the vault that leads out is
+refused, because the location is judged after links are followed. A call with only
+the symdesk names is not restricted, as before. Without `output_dir` a legacy
+`split_pdf` writes `<input without extension>.parts`, as Go did.
+
+### Response envelopes: what differs from `symingest`
 
 The alias names call the same handler as the canonical symdesk tool, so the
 answers are symdesk's. Field table, from the handlers in
@@ -71,9 +81,10 @@ answers are symdesk's. Field table, from the handlers in
 | `add_rule` | `{"status": "success", "rule": {...}}` | `{"rule": {...}, "schema_version": 1}` | No `status`; `schema_version` added. |
 | `list_rules` | `{"status": "success", "rules": [...]}` | `{"rules": [...], "schema_version": 1}` | No `status`; `schema_version` added. |
 | `reocr` | `{schema_version, status, document_id, job_id, output_path}` | the same keys; `status` is `completed`, `already_running` or `failed` | None in the success answer. Not-found and missing-original come back as `failed` with `error.code`, as Go does. |
+| `split_pdf`, `merge_pdf`, `rotate_pdf` | `{status, output_paths, ingested_paths}`; `ingested_paths` is `[]` without `ingest` | `{"parts": [...]}` (split) or `{"output": "..."}` (merge, rotate); `ingested_paths` only with `ingest: true` | No `status` and no `output_paths`; the answer names the outputs under the symdesk keys. |
 | `import_paperless` | `{status, imported, skipped, failed, total}` (plus `selected_ids`, `audit`, `report_path`) | the same, plus `interrupted` and `reason` when the call stopped early, and `warnings` when present | `report_path` is not served (use `symdesk paperless migrate` for a report). |
 
-`status: "success"` with `failed > 0` is kept from Go on purpose (M4): a partial
+`status: "success"` with `failed > 0` is kept from Go on purpose: a partial
 import is reported in the counts, not in the status. A stopped call also answers
 `status: "success"`, with `interrupted: true` (see the import section).
 
@@ -93,20 +104,25 @@ integers or a comma-separated string, at most 1000), `preserve_storage_paths`,
 `{"status":"success","imported":N,"skipped":N,"failed":N,"total":N}`, plus
 `selected_ids` (bounded runs), `audit` and `warnings` when present.
 
-**Bounded runtime (I1).** A call ends at its deadline. `deadline_seconds` is an
-integer from 1 to 21600; absent or 0 means the default of 3600 seconds, and a larger
-or negative value is a tool error. When the deadline is reached, or when the server
-is cancelled (a write failed or the input could not be read), the answer is a
-success with the counts of what was imported so far, `"interrupted": true` and
-`"reason": "deadline"` or `"reason": "cancelled"`. The client checks the stop flag
-between pages of a listing, the importer between documents; a download in progress
-finishes or is cut off by its own bound (below).
+**Bounded runtime.** A call has a deadline. `deadline_seconds` is an integer from 1 to
+21600; absent or 0 means the default of 3600 seconds (`DEFAULT_DEADLINE_SECONDS`), and a
+larger or negative value is a tool error. The deadline is checked between the pages of a
+listing and between documents. A document already under way is not interrupted: it
+finishes, its download bounded at 600 seconds, body included (`DOWNLOAD_TIMEOUT`), and
+its OCR bounded at the time left to the deadline, but at least 60 seconds (`OCR_FLOOR`)
+and at most 600 seconds (`OCR_CEILING`). So a document that starts before the deadline
+can end up to 660 seconds after it: 600 seconds of download and the 60-second OCR floor.
+When the call stops early, the answer is a success with the counts of what was imported
+so far, `"interrupted": true` and `"reason": "deadline"` or `"reason": "cancelled"` (a
+write failed, the input could not be read, or the server cancelled the call). The OCR
+bound applies to the MCP import only; `symdesk paperless migrate` keeps its unbounded OCR.
 
 A rerun is idempotent: documents the earlier run recorded as imported are skipped
-(`skipped`), so the second call completes the import. A clean end of the input
-(EOF) does not cancel a running call: the server waits for it, and the deadline is
-what bounds it. A closed stdout ends the process by `SIGPIPE`, as Go does, so the
-import stops with it; the documents recorded before that stay recorded.
+(`skipped`), so the second call completes the import. A clean end of the input (EOF)
+does not cancel a running call: the server waits for it, and the deadline bounds it. A
+closed stdout ends the process by `SIGPIPE`, as Go does, so the import stops with it; the
+documents recorded before that stay recorded, and the download in progress stays as a
+temporary file until the next import removes it (see Temporary files).
 
 **Credential and endpoint are not arguments.** The legacy tool took `base_url` and
 `token` from the call. An agent that chooses both can send any secret the server
@@ -116,8 +132,9 @@ can resolve to a host of its choosing, so the server decides:
   `PAPERLESS_URL`. A `base_url` argument is accepted only when it names that same
   instance; anything else is refused before a request is made. Keys are matched
   case-insensitively, so `TOKEN` is refused like `token`.
-- **Next links (I2):** a `next` link the instance returns must have the same scheme,
-  host and port as the configured URL (the port is set to the configured one).
+- **Next links:** a `next` link the instance returns must have the same scheme and host
+  as the configured URL. Its port is not compared: the configured port replaces the
+  link's, as the frozen Go recording `testdata/port/ingest/paperless-http.json` requires.
   Anything else stops the import with an error before the link is requested, so the
   token is never sent to another origin. The client also pins ureq's
   `RedirectAuthHeaders::Never`, so a redirect does not carry the token either.
@@ -140,20 +157,36 @@ PAPERLESS_URL=https://paperless.example \
   symdesk --vault ~/Vault mcp --allow-write
 ```
 
-**Downloads (I3).** A document download has an overall bound of 600 seconds,
-body included (`DOWNLOAD_TIMEOUT` in `symdesk-ingest/src/paperless.rs`); the JSON
-requests keep their 30-second overall bound. An overall bound was chosen over a
+**Downloads.** A document download has an overall bound of 600 seconds, body included
+(`DOWNLOAD_TIMEOUT` in `symdesk-ingest/src/paperless.rs`); the JSON requests keep their
+30-second overall bound. An overall bound was chosen over a
 minimum transfer rate: a large original on a slow link can finish, and a stalled
 body cannot hold the call past 600 seconds.
 
-**Temporary files (M6).** The downloaded original is written to a temporary file
-under the system temporary directory (`std::env::temp_dir()`, i.e. `TMPDIR`; outside
-the vault), named `symingest-import-<stamp><ext>`, created with mode 0600 and removed
-when the import of that document ends (a guard removes it on drop). The CLI
-`paperless migrate` does the same.
-The "writes stay inside the vault" rule has this exception.
+**Temporary files.** The downloaded original is written to a temporary file under the
+system temporary directory (`std::env::temp_dir()`, i.e. `TMPDIR`; outside the vault),
+named `symingest-import-<digits>.tmp` (renamed to `.tmp.<extension>` once its type is
+known), created with mode 0600 and removed when the import of that document ends (a drop
+guard removes it). The CLI `paperless migrate` does the same. This is an exception to the
+"writes stay inside the vault" rule.
 
-**Output (M1).** Stdout carries only JSON-RPC frames; diagnostics go to stderr.
+A `SIGPIPE` ends the process without running the drop guards, so a download in progress
+can remain. At the start of each MCP import, `sweep_import_residue` removes the residue
+that matches that exact name shape, that is a regular file (a symbolic link is neither
+followed nor removed), that the current user owns, and that is older than the six-hour
+deadline cap. A younger file may belong to an import still running, and a foreign name is
+never touched. The sweep runs in the MCP import only; the CLI does not sweep, so a residue
+from a CLI run stays until an MCP import runs.
+
+Vault residue is not swept. The atomic note writer creates `<note>.md.tmp-<digits>` next
+to the note and renames it, so a kill between those steps leaves that file in the note
+directory. The name is derived from the note's, so a user file of the same shape cannot be
+told apart without walking the whole vault. The notes themselves are never half-written. A
+kill between the note's rename and the import-state write leaves a note without a state
+row; a rerun then writes `<base>-2.md` unless the store's content-hash dedupe catches it.
+That dedupe has not been verified.
+
+**Output.** Stdout carries only JSON-RPC frames; diagnostics go to stderr.
 The importer's progress output is dropped in the MCP call. Other components (OCR,
 file-type detection) may still write diagnostics to stderr.
 
@@ -198,6 +231,10 @@ more tests per tool:
   and `list_rules` and refuses the other write tools with `-32601`; annotations.
 - legacy argument names end to end (`legacy_*`): `path`, `job_id`, `rule_id`,
   `limit`, `lang`, `vault_path`; the presets; a disagreeing pair is a tool error.
+- the PDF names (`legacy_pdf_*`, `legacy_split_pdf_*`): `input_path`, `split_at`,
+  `input_paths`, `output_path`, `ingest`, the default `<input>.parts` directory, the vault
+  containment (including a link inside the vault that leads out) and the disagreeing
+  pairs.
 - per tool: `add_rule`, `delete_rule`, `list_rules`, `ingest_file`, `list_jobs`,
   `retry_job`, `reocr`, `split_pdf`, `merge_pdf`, `rotate_pdf` (the PDF tests run
   the real qpdf when installed and otherwise assert the missing-tool error),
@@ -211,6 +248,26 @@ more tests per tool:
 loopback fakes: `next` links on another host or scheme are not followed and carry
 no token; the CLI `paperless migrate` refuses the same link; a trickling download
 is cut off by its bound.
+
+`crates/symdesk-cli/src/mcp/serve_tests.rs`: `serve_io`-level tests of an import. A fatal
+read error, and separately a non-EPIPE write error, during an import: the import stops at
+its next check and answers `interrupted` with `reason: "cancelled"`. The residue of killed
+imports is removed at the start of the next import, while links and foreign names stay. An
+OCR that never returns is killed at the one-minute floor of the budget, through the real
+process runner with a fake `tesseract` on `PATH`. The import takes its endpoint from the
+environment, which a unit test cannot set, so each body runs in a child copy of the test
+binary.
+
+`crates/symdesk-ingest/tests/mcp_ocr_bound.rs`: the OCR budget of the pipeline (an OCR that
+does not return is stopped at its budget) and the budget's bounds (between one and ten
+minutes).
+
+`crates/symdesk-ingest/src/paperless_run.rs` (`residue_tests`): the residue name shape and
+the sweep's rules (age, regular file, owner, symbolic links, foreign names).
+
+`crates/symdesk-cli/src/mcp/paperless_tool.rs` (unit tests): a panicking import releases
+the call without waiting for the deadline; the default bounds (3600-second default
+deadline, 21600-second cap, 600-second download bound) are pinned.
 
 The declared-additions layer is covered by `mcp_additions.rs` (inline definition
 rules, literal byte pin of the `import_paperless` definition).

@@ -57,7 +57,7 @@ struct CompanionToolsView: View {
             Text("Companion Tools")
                 .symairaText(.title)
 
-            Text("Optional tools that extend SymDesk with search, memory, and OCR capabilities. Install them with one click.")
+            Text("Optional companion tools that extend SymDesk. Search, memory and OCR are built in; install the rest with one click.")
                 .symairaText(.secondary)
         }
     }

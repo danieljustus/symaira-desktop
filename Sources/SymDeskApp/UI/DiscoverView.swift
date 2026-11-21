@@ -43,10 +43,11 @@ struct DiscoverView: View {
 
     @State private var exploredIDs: Set<String> = []
     @State private var doctorReport: DoctorReport?
+    @State private var memoryStatus: MemoryStatus?
     @State private var isLoadingDoctor = true
 
     private var allCards: [DiscoverCard] {
-        DiscoverCardCatalog.allCards(doctorReport: doctorReport)
+        DiscoverCardCatalog.allCards(doctorReport: doctorReport, memoryStatus: memoryStatus)
     }
 
     private var totalCards: Int { allCards.count }
@@ -193,12 +194,15 @@ struct DiscoverView: View {
         } catch {
             doctorReport = nil
         }
+        // A `symdesk` that predates `memory status` fails here; the card then
+        // says the state is unknown instead of guessing.
+        memoryStatus = try? await core.memoryStatus()
         isLoadingDoctor = false
     }
     
     private func isToolInstallURL(_ url: URL) -> Bool {
         let str = url.absoluteString
-        return str.contains("symaira-seek") || str.contains("symaira-memory") || str.contains("symaira-ingest")
+        return str.contains("symaira-seek") || str.contains("symaira-ingest")
     }
 }
 
@@ -252,7 +256,7 @@ private struct DiscoverCardView: View {
 // MARK: - Card Catalog
 
 enum DiscoverCardCatalog {
-    static func allCards(doctorReport: DoctorReport?) -> [DiscoverCard] {
+    static func allCards(doctorReport: DoctorReport?, memoryStatus: MemoryStatus?) -> [DiscoverCard] {
         var cards: [DiscoverCard] = []
 
         // ── Find & search ──────────────────────────────────
@@ -390,9 +394,7 @@ enum DiscoverCardCatalog {
         ))
 
         // ── Composition / upgrade cards (reflect live doctor status) ──
-        if let report = doctorReport {
-            let toolStatus = report.tools
-
+        if doctorReport != nil {
             // Hybrid search ships inside SymDesk since the repo
             // consolidation, so this card describes a built-in capability
             // rather than something to install.
@@ -405,20 +407,73 @@ enum DiscoverCardCatalog {
                 actionLabel: "Built in",
                 action: .noop
             ))
-
-            cards.append(DiscoverCard(
-                id: "compose-symmemory",
-                group: .automateAgents,
-                title: "SymMemory (RAG/Graph)",
-                description: report.tools.isAvailable("symmemory")
-                    ? "SymMemory is installed — vector search and knowledge graph are active."
-                    : "SymMemory is not on PATH. Install it for RAG and graph capabilities.",
-                icon: report.tools.isAvailable("symmemory") ? .verified : .warning,
-                actionLabel: report.tools.isAvailable("symmemory") ? "Installed" : "Install",
-                action: report.tools.isAvailable("symmemory") ? .noop : .openDocs(URL(string: "https://github.com/danieljustus/symaira-memory") ?? URL(string: "https://apple.com")!)
-            ))
         }
 
+        // Memory is Brain's memory library inside `symdesk` (plan P4); it does
+        // not depend on the doctor report or on a separate program.
+        cards.append(memoryCard(for: memoryStatus))
+
         return cards
+    }
+
+    /// The memory card for `status`. `nil` is "not read": a `symdesk` that
+    /// predates `memory status`, or the call failed. Nothing here links to the
+    /// retired `symmemory` repository or tap.
+    static func memoryCard(for status: MemoryStatus?) -> DiscoverCard {
+        let brain = URL(string: "https://github.com/danieljustus/symaira-brain") ?? URL(string: "https://apple.com")!
+        let title = "Memory (RAG/Graph)"
+        guard let status else {
+            return DiscoverCard(
+                id: "memory",
+                group: .automateAgents,
+                title: title,
+                description: "The memory state could not be read from this symdesk. Update SymDesk to see it.",
+                icon: .help,
+                actionLabel: "Unknown",
+                action: .noop
+            )
+        }
+        switch status.kind {
+        case .embedded:
+            return DiscoverCard(
+                id: "memory",
+                group: .automateAgents,
+                title: title,
+                description: "Brain's memory is built into SymDesk and your Brain memory database is in use — nothing to install.",
+                icon: .verified,
+                actionLabel: "Built in",
+                action: .noop
+            )
+        case .process:
+            return DiscoverCard(
+                id: "memory",
+                group: .automateAgents,
+                title: title,
+                description: "Memory is served by the legacy symmemory program on your PATH. Brain's built-in memory takes over once Brain has created a memory.",
+                icon: .verified,
+                actionLabel: "Active",
+                action: .noop
+            )
+        case .needsUpdate:
+            return DiscoverCard(
+                id: "memory",
+                group: .automateAgents,
+                title: title,
+                description: "Your Brain memory was written by a newer Brain than this SymDesk understands. Update SymDesk to use it; everything else keeps working.",
+                icon: .warning,
+                actionLabel: "Needs update",
+                action: .noop
+            )
+        case .unavailable:
+            return DiscoverCard(
+                id: "memory",
+                group: .automateAgents,
+                title: title,
+                description: "No memory yet. Symaira Brain keeps it; once Brain has created one, SymDesk uses it automatically. Everything else works without it.",
+                icon: .warning,
+                actionLabel: "About Brain",
+                action: .openDocs(brain)
+            )
+        }
     }
 }

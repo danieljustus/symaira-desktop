@@ -338,7 +338,11 @@ final class DeskCoreTests: XCTestCase {
         let payloadKeys = Set(payload.keys)
         let managedToolIDs = Set(DoctorReport.ToolAvailability.managedTools.map(\.id))
 
-        XCTAssertEqual(managedToolIDs, payloadKeys)
+        // Every installable companion is a key of the doctor payload. The
+        // payload still has `symmemory` (a recorded contract), but memory is
+        // no longer an installable companion (plan P4: it is built in).
+        XCTAssertTrue(managedToolIDs.isSubset(of: payloadKeys))
+        XCTAssertEqual(payloadKeys.subtracting(managedToolIDs), ["symmemory"])
         XCTAssertTrue(DoctorReport.ToolAvailability.managedTools.allSatisfy {
             availability.isAvailable($0.id)
         })

@@ -139,8 +139,12 @@ public struct DoctorReport: Codable, Sendable {
             }
         }
 
+        /// Separately installable companions. Memory is not one of them any
+        /// more: Brain's memory runs inside `symdesk` (see `MemoryStatus`), and
+        /// the archived `symmemory` tap is no longer offered. `doctor` still
+        /// reports a `symmemory` key (a recorded contract), so `ToolAvailability`
+        /// keeps decoding it.
         public static let managedTools: [ManagedTool] = [
-            ManagedTool(id: "symmemory", name: "SymMemory", tap: "danieljustus/tap/symmemory"),
             ManagedTool(id: "symvault", name: "SymVault", tap: "danieljustus/tap/symvault"),
             ManagedTool(id: "symbrowse", name: "SymBrowse", tap: "danieljustus/tap/symbrowse"),
         ]

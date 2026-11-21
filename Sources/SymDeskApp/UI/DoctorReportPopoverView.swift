@@ -26,7 +26,6 @@ struct DoctorReportPopoverView: View {
                     Divider().overlay(SymairaTokens.line)
                     Text("Tools:").symairaText(.secondary)
                     VStack(alignment: .leading, spacing: 4) {
-                        toolRow("symmemory", report: report)
                         toolRow("symvault", report: report)
                         toolRow("symbrowse", report: report)
                     }

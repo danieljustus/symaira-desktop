@@ -258,7 +258,7 @@ jobs:
           fi
           python brain/scripts/rust-release/package.py archive --version "$VERSION" \
             --os "${{ matrix.os }}" --arch "${{ matrix.arch }}" \
-            --rust brain/target/release/symbrain --out "$RUNNER_TEMP/dist" "${extra[@]}"
+            --rust target/release/symbrain --out "$RUNNER_TEMP/dist" "${extra[@]}"
           python brain/scripts/rust-release/package.py archive --version "$VERSION" \
             --os "${{ matrix.os }}" --arch "${{ matrix.arch }}" --product symbrowse \
             --rust brain/browse/target/release/symbrowse --out "$RUNNER_TEMP/dist"

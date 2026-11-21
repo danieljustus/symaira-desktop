@@ -13,11 +13,12 @@ place that spells the version must move together:
 
 Sites (see SITES): the Desktop and Brain `MARKETING_VERSION` entries in
 project.yml and the tracked Xcode projects, the Home Assistant add-on config,
-the README version lines, Brain's `[workspace.package]` version with its
-internal path-dependency pins, the literal in `brain/rust/symaira-cutover`, the
-exact `=x.y.z` pin in symbrowse-cli, the pin in `brain/fuzz`, and the matching
-`Cargo.lock` entries of the Brain workspace crates. Desktop's own crates stay at
-`0.0.0` (binaries take their version from SYMDESK_VERSION/SYMBRAIN_VERSION/
+the README version lines, the root `[workspace.package]` version (only the
+Brain crates inherit it) with the internal path-dependency pins of the Brain
+crates, the literal in `brain/rust/symaira-cutover`, the exact `=x.y.z` pin in
+symbrowse-cli, the pin in `brain/fuzz`, and the matching entries of the Brain
+crates in the root `Cargo.lock` and the nested workspaces' locks. Desktop's own
+crates stay at `0.0.0` (also in the shared root `Cargo.lock`) (binaries take their version from SYMDESK_VERSION/SYMBRAIN_VERSION/
 SYMBROWSE_VERSION at build time), so no Desktop Cargo file is touched.
 
 The tool is stdlib-only, rewrites a file only when its content changes and
@@ -61,7 +62,7 @@ SITES: tuple[Site, ...] = (
     _site("README.md", rf"(^IOS_VERSION=)({VALUE})( \\$)", 1, "README iOS build example"),
     _site("README.md", rf'("tool":"symdesk","version":")({VALUE})(")', 1, "README version JSON sample"),
     # --- Brain -----------------------------------------------------------
-    _site("brain/Cargo.toml", rf'(^\[workspace\.package\]\nversion = ")({VALUE})(")', 1, "Brain [workspace.package] version"),
+    _site("Cargo.toml", rf'(^\[workspace\.package\]\n(?:#[^\n]*\n)*version = ")({VALUE})(")', 1, "Brain [workspace.package] version (root workspace)"),
     _site("brain/rust/symaira-cutover/Cargo.toml", rf'(^\[package\]\nname = "symaira-cutover"\n(?:[a-z-]+ = [^\n]*\n)*?version = ")({VALUE})(")', 1, "symaira-cutover own literal"),
     _site("brain/browse/crates/symbrowse-cli/Cargo.toml", rf'(symaira-cutover = \{{ path = "[^"]+", version = "=)({VALUE})(" \}})', 1, "symbrowse-cli exact pin on symaira-cutover"),
     _site("brain/fuzz/Cargo.toml", rf'(^symbrain-mcp = \{{ version = ")({VALUE})(", path = "\.\./rust/symbrain-mcp" \}})', 1, "brain/fuzz pin"),
@@ -69,33 +70,34 @@ SITES: tuple[Site, ...] = (
     _site("brain/SymBrain.xcodeproj/project.pbxproj", rf"(MARKETING_VERSION = )({VALUE})(;)", 4, "tracked Brain Xcode project (retired in stage 3)"),
     _site("brain/README.md", rf"(\*\*Status:\*\* `v)({VALUE})(` released)", 1, "Brain README status line"),
 )
-# The 19 internal path-dependency pins of the Brain workspace are matched by one
+# The 19 internal path-dependency pins of the Brain crates are matched by one
 # rule instead of one literal per crate.
-PIN_PATH = "brain/Cargo.toml"
-PIN_PATTERN = re.compile(rf'(^[a-z][a-z0-9-]* = \{{ version = ")({VALUE})(", path = "rust/[a-z-]+" \}})', re.M)
+PIN_PATH = "Cargo.toml"
+PIN_PATTERN = re.compile(rf'(^[a-z][a-z0-9-]* = \{{ version = ")({VALUE})(", path = "brain/rust/[a-z-]+" \}})', re.M)
+# Brain's crates are members of the root workspace; the root lock holds them next
+# to Desktop's crates (which keep 0.0.0). The nested workspaces keep their own.
+ROOT_LOCK = "Cargo.lock"
 LOCKS = (
-    "brain/Cargo.lock",
+    ROOT_LOCK,
     "brain/browse/Cargo.lock",
     "brain/fuzz/Cargo.lock",
     "brain/browse/fuzz/Cargo.lock",
 )
-WORKSPACE_MANIFEST = "brain/Cargo.toml"
+BRAIN_CRATES_GLOB = "brain/rust/*/Cargo.toml"
 LOCK_PACKAGE = re.compile(r'(\[\[package\]\]\nname = ")([^"]+)("\nversion = ")([^"]+)(")(\n(?:(?!\[\[package\]\])[^\n]*\n?)*)')
 
 
 def workspace_crates(root: Path) -> set[str]:
-    """Package names of Brain's own workspace crates (the path crates in the locks)."""
-    text = (root / WORKSPACE_MANIFEST).read_text(encoding="utf-8")
-    members = re.search(r"^members = \[(.*?)\]", text, re.M | re.S)
-    if not members:
-        raise SystemExit(f"{WORKSPACE_MANIFEST}: no workspace members")
+    """Package names of Brain's own crates (the path crates in the locks)."""
     names = set()
-    for member in re.findall(r'"([^"]+)"', members.group(1)):
-        manifest = (root / "brain" / member / "Cargo.toml").read_text(encoding="utf-8")
+    for manifest_path in sorted(root.glob(BRAIN_CRATES_GLOB)):
+        manifest = manifest_path.read_text(encoding="utf-8")
         name = re.search(r'^\[package\]\nname = "([^"]+)"', manifest, re.M)
         if not name:
-            raise SystemExit(f"brain/{member}/Cargo.toml: no [package] name")
+            raise SystemExit(f"{manifest_path.relative_to(root)}: no [package] name")
         names.add(name.group(1))
+    if not names:
+        raise SystemExit(f"{BRAIN_CRATES_GLOB}: no Brain crates found")
     return names
 
 
@@ -157,9 +159,9 @@ def apply(root: Path, version: str, write: bool) -> dict[str, list[str]]:
         found[f"{lock} :: workspace crate entries"] = seen
     # Locks must carry the same number of entries as the manifest declares: the
     # root lock holds every workspace crate, the others only those they depend on.
-    if len(found["brain/Cargo.lock :: workspace crate entries"]) != len(names):
-        problems.append(f"brain/Cargo.lock: expected {len(names)} workspace crate entries, found "
-                        f"{len(found['brain/Cargo.lock :: workspace crate entries'])}")
+    if len(found[f"{ROOT_LOCK} :: workspace crate entries"]) != len(names):
+        problems.append(f"{ROOT_LOCK}: expected {len(names)} workspace crate entries, found "
+                        f"{len(found[f'{ROOT_LOCK} :: workspace crate entries'])}")
 
     if problems:
         raise SystemExit("set_version: " + "; ".join(problems))
@@ -171,7 +173,8 @@ def apply(root: Path, version: str, write: bool) -> dict[str, list[str]]:
 
 
 def group_of(label: str) -> str:
-    return "brain" if label.startswith("brain/") else "desktop"
+    # The root Cargo.toml/Cargo.lock sites are the Brain crates' version, not Desktop's.
+    return "brain" if label.startswith(("brain/", "Cargo.toml ::", "Cargo.lock ::")) else "desktop"
 
 
 def stale_sites(root: Path, version: str, group: str = "all") -> list[str]:

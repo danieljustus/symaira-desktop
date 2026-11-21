@@ -102,7 +102,7 @@ ingest-ocr-differential:
 .PHONY: ingest-differential
 ingest-differential: ingest-queue-differential ingest-store-differential ingest-extraction-differential ingest-structured-differential ingest-magika-differential ingest-pipeline-differential ingest-barcode-differential ingest-vlm-differential ingest-paperless-run-differential ingest-paperless-verify-differential ingest-notion-report-differential ingest-mail-differential ingest-watcher-differential ingest-ocr-differential notion-import-differential paperless-mapping-differential paperless-state-differential paperless-export-differential paperless-http-differential
 
-.PHONY: rust-miri rust-unsafe-inventory build clean core-differential docker-build font-guard frontmatter-write-differential mcp-differential port-contract release-signing-guard representative-differential rust-build rust-check rust-coverage rust-features rust-fuzz-smoke rust-gates rust-lint rust-security rust-test rust-version-contract room-journal-differential sidecar-differential sidecar-metadata-differential symroom-differential vault-history-differential vault-read-differential vault-retention-differential vault-write-differential
+.PHONY: rust-miri rust-release-panic-check rust-unsafe-inventory build clean core-differential docker-build font-guard frontmatter-write-differential mcp-differential port-contract release-signing-guard representative-differential rust-build rust-check rust-coverage rust-features rust-fuzz-smoke rust-gates rust-lint rust-security rust-test rust-version-contract room-journal-differential sidecar-differential sidecar-metadata-differential symroom-differential vault-history-differential vault-read-differential vault-retention-differential vault-write-differential
 
 .PHONY: retention-state-differential
 .PHONY: source-differential
@@ -208,6 +208,18 @@ RUST_TARGET_DIR ?= $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 # using it for the differential binary path below.
 ifneq ($(origin CARGO_TARGET_DIR),undefined)
 export CARGO_TARGET_DIR
+endif
+# Brain's crates are members of this workspace (docs/one-core/plan.md P6). Two of
+# their tests (symbrain-audit raw, symbrain-cli setup_source_layout) require an
+# external runtime root on local macOS runs; brain/scripts/run-external-env.sh
+# sets the same default for `make -C brain`. CI and other hosts do not need it.
+ifeq ($(shell uname -s),Darwin)
+ifeq ($(strip $(CI)),)
+ifneq ($(wildcard /Volumes/1TB_NVMe_SN850X),)
+export SYMAIRA_EXTERNAL_RUNTIME_ROOT ?= /Volumes/1TB_NVMe_SN850X/Dev/tmp/symbrain/run
+$(shell mkdir -p "$(SYMAIRA_EXTERNAL_RUNTIME_ROOT)")
+endif
+endif
 endif
 RUST_NIGHTLY ?= nightly-2026-09-03
 FUZZ_RUNS ?= 10000
@@ -1150,10 +1162,12 @@ rust-miri:
 rust-version-contract:
 	$(CARGO) test -p symdesk-cli --locked --test version
 	$(CARGO) test -p symroom-cli --locked --test version
-	SYMDESK_VERSION=0.12.2 SYMROOM_VERSION=0.12.2 $(CARGO) build --release --workspace --locked
+	SYMDESK_VERSION=0.12.2 SYMROOM_VERSION=0.12.2 SYMBRAIN_VERSION=0.12.2 $(CARGO) build --release --workspace --locked
 	test "$$("$(RUST_TARGET_DIR)/release/symdesk" version --json)" = '{"tool":"symdesk","version":"0.12.2","schema_version":1}'
 	test "$$("$(RUST_TARGET_DIR)/release/symroom" version --json)" = '{"tool":"symroom","version":"0.12.2","schema_version":1}'
 	test "$$("$(RUST_TARGET_DIR)/release/symdesk" room version --json)" = '{"tool":"symroom","version":"0.12.2","schema_version":1}'
+	test "$$("$(RUST_TARGET_DIR)/release/symbrain" version --json)" = '{"tool":"symbrain","version":"0.12.2","schema_version":1}'
+	test "$$("$(RUST_TARGET_DIR)/release/symguard" version --json)" = '{"tool":"symguard","version":"0.12.2","schema_version":1}'
 
 rust-fuzz-smoke:
 	$(CARGO) +$(RUST_NIGHTLY) fuzz run frontmatter -- -runs=$(FUZZ_RUNS) -max_len=65536
@@ -1170,7 +1184,14 @@ native-record:
 	@python3 scripts/rust-port/native-record.py --binary "$(RUST_TARGET_DIR)/release/symdesk" \
 		--expected-version "$(if $(VERSION),$(VERSION),(devel))" --temp-root "$(NATIVE_RECORD_TEMP_ROOT)"
 
-rust-gates: rust-check rust-lint rust-test rust-features rust-coverage rust-security rust-unsafe-inventory rust-version-contract
+# Brain's MCP loop answers a handler panic with a JSON-RPC internal error through
+# catch_unwind, which only works while panics unwind. The joined release profile
+# has no `panic = "abort"` (docs/one-core/plan.md D2); this builds the test
+# server in the RELEASE profile and fails if a handler panic kills it.
+rust-release-panic-check:
+	$(CARGO) test --release -p symbrain-mcp --features test-panicmcp --test release_panic_unwind --locked
+
+rust-gates: rust-check rust-lint rust-test rust-features rust-coverage rust-security rust-unsafe-inventory rust-version-contract rust-release-panic-check
 
 clean:
 	$(CARGO) clean

@@ -1,10 +1,19 @@
 version: 2
 updates:
+  # The root Cargo workspace holds Desktop's and Brain's crates (brain/rust/*,
+  # docs/one-core/plan.md P6) with one Cargo.lock.
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
+    ignore:
+      # rusqlite =0.41.1 / libsqlite3-sys 0.39.1 must equal the CoreKit
+      # `symaira-core-sqlite` pin: two rusqlite versions cannot link
+      # libsqlite3-sys in one graph. Bump both together with the CoreKit pin,
+      # not on their own. Remove after CoreKit moves (plan D5).
+      - dependency-name: "rusqlite"
+      - dependency-name: "libsqlite3-sys"
     # Own library: report a CoreKit release at once instead of after the
     # default 3-day cooldown; third-party crates keep the cooldown.
     cooldown:
@@ -23,11 +32,10 @@ updates:
           - "symaira-core-*"
     open-pull-requests-limit: 10
 
-  # Brain (brain/) keeps its own Cargo workspaces: the root workspace, the
-  # Browse workspace and the two fuzz crates, each with its own Cargo.lock.
+  # Brain's crates now live in the root workspace above; what keeps its own
+  # Cargo workspace and Cargo.lock is the Browse workspace and the two fuzz crates.
   - package-ecosystem: "cargo"
     directories:
-      - "/brain"
       - "/brain/browse"
       - "/brain/fuzz"
       - "/brain/browse/fuzz"
@@ -38,10 +46,7 @@ updates:
       # The pinned CoreKit requires serde_json =1.0.151, so any newer version
       # fails to resolve. Remove after danieljustus/symaira-corekit#475.
       - dependency-name: "serde_json"
-      # Brain pins rusqlite =0.41.1 / libsqlite3-sys 0.39.1 to match the
-      # CoreKit `symaira-core-sqlite` pin so Brain and Desktop share one
-      # dependency graph (brain/Cargo.toml); bump both together with the
-      # CoreKit pin, not on their own. Remove after CoreKit moves.
+      # Same rusqlite/libsqlite3-sys hold as in the root entry above.
       - dependency-name: "rusqlite"
       - dependency-name: "libsqlite3-sys"
     cooldown:

@@ -41,7 +41,7 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          base="$(python3 -c 'import tomllib; print(tomllib.load(open("brain/Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          base="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           sha="$(git rev-parse HEAD)"
           {
             echo "version=${base}-candidate.${sha:0:12}"
@@ -173,7 +173,7 @@ jobs:
           fi
           python brain/scripts/rust-release/package.py archive --version "$VERSION" \
             --os "${{ matrix.os }}" --arch "${{ matrix.arch }}" \
-            --rust brain/target/release/symbrain --out "$RUNNER_TEMP/dist" "${extra[@]}"
+            --rust target/release/symbrain --out "$RUNNER_TEMP/dist" "${extra[@]}"
           python brain/scripts/rust-release/package.py archive --version "$VERSION" \
             --os "${{ matrix.os }}" --arch "${{ matrix.arch }}" --product symbrowse \
             --rust brain/browse/target/release/symbrowse --out "$RUNNER_TEMP/dist"

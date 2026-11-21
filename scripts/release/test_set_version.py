@@ -20,9 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def site_files() -> list[str]:
     files = {site.path for site in set_version.SITES} | {set_version.PIN_PATH, *set_version.LOCKS}
-    manifest = (ROOT / set_version.WORKSPACE_MANIFEST).read_text()
-    members = re.search(r"^members = \[(.*?)\]", manifest, re.M | re.S).group(1)
-    files |= {f"brain/{m}/Cargo.toml" for m in re.findall(r'"([^"]+)"', members)}
+    files |= {str(path.relative_to(ROOT)) for path in ROOT.glob(set_version.BRAIN_CRATES_GLOB)}
     return sorted(files)
 
 
@@ -66,23 +64,26 @@ class SetVersionTests(unittest.TestCase):
 
     def test_brain_workspace_pins_cutover_and_locks_follow(self):
         quiet_main(["--root", str(self.root), "9.8.7-rc.1"])
-        cargo = (self.root / "brain/Cargo.toml").read_text()
-        self.assertIn('[workspace.package]\nversion = "9.8.7-rc.1"', cargo)
-        self.assertEqual(len(re.findall(r'version = "9\.8\.7-rc\.1", path = "rust/', cargo)), 19)
+        cargo = (self.root / "Cargo.toml").read_text()
+        self.assertRegex(cargo, r'\[workspace\.package\]\n(?:#[^\n]*\n)*version = "9\.8\.7-rc\.1"')
+        self.assertEqual(len(re.findall(r'version = "9\.8\.7-rc\.1", path = "brain/rust/', cargo)), 19)
         self.assertIn('version = "=9.8.7-rc.1"', (self.root / "brain/browse/crates/symbrowse-cli/Cargo.toml").read_text())
         self.assertIn('version = "9.8.7-rc.1", path = "../rust/symbrain-mcp"', (self.root / "brain/fuzz/Cargo.toml").read_text())
-        lock = (self.root / "brain/Cargo.lock").read_text()
+        lock = (self.root / "Cargo.lock").read_text()
         names = set_version.workspace_crates(self.root)
         self.assertEqual(len(names), 20)
         for name in names:
             self.assertRegex(lock, rf'name = "{re.escape(name)}"\nversion = "9\.8\.7-rc\.1"')
+        # Desktop's crates share the root lock and keep their literal version.
+        for name in ("symdesk-cli", "symdesk-core", "symroom-cli"):
+            self.assertRegex(lock, rf'name = "{re.escape(name)}"\nversion = "0\.0\.0"')
 
     def test_registry_packages_keep_their_versions_in_the_locks(self):
-        before = (self.root / "brain/Cargo.lock").read_text()
+        before = (self.root / "Cargo.lock").read_text()
         registry = re.findall(r'name = "([^"]+)"\nversion = "([^"]+)"\nsource = ', before)
         self.assertTrue(registry)
         quiet_main(["--root", str(self.root), "9.8.7"])
-        after = (self.root / "brain/Cargo.lock").read_text()
+        after = (self.root / "Cargo.lock").read_text()
         self.assertEqual(registry, re.findall(r'name = "([^"]+)"\nversion = "([^"]+)"\nsource = ', after))
 
     def test_desktop_sites_and_readmes_follow(self):
@@ -104,7 +105,7 @@ class SetVersionTests(unittest.TestCase):
     def test_groups_can_be_checked_and_compared_separately(self):
         # the real tree is mid-transition: Desktop 0.13.x, Brain 0.16.x
         desktop = set_version.apply(self.root, "0.0.0", write=False)["project.yml :: Desktop app targets (SymDesk, SymDeskMobile, extensions)"][0]
-        brain = set_version.apply(self.root, "0.0.0", write=False)["brain/Cargo.toml :: Brain [workspace.package] version"][0]
+        brain = set_version.apply(self.root, "0.0.0", write=False)["Cargo.toml :: Brain [workspace.package] version (root workspace)"][0]
         self.assertEqual(quiet_main(["--root", str(self.root), "--check", "--group", "desktop", desktop]), 0)
         self.assertEqual(quiet_main(["--root", str(self.root), "--check", "--group", "brain", brain]), 0)
         self.assertNotEqual(quiet_main(["--root", str(self.root), "--check", "--group", "brain", desktop]), 0)

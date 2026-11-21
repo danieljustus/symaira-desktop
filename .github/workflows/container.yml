@@ -19,6 +19,7 @@ on:
       - Cargo.lock
       - rust-toolchain.toml
       - crates/**
+      - brain/rust/**
       - internal/**
       - scripts/release/container-smoke.sh
       - .github/workflows/container.yml

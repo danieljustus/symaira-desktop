@@ -168,7 +168,7 @@ jobs:
             ~/.cargo/.crates2.json
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-deny
-          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('brain/rust-toolchain.toml') }}-lock-${{ hashFiles('brain/Cargo.lock') }}-audit-0.22.2-deny-0.20.2
+          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('rust-toolchain.toml', 'brain/rust-toolchain.toml') }}-lock-${{ hashFiles('Cargo.lock') }}-audit-0.22.2-deny-0.20.2
 
       - name: Install pinned Rust audit tools
         shell: sh
@@ -213,7 +213,7 @@ jobs:
             ~/.cargo/.crates2.json
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-deny
-          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('brain/rust-toolchain.toml') }}-lock-${{ hashFiles('brain/Cargo.lock') }}-audit-0.22.2-deny-0.20.2
+          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('rust-toolchain.toml', 'brain/rust-toolchain.toml') }}-lock-${{ hashFiles('Cargo.lock') }}-audit-0.22.2-deny-0.20.2
 
       - name: Install pinned Rust audit tools
         shell: sh
@@ -298,7 +298,7 @@ jobs:
             ~/.cargo/.crates2.json
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-deny
-          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('brain/rust-toolchain.toml') }}-lock-${{ hashFiles('brain/Cargo.lock') }}-audit-0.22.2-deny-0.20.2
+          key: rust-quality-install-meta-v2-${{ runner.os }}-${{ runner.arch }}-toolchain-${{ hashFiles('rust-toolchain.toml', 'brain/rust-toolchain.toml') }}-lock-${{ hashFiles('Cargo.lock') }}-audit-0.22.2-deny-0.20.2
 
       - name: Install pinned Rust audit tools
         shell: sh
@@ -716,7 +716,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: rust-coverage-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('brain/rust-toolchain.toml', 'brain/Cargo.lock', 'brain/rust/coverage-policy.json') }}
+          key: rust-coverage-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'brain/rust-toolchain.toml', 'Cargo.lock', 'brain/rust/coverage-policy.json') }}
 
       - name: Install the pinned coverage tool
         run: cargo install cargo-llvm-cov --version 0.6.21 --locked
@@ -729,7 +729,7 @@ jobs:
 
       - name: Report the full denominator and per-crate diagnostics
         if: always()
-        run: python3 scripts/rust-coverage/report.py --report target/coverage/rust.json --summary target/coverage/summary.json --github-summary "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/rust-coverage/report.py --report ../target/coverage/rust.json --summary ../target/coverage/summary.json --github-summary "$GITHUB_STEP_SUMMARY"
 
       - name: Upload badge artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -745,7 +745,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-coverage-${{ github.sha }}
-          path: brain/target/coverage/*.json
+          path: target/coverage/*.json
           if-no-files-found: error
           retention-days: 14
 

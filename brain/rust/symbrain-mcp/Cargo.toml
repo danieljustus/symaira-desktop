@@ -7,6 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Builds the test-only `symbrain-panicmcp` binary used by tests/release_panic_unwind.rs.
+test-panicmcp = []
+
+[[bin]]
+name = "symbrain-panicmcp"
+path = "src/bin/panicmcp.rs"
+required-features = ["test-panicmcp"]
+test = false
+
 [dependencies]
 symbrain-core.workspace = true
 serde.workspace = true

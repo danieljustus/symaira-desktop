@@ -1,11 +1,16 @@
 [workspace]
-members = ["crates/symdesk-cli", "crates/symdesk-core", "crates/symdesk-index", "crates/symdesk-vault", "crates/symdesk-protocol", "crates/symroom-cli", "crates/symroom-core", "crates/symdesk-render", "crates/symdesk-contacts", "crates/symdesk-ingest", "crates/symdesk-service", "crates/symdesk-storage"]
-# brain/ is its own Cargo workspace (K1, P3). Excluding it keeps the path
-# dependency on brain/rust/symbrain-memory resolved against brain/Cargo.toml.
-exclude = ["brain"]
+members = ["crates/symdesk-cli", "crates/symdesk-core", "crates/symdesk-index", "crates/symdesk-vault", "crates/symdesk-protocol", "crates/symroom-cli", "crates/symroom-core", "crates/symdesk-render", "crates/symdesk-contacts", "crates/symdesk-ingest", "crates/symdesk-service", "crates/symdesk-storage", "brain/rust/*"]
 resolver = "3"
+# One workspace for Desktop and Brain (docs/one-core/plan.md P6). brain/browse
+# keeps its own workspace (pinned worker dependencies, panic = "abort") and the
+# cargo-fuzz crates keep their own lockfiles. brain/rust/test-support is a
+# shared source directory (include!d helper modules), not a crate.
+exclude = ["brain/browse", "brain/fuzz", "fuzz", "brain/rust/test-support"]
 
 [workspace.package]
+# Only crates that write `version.workspace = true` (the Brain crates) inherit
+# this; every Desktop crate keeps its literal version.
+version = "0.16.1"
 edition = "2024"
 rust-version = "1.98"
 license = "Apache-2.0"
@@ -24,12 +29,16 @@ regex = "=1.13.1"
 serde = { version = "=1.0.229", features = ["derive"] }
 # preserve_order is workspace-wide so crate-isolated and workspace builds
 # serialize identically: write json! literals in the exact Go output order.
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+# Brain output does not depend on it (P5: sorted at every serialisation
+# boundary; canary: crates/symdesk-core/tests/serde_json_order.rs).
+serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
 thiserror = "=2.0.20"
 time = { version = "=0.3.55", features = ["formatting", "large-dates", "local-offset", "macros", "parsing"] }
 toml = "=1.1.5"
 noyalib = "=0.0.60"
-rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }
+# Must equal the CoreKit `symaira-core-sqlite` pin: two rusqlite versions cannot
+# link libsqlite3-sys in one graph. Defaults stay on (Brain uses them).
+rusqlite = { version = "=0.41.1", features = ["bundled", "functions"] }
 unicode-general-category = "=1.1.0"
 unicode-segmentation = "=1.13.3"
 symdesk-core = { path = "crates/symdesk-core", version = "=0.0.0" }
@@ -49,7 +58,7 @@ sha2 = { version = "=0.11.1" }
 argon2 = { version = "=0.6.0", default-features = false, features = ["alloc"] }
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
 hex = { version = "=0.4.3" }
-cap-std = { version = "=4.0.3", default-features = false }
+cap-std = { version = "=4.0.3" }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "multipart", "query", "tokio"] }
 flate2 = "=1.1.11"
 httpdate = "=1.0.3"
@@ -63,6 +72,37 @@ hyper = { version = "=1.12.0", default-features = false, features = ["client", "
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "=1.16.0", features = ["std"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
+cap-fs-ext = "=4.0.3"
+fs2 = "=0.4.3"
+libc = "0.2.189"
+rustix = { version = "=1.1.6", features = ["fs", "process", "system"] }
+signal-hook = "=0.4.6"
+# Keep both consumers' YAML API while using the maintained YAML organization fork.
+serde_yaml_ng = { package = "yaml_serde", version = "=0.10.7" }
+tempfile = "3.27.0"
+# Exact pin: the version the Brain oracle checks (skills-config-toml) were sealed against.
+toml_edit = "=0.25.19"
+ureq = { version = "=3.4.1", default-features = false, features = ["rustls"] }
+symbrain-activity = { version = "0.16.1", path = "brain/rust/symbrain-activity" }
+symbrain-memory = { version = "0.16.1", path = "brain/rust/symbrain-memory" }
+symbrain-audit = { version = "0.16.1", path = "brain/rust/symbrain-audit" }
+symbrain-broker = { version = "0.16.1", path = "brain/rust/symbrain-broker" }
+symbrain-catalog = { version = "0.16.1", path = "brain/rust/symbrain-catalog" }
+symbrain-core = { version = "0.16.1", path = "brain/rust/symbrain-core" }
+symbrain-mcp = { version = "0.16.1", path = "brain/rust/symbrain-mcp" }
+symbrain-managed = { version = "0.16.1", path = "brain/rust/symbrain-managed" }
+symbrain-patterns = { version = "0.16.1", path = "brain/rust/symbrain-patterns" }
+symbrain-policy = { version = "0.16.1", path = "brain/rust/symbrain-policy" }
+symbrain-gateway = { version = "0.16.1", path = "brain/rust/symbrain-gateway" }
+symbrain-harness = { version = "0.16.1", path = "brain/rust/symbrain-harness" }
+symbrain-instructions = { version = "0.16.1", path = "brain/rust/symbrain-instructions" }
+symbrain-adapter = { version = "0.16.1", path = "brain/rust/symbrain-adapter" }
+symbrain-skills = { version = "0.16.1", path = "brain/rust/symbrain-skills" }
+symbrain-usage = { version = "0.16.1", path = "brain/rust/symbrain-usage" }
+symbrain-guard-core = { version = "0.16.1", path = "brain/rust/symbrain-guard-core" }
+symguard-cli = { version = "0.16.1", path = "brain/rust/symguard-cli" }
+symaira-cutover = { version = "0.16.1", path = "brain/rust/symaira-cutover" }
 
 # The layered Mermaid layout is quadratic-heavy; unoptimized it is ~100x
 # slower than release, which makes the debug test gate (draw_hostile_layout,
@@ -80,8 +120,10 @@ opt-level = 3
 [profile.dev.package.ed25519-dalek]
 opt-level = 3
 
+# No `panic = "abort"` (decision D2): Brain's MCP loop turns a handler panic into
+# a JSON-RPC error through catch_unwind, which abort would silently disable.
+# brain/browse keeps abort in its own workspace.
 [profile.release]
 codegen-units = 1
 lto = "thin"
-panic = "abort"
 strip = true

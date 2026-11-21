@@ -49,8 +49,25 @@ impl Fixture {
         path
     }
 
+    /// Workers are looked up beside the running `symbrain` first. In the joined
+    /// workspace `target/debug` also holds the real `symdesk`, which would
+    /// supersede the fixture's copies, so the built binary runs from a private
+    /// directory with nothing beside it. Other binaries (bundles) run as given.
+    fn isolated(&self, binary: &Path) -> PathBuf {
+        if binary != Path::new(env!("CARGO_BIN_EXE_symbrain")) {
+            return binary.to_path_buf();
+        }
+        let dir = self.root.path().join("gateway");
+        let copy = dir.join("symbrain");
+        if !copy.exists() {
+            fs::create_dir_all(&dir).unwrap();
+            fs::copy(binary, &copy).unwrap();
+        }
+        copy
+    }
+
     fn run(&self, binary: &Path, args: &[&str]) -> Output {
-        Command::new(binary)
+        Command::new(self.isolated(binary))
             .args(args)
             .env_clear()
             .envs(coverage::profile_environment())

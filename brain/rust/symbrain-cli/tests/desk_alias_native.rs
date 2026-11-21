@@ -144,14 +144,22 @@ impl Setup {
         path
     }
 
+    /// The real gateway, from a private copy: workers are looked up beside the
+    /// gateway binary first, and in the joined workspace `target/debug` also
+    /// holds the real `symdesk`, which would shadow the fake on `PATH`.
+    fn gateway(&self) -> PathBuf {
+        let dir = self.path("gateway");
+        let binary = dir.join("symbrain");
+        if !binary.exists() {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::copy(env!("CARGO_BIN_EXE_symbrain"), &binary).unwrap();
+        }
+        binary
+    }
+
     /// Runs the real gateway: `initialize`, `tools/list`, `tools/call` `desk_status`, EOF.
     fn run(&self, profile: &Path, path_env: &str) -> Output {
-        self.run_call(
-            Path::new(env!("CARGO_BIN_EXE_symbrain")),
-            profile,
-            path_env,
-            "{}",
-        )
+        self.run_call(&self.gateway(), profile, path_env, "{}")
     }
 
     /// Like [`Setup::run`], with the gateway `binary` and the `desk_status`
@@ -526,12 +534,7 @@ fn call_timeout_from_the_profile_reaches_the_worker_broker() {
     );
     let path_env = setup.path("bin").to_string_lossy().into_owned();
     let started = Instant::now();
-    let output = setup.run_call(
-        Path::new(env!("CARGO_BIN_EXE_symbrain")),
-        &profile,
-        &path_env,
-        r#"{"sleep":true}"#,
-    );
+    let output = setup.run_call(&setup.gateway(), &profile, &path_env, r#"{"sleep":true}"#);
     let elapsed = started.elapsed();
 
     assert!(output.status.success(), "{:?}", output.stderr);

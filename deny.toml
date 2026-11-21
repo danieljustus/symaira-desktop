@@ -3,6 +3,12 @@ all-features = true
 
 [advisories]
 unmaintained = "workspace"
+ignore = [
+  # RUSTSEC-2026-0543: `chrono` (a Brain dependency) is unmaintained and no fixed version exists.
+  # Tracked in issue #1091; remove this entry when chrono is migrated to `time`.
+  # Keep in sync with .cargo/audit.toml.
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fixed version; migrate to time (#1091)" },
+]
 
 [licenses]
 confidence-threshold = 0.8
@@ -101,6 +107,13 @@ allow = ["MPL-2.0"]
 name = "selectors"
 version = "=0.41.0"
 allow = ["MPL-2.0"]
+
+# libfuzzer-sys bundles LLVM's libFuzzer (NCSA). It is only linked into the
+# cargo-fuzz workspaces (brain/fuzz, fuzz), which are never built into a shipped
+# binary; they are checked separately with --manifest-path.
+[[licenses.exceptions]]
+name = "libfuzzer-sys"
+allow = ["NCSA"]
 
 # ZIP/PDF deflate backend, retaining the zlib notice in these exact releases.
 [[licenses.exceptions]]

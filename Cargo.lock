@@ -947,6 +947,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1137,6 +1147,15 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hkdf"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
+dependencies = [
+ "hmac",
+]
 
 [[package]]
 name = "hmac"
@@ -1629,6 +1648,12 @@ dependencies = [
  "pkg-config",
  "vcpkg",
 ]
+
+[[package]]
+name = "libyaml-rs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e126dda6f34391ab7b444f9922055facc83c07a910da3eb16f1e4d9c45dc777"
 
 [[package]]
 name = "linux-raw-sys"
@@ -2945,6 +2970,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49f7447afd772ca79ad17ae0a3972a6b0df0cb4b80990fd82707593e9e012a74"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3166,14 +3201,113 @@ dependencies = [
 ]
 
 [[package]]
+name = "symaira-cutover"
+version = "0.16.1"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "symbrain-activity"
 version = "0.16.1"
 dependencies = [
  "chrono",
  "serde",
+ "serde_json",
  "sha2",
  "symbrain-core",
+ "symbrain-patterns",
  "symbrain-policy",
+ "tempfile",
+]
+
+[[package]]
+name = "symbrain-adapter"
+version = "0.16.1"
+dependencies = [
+ "cap-fs-ext",
+ "cap-std",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "symbrain-harness",
+ "symbrain-instructions",
+ "tempfile",
+]
+
+[[package]]
+name = "symbrain-audit"
+version = "0.16.1"
+dependencies = [
+ "cap-fs-ext",
+ "cap-std",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2",
+ "symbrain-core",
+ "tempfile",
+]
+
+[[package]]
+name = "symbrain-broker"
+version = "0.16.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "symbrain-core",
+ "symbrain-managed",
+ "symbrain-mcp",
+ "tempfile",
+]
+
+[[package]]
+name = "symbrain-catalog"
+version = "0.16.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "symbrain-policy",
+]
+
+[[package]]
+name = "symbrain-cli"
+version = "0.16.1"
+dependencies = [
+ "chrono",
+ "flate2",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "signal-hook",
+ "symaira-cutover",
+ "symbrain-activity",
+ "symbrain-adapter",
+ "symbrain-audit",
+ "symbrain-broker",
+ "symbrain-core",
+ "symbrain-gateway",
+ "symbrain-guard-core",
+ "symbrain-harness",
+ "symbrain-instructions",
+ "symbrain-managed",
+ "symbrain-mcp",
+ "symbrain-memory",
+ "symbrain-patterns",
+ "symbrain-policy",
+ "symbrain-skills",
+ "symbrain-usage",
+ "symguard-cli",
+ "tempfile",
+ "toml_edit",
+ "ureq",
+ "yaml_serde",
 ]
 
 [[package]]
@@ -3185,6 +3319,99 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml_edit",
+]
+
+[[package]]
+name = "symbrain-gateway"
+version = "0.16.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "symbrain-activity",
+ "symbrain-audit",
+ "symbrain-broker",
+ "symbrain-catalog",
+ "symbrain-core",
+ "symbrain-harness",
+ "symbrain-mcp",
+ "symbrain-memory",
+ "symbrain-patterns",
+ "symbrain-policy",
+ "symbrain-skills",
+ "symbrain-usage",
+ "tempfile",
+]
+
+[[package]]
+name = "symbrain-guard-core"
+version = "0.16.1"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "getrandom 0.4.3",
+ "hkdf",
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2",
+ "symbrain-core",
+]
+
+[[package]]
+name = "symbrain-harness"
+version = "0.16.1"
+dependencies = [
+ "cap-fs-ext",
+ "cap-std",
+ "chrono",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "symbrain-core",
+ "tempfile",
+ "toml_edit",
+]
+
+[[package]]
+name = "symbrain-instructions"
+version = "0.16.1"
+dependencies = [
+ "ambient-authority",
+ "cap-fs-ext",
+ "cap-std",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "symbrain-managed"
+version = "0.16.1"
+dependencies = [
+ "chrono",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2",
+ "symbrain-core",
+ "tar",
+ "tempfile",
+ "ureq",
+ "zip",
+]
+
+[[package]]
+name = "symbrain-mcp"
+version = "0.16.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "symbrain-core",
 ]
 
 [[package]]
@@ -3215,6 +3442,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "symbrain-patterns"
+version = "0.16.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "symbrain-core",
+ "tempfile",
+]
+
+[[package]]
 name = "symbrain-policy"
 version = "0.16.1"
 dependencies = [
@@ -3223,6 +3461,49 @@ dependencies = [
  "symbrain-core",
  "tempfile",
  "toml_edit",
+]
+
+[[package]]
+name = "symbrain-skills"
+version = "0.16.1"
+dependencies = [
+ "ambient-authority",
+ "cap-fs-ext",
+ "cap-std",
+ "chrono",
+ "fs2",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "symbrain-core",
+ "symbrain-harness",
+ "tar",
+ "tempfile",
+ "toml_edit",
+ "yaml_serde",
+]
+
+[[package]]
+name = "symbrain-usage"
+version = "0.16.1"
+dependencies = [
+ "base64 0.23.1",
+ "cap-std",
+ "chrono",
+ "libc",
+ "regex",
+ "ring",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "symbrain-core",
+ "tempfile",
+ "toml_edit",
+ "ureq",
 ]
 
 [[package]]
@@ -3459,6 +3740,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "symguard-cli"
+version = "0.16.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "symaira-cutover",
+ "symbrain-audit",
+ "symbrain-core",
+ "symbrain-guard-core",
+ "tempfile",
+ "toml_edit",
+ "yaml_serde",
+]
+
+[[package]]
 name = "symroom-cli"
 version = "0.0.0"
 dependencies = [
@@ -3567,6 +3864,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8e1d1b10ced5ca923a1fcb8d03e96b8d3268065d724548c0211415ff6ac6bac4"
 dependencies = [
  "core-foundation-sys",
+ "libc",
+]
+
+[[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
  "libc",
 ]
 
@@ -3768,18 +4075,18 @@ dependencies = [
 
 [[package]]
 name = "toml_datetime"
-version = "1.1.1+spec-1.1.0"
+version = "1.1.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3165f65f62e28e0115a00b2ebdd37eb6f3b641855f9d636d3cd4103767159ad7"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
 dependencies = [
  "serde_core",
 ]
 
 [[package]]
 name = "toml_edit"
-version = "0.25.15+spec-1.1.0"
+version = "0.25.19+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1340ea94a5856333492c9064b02c778b191dd2c853778d9609debdcdfea3a614"
+checksum = "dd43688c4858d7264ae1cf9a9f874a67c3feb74a883b1cd7bebd6a4ea8307218"
 dependencies = [
  "indexmap",
  "toml_datetime",
@@ -3790,18 +4097,18 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.3+spec-1.1.0"
+version = "1.1.5+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d38ac1cf9b95face32296c0a3ede1fdc270627c9d9c02a7274dd6d960dc4d56"
+checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
 dependencies = [
  "winnow",
 ]
 
 [[package]]
 name = "toml_writer"
-version = "1.1.2+spec-1.1.0"
+version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"
@@ -4519,6 +4826,19 @@ dependencies = [
  "rusticata-macros",
  "thiserror",
  "time",
+]
+
+[[package]]
+name = "yaml_serde"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33b729a08a9a6be689bbad3e2bf8015926db54b6622cc89c3a5f7dc174b9e918"
+dependencies = [
+ "indexmap",
+ "itoa",
+ "libyaml-rs",
+ "ryu",
+ "serde",
 ]
 
 [[package]]

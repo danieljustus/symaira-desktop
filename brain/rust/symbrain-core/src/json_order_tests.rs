@@ -59,12 +59,6 @@ fn sorted_serialisation_keeps_scalar_bytes() {
 
 #[test]
 fn sorted_map_and_serde_with_helpers_sort_at_every_depth() {
-    let Value::Object(root) = unsorted() else {
-        unreachable!("object")
-    };
-    assert_eq!(map_to_string_sorted(&root).unwrap(), SORTED);
-    assert_eq!(serde_json::to_string(&SortedMap(&root)).unwrap(), SORTED);
-
     #[derive(serde::Serialize)]
     struct Holder {
         #[serde(serialize_with = "serialize_sorted_map")]
@@ -74,6 +68,12 @@ fn sorted_map_and_serde_with_helpers_sort_at_every_depth() {
         #[serde(flatten, serialize_with = "serialize_sorted_btree")]
         extra: std::collections::BTreeMap<String, Value>,
     }
+    let Value::Object(root) = unsorted() else {
+        unreachable!("object")
+    };
+    assert_eq!(map_to_string_sorted(&root).unwrap(), SORTED);
+    assert_eq!(serde_json::to_string(&SortedMap(&root)).unwrap(), SORTED);
+
     let holder = Holder {
         map: root.clone(),
         optional: Some(unsorted()),

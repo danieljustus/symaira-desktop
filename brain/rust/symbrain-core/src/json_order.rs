@@ -95,6 +95,8 @@ pub fn serialize_sorted<S: Serializer>(value: &Value, serializer: S) -> Result<S
 ///
 /// # Errors
 /// Returns the serializer's error.
+// serde's `serialize_with` requires exactly this `&Option<T>` signature.
+#[allow(clippy::ref_option)]
 pub fn serialize_sorted_option<S: Serializer>(
     value: &Option<Value>,
     serializer: S,

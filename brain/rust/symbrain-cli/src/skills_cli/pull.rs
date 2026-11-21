@@ -137,7 +137,7 @@ pub(super) fn run(
     }
     let output = match format {
         OutputFormat::Json if parsed.flag("apply") => {
-            json_line(&serde_json::json!({ "name": name, "applied": !failed }))
+            json_line(&serde_json::json!({ "applied": !failed, "name": name }))
         }
         OutputFormat::Json if explicit && results.len() == 1 => json_line(&results[0]),
         OutputFormat::Json => json_line(&results),

@@ -52,9 +52,13 @@ impl Gateway {
         if name == "get_ai_usage" {
             return self.handle_usage_call(id, &params, context, started);
         }
-        let arguments = params
-            .get("arguments")
-            .and_then(|value| RawValue::from_string(value.to_string()).ok());
+        // The decoded arguments are re-encoded with sorted keys, as Go's map
+        // marshalling did, so routed bytes do not depend on `preserve_order`.
+        let arguments = params.get("arguments").and_then(|value| {
+            symbrain_core::json_order::to_string_sorted(value)
+                .ok()
+                .and_then(|encoded| RawValue::from_string(encoded).ok())
+        });
         if self.memory_tool_names.iter().any(|tool| tool == name)
             || self.activity_tool_names.iter().any(|tool| tool == name)
             || self.skills_tool_names.iter().any(|tool| tool == name)

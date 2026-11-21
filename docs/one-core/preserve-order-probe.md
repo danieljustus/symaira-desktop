@@ -149,8 +149,11 @@ listed `.rs` files; `install_oracle_tests.rs` and `gateway_tests.rs` are not reg
 * `consolidation_llm.rs`/`conflict_llm.rs` schemas (sent to the LLM): `sorted()`. `activity_stage.rs`,
   `sync_lifecycle.rs` literals (stored in the DB): alphabetical.
 * `gateway/embedded/skills.rs`, `skills_status.rs`, `memory.rs` (`json!` containing `Memory`): `pretty(&SortedValue(..))`.
-* `gateway/embedded/skills_tools.rs:223`, `dispatch.rs:34`: argument decoding maps, only looked up, never
-  serialised: no change.
+* `gateway/embedded/skills_tools.rs:223`: argument decoding map, only looked up, never serialised: no change.
+* `gateway/dispatch.rs` `handle_call`: the decoded `arguments` of every routed call were re-encoded with
+  `Value::to_string`; now `to_string_sorted` (review C2, test `dispatch_key_order`). `routing.rs`
+  `inject_identity`: the injected-identity branch re-encodes with `map_to_string_sorted` (review C1, test
+  `identity_key_order`); the raw branches forward the already sorted bytes unchanged.
 * `broker/client.rs` requests (`SortedMap`) and result re-encode (`to_string_sorted`); `fakemcp.rs` writes sorted
   (Go test double was a map); `cli/health_probe.rs` request bodies and SSE re-encode: sorted.
 * `cli/doctor_core.rs:281`: map copied into a `BTreeMap`, values only read: no change.

@@ -347,7 +347,7 @@ fn paperless_migrate_sigterm_stops_the_ocr_children() {
 
 /// `symdesk <args>` with the fake tool directory first on `PATH`, the vault and
 /// sidecar inside the sandbox, no stdin and no output.
-fn spawn_cli(sandbox: &Sandbox, bin: &Path, args: &[&str]) -> Child {
+fn cli_command(sandbox: &Sandbox, bin: &Path, args: &[&str]) -> Command {
     let mut command = sandbox.command(args);
     command
         .env("PATH", path_with(bin))
@@ -359,7 +359,13 @@ fn spawn_cli(sandbox: &Sandbox, bin: &Path, args: &[&str]) -> Child {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    command.spawn().expect("start symdesk")
+    command
+}
+
+fn spawn_cli(sandbox: &Sandbox, bin: &Path, args: &[&str]) -> Child {
+    cli_command(sandbox, bin, args)
+        .spawn()
+        .expect("start symdesk")
 }
 
 /// Runs the fake OCR child's wait, the signal and the three assertions.
@@ -609,7 +615,7 @@ fn free_port() -> u16 {
 }
 
 /// Queues an OCR job on the server the way a client does: a multipart upload.
-fn upload(port: u16, token: &str) {
+fn upload(port: u16, token: &str) -> Result<(), String> {
     let boundary = "ocr-shutdown-boundary";
     let mut body = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"scan.png\"\r\n\
@@ -625,15 +631,23 @@ fn upload(port: u16, token: &str) {
          Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to serve");
-    stream.write_all(head.as_bytes()).expect("send the head");
-    stream.write_all(&body).expect("send the upload");
+    let mut stream =
+        TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("connect to serve: {e}"))?;
+    stream
+        .write_all(head.as_bytes())
+        .map_err(|e| format!("send the head: {e}"))?;
+    stream
+        .write_all(&body)
+        .map_err(|e| format!("send the upload: {e}"))?;
     let mut reply = String::new();
-    stream.read_to_string(&mut reply).expect("read the reply");
-    assert!(
-        reply.starts_with("HTTP/1.1 202"),
-        "the upload was not accepted: {reply}"
-    );
+    stream
+        .read_to_string(&mut reply)
+        .map_err(|e| format!("read the reply: {e}"))?;
+    if reply.starts_with("HTTP/1.1 202") {
+        Ok(())
+    } else {
+        Err(format!("the upload was not accepted: {reply}"))
+    }
 }
 
 /// `symdesk serve --local-worker`: the worker thread leases the uploaded image and
@@ -648,7 +662,7 @@ fn serve_case(label: &str, name: &str) {
     let vault = sandbox.root.join("vault");
     let port = free_port();
     let listen = format!("127.0.0.1:{port}");
-    let mut child = spawn_cli(
+    let mut child = cli_command(
         &sandbox,
         &bin,
         &[
@@ -663,13 +677,53 @@ fn serve_case(label: &str, name: &str) {
             "--worker-engine",
             "tesseract",
         ],
-    );
+    )
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("start symdesk serve");
+    // Wait for serve's own LISTENING line rather than for any listener on the
+    // port: `free_port` releases the port before serve binds it, so a probe
+    // connection can reach another process that took it meanwhile, and a serve
+    // that exited early must fail the test with its own stderr.
+    let stderr = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    {
+        let mut pipe = child.stderr.take().expect("serve stderr");
+        let stderr = std::sync::Arc::clone(&stderr);
+        thread::spawn(move || {
+            let mut chunk = [0_u8; 4096];
+            while let Ok(read) = pipe.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                stderr
+                    .lock()
+                    .expect("stderr buffer")
+                    .push_str(&String::from_utf8_lossy(&chunk[..read]));
+            }
+        });
+    }
+    let seen = |stderr: &std::sync::Mutex<String>| stderr.lock().expect("stderr buffer").clone();
+    let ready = format!("LISTENING http://{listen}");
     let until = Instant::now() + START_LIMIT;
-    while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(Instant::now() < until, "serve did not listen");
+    while !seen(&stderr).contains(&ready) {
+        if let Some(status) = child.try_wait().expect("poll symdesk serve") {
+            panic!(
+                "serve exited before it listened ({status:?}): {}",
+                seen(&stderr)
+            );
+        }
+        assert!(
+            Instant::now() < until,
+            "serve did not listen: {}",
+            seen(&stderr)
+        );
         thread::sleep(Duration::from_millis(50));
     }
-    upload(port, SERVER_TOKEN);
+    if let Err(problem) = upload(port, SERVER_TOKEN) {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("{problem}; serve stderr: {}", seen(&stderr));
+    }
 
     // The local worker polls every 5 seconds: the job is leased at the next poll.
     let (wrapper, sleep) = probe.wait_started();

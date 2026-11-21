@@ -263,6 +263,6 @@ impl Server {
                 "token revoked in memory but persistence failed",
             );
         }
-        wire::raw_json(200, json!({"status":"revoked","jti":jti}).to_string())
+        wire::raw_json(200, json!({"jti":jti,"status":"revoked"}).to_string())
     }
 }

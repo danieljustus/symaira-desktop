@@ -147,7 +147,7 @@ impl Server {
         if path == "/api/status" {
             return wire::raw_json(
                 200,
-                serde_json::json!({"status":"healthy","version":self.options.version,"server":"symaira-memory","embedding_backend":self.metrics.backend()}).to_string(),
+                serde_json::json!({"embedding_backend":self.metrics.backend(),"server":"symaira-memory","status":"healthy","version":self.options.version}).to_string(),
             );
         }
         let authorization = middleware::header(request.headers(), "authorization");

@@ -2,6 +2,7 @@
 //! links/evidence that ride along with memories in plain and relay mode.
 
 use super::sync_run::{Failure, Outcome};
+use symbrain_core::json_order::to_string_sorted;
 use symbrain_memory::sync_client::{ClientMemory, GoTime, parse_rfc3339};
 use symbrain_memory::{EntityRecord, GraphDelta, RelationRecord, Store};
 
@@ -40,7 +41,8 @@ fn stamp(raw: &str) -> GoTime {
 pub(super) fn relay_payloads(graph: &GraphDelta) -> Vec<(String, GoTime, String)> {
     let mut payloads = Vec::new();
     for entity in &graph.entities {
-        let payload = serde_json::json!({ "entity": entity }).to_string();
+        let payload =
+            to_string_sorted(&serde_json::json!({ "entity": entity })).unwrap_or_default();
         payloads.push((
             format!("{ENTITY_PREFIX}{}", entity.id),
             stamp(&entity.updated_at),
@@ -48,7 +50,8 @@ pub(super) fn relay_payloads(graph: &GraphDelta) -> Vec<(String, GoTime, String)
         ));
     }
     for relation in &graph.relations {
-        let payload = serde_json::json!({ "relation": relation }).to_string();
+        let payload =
+            to_string_sorted(&serde_json::json!({ "relation": relation })).unwrap_or_default();
         let at = relation
             .updated_at
             .as_deref()

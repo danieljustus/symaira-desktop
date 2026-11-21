@@ -85,7 +85,9 @@ pub(crate) fn render_value(value: &serde_json::Value) -> String {
         serde_json::Value::Number(number) => number.to_string(),
         serde_json::Value::Bool(flag) => flag.to_string(),
         serde_json::Value::Null => "null".to_owned(),
-        other => serde_json::to_string(other).unwrap_or_else(|_| "null".to_owned()),
+        other => {
+            symbrain_core::json_order::to_string_sorted(other).unwrap_or_else(|_| "null".to_owned())
+        }
     }
 }
 

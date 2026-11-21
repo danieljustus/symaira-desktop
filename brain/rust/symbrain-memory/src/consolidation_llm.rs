@@ -18,7 +18,8 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(45);
 /// JSON Schema (draft-07) of the consolidation reply.
 #[must_use]
 pub fn response_schema() -> Value {
-    json!({
+    // Go marshalled the schema as sorted maps; sort so `preserve_order` is irrelevant.
+    symbrain_core::json_order::sorted(json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
@@ -34,7 +35,7 @@ pub fn response_schema() -> Value {
             "discarded_ids": {"type": "array", "items": {"type": "string"}}
         },
         "required": ["consolidated", "discarded_ids"]
-    })
+    }))
 }
 
 /// Scheme and host of an endpoint without any path (`/v1` included).

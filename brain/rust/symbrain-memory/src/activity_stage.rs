@@ -96,11 +96,11 @@ fn save_candidate(
         episode.confidence
     };
     let metadata = serde_json::json!({
-        "source": "activity",
-        "activity_source": "true",
         "activity_episode_id": episode.id,
-        "sync_exclude": "true",
+        "activity_source": "true",
         "promotion_boundary": "memory_candidates",
+        "source": "activity",
+        "sync_exclude": "true",
     })
     .to_string();
     transaction.execute(

@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use symbrain_core::json_order::SortedValue;
 use symbrain_skills::install;
 
 use crate::GatewayError;
@@ -39,7 +40,7 @@ pub(super) fn targets_status(value: &Value) -> Result<String, GatewayError> {
         )?);
     }
 
-    pretty(&json!({ "targets": targets }))
+    pretty(&SortedValue(&json!({ "targets": targets })))
 }
 
 fn target_status(

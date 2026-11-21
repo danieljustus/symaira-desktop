@@ -304,7 +304,11 @@ impl SearchHit {
 /// keys sorted, values as strings.
 fn metadata_json(metadata: &serde_json::Map<String, serde_json::Value>) -> String {
     let mut members = Members::default();
-    for (name, value) in metadata {
+    // `map[string]string` encodes sorted; `serde_json::Map` keeps insertion order under
+    // `preserve_order`, so sort explicitly.
+    let mut entries: Vec<_> = metadata.iter().collect();
+    entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
+    for (name, value) in entries {
         match value {
             serde_json::Value::String(text) => members.string(name, text),
             // The shipped struct declares `map[string]string`, so anything

@@ -175,10 +175,10 @@ pub(crate) fn write_tombstone(
     let root = replace::open_trusted_dir(parent)?;
     let stage = replace::unique_name(".symskills-tombstone-")?;
     let bytes = serde_json::to_vec_pretty(&serde_json::json!({
-        "schema_version": BASE_SCHEMA_VERSION,
-        "target": target,
         "name": name,
         "removed_at": chrono::Utc::now().to_rfc3339(),
+        "schema_version": BASE_SCHEMA_VERSION,
+        "target": target,
     }))
     .map_err(|error| SkillError(format!("encode tombstone: {error}")))?;
     replace::write_bytes(&root, &stage, &[bytes, vec![b'\n']].concat(), 0o644, fault)?;

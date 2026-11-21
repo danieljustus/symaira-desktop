@@ -7,7 +7,7 @@ mod tests;
 
 pub(super) fn request(provider: &Provider) -> Request {
     if provider.id == "devin" {
-        let body = serde_json::json!({"metadata":{"apiKey":provider.credential(),"ideName":"devin","ideVersion":"1.108.2","extensionName":"devin","extensionVersion":"1.108.2","locale":"en"}}).to_string();
+        let body = serde_json::json!({"metadata":{"apiKey":provider.credential(),"extensionName":"devin","extensionVersion":"1.108.2","ideName":"devin","ideVersion":"1.108.2","locale":"en"}}).to_string();
         return Request {
             header_bytes: std::collections::BTreeMap::new(),
             provider_id: "devin".into(), method: "POST".into(),

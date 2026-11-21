@@ -332,10 +332,10 @@ impl Gateway {
 
     fn initialize_result(&self) -> Value {
         json!({
-            "protocolVersion": symbrain_mcp::PROTOCOL_VERSION,
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "symbrain", "version": self.version },
             "instructions": self.instructions(),
+            "protocolVersion": symbrain_mcp::PROTOCOL_VERSION,
+            "serverInfo": { "name": "symbrain", "version": self.version },
         })
     }
 }

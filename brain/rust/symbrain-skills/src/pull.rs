@@ -63,10 +63,16 @@ pub struct PullFrontmatterChange {
     /// Key, `metadata.<key>` for nested metadata.
     pub key: String,
     /// Library value.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "symbrain_core::json_order::serialize_sorted_option"
+    )]
     pub from: Option<serde_json::Value>,
     /// Installed value.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "symbrain_core::json_order::serialize_sorted_option"
+    )]
     pub to: Option<serde_json::Value>,
     /// Why the change is notable.
     pub reason: String,

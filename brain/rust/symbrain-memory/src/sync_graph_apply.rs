@@ -75,7 +75,7 @@ fn apply_entity(conn: &Connection, entity: &EntityRecord) -> rusqlite::Result<bo
     if entity.name.trim().is_empty() {
         return Ok(false);
     }
-    let aliases = entity.aliases.to_string();
+    let aliases = symbrain_core::json_order::to_string_sorted(&entity.aliases).unwrap_or_default();
     let existing: Option<(String, String)> = conn
         .query_row(
             "SELECT id,updated_at FROM entities WHERE name=? COLLATE NOCASE",

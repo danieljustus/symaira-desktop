@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use symbrain_core::json_order::SortedValue;
 use symbrain_skills::install::{self, InstallOptions};
 use symbrain_skills::{BundleLoader, RenderMetadata, load_bundle, render_target, validate};
 
@@ -143,7 +144,8 @@ fn inspect(value: &Value) -> Result<String, GatewayError> {
         "root": bundle.root.to_string_lossy(),
         "resources_count": bundle.resources.len(),
     });
-    pretty(&res)
+    // Go emitted these as sorted maps; sort at the boundary so `preserve_order` is irrelevant.
+    pretty(&SortedValue(&res))
 }
 
 fn validate_tool(value: &Value) -> Result<String, GatewayError> {
@@ -157,7 +159,8 @@ fn validate_tool(value: &Value) -> Result<String, GatewayError> {
         "valid": issue_messages.is_empty(),
         "issues": issue_messages,
     });
-    pretty(&res)
+    // Go emitted these as sorted maps; sort at the boundary so `preserve_order` is irrelevant.
+    pretty(&SortedValue(&res))
 }
 
 fn render_plan(value: &Value) -> Result<String, GatewayError> {
@@ -179,7 +182,8 @@ fn render_plan(value: &Value) -> Result<String, GatewayError> {
         "name": bundle.frontmatter.name,
         "files_count": rendered.files.len(),
     });
-    pretty(&res)
+    // Go emitted these as sorted maps; sort at the boundary so `preserve_order` is irrelevant.
+    pretty(&SortedValue(&res))
 }
 
 fn install_tool(value: &Value) -> Result<String, GatewayError> {
@@ -231,5 +235,6 @@ fn install_tool(value: &Value) -> Result<String, GatewayError> {
         "name": result.name,
         "path": result.path.to_string_lossy(),
     });
-    pretty(&res)
+    // Go emitted these as sorted maps; sort at the boundary so `preserve_order` is irrelevant.
+    pretty(&SortedValue(&res))
 }

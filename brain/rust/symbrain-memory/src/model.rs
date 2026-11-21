@@ -40,7 +40,10 @@ pub struct Memory {
     pub id: String,
     pub content: String,
     pub scope: String,
-    #[serde(default)]
+    #[serde(
+        default,
+        serialize_with = "symbrain_core::json_order::serialize_sorted_map"
+    )]
     pub metadata: serde_json::Map<String, serde_json::Value>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

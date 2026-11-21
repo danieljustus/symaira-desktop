@@ -62,7 +62,7 @@ impl Store {
             .collect::<Vec<_>>();
         let id = new_uuid();
         let review = if options.staged { "staged" } else { "approved" };
-        let metadata_text = serde_json::to_string(&metadata)
+        let metadata_text = symbrain_core::json_order::map_to_string_sorted(&metadata)
             .map_err(|error| StoreError::Invalid(format!("metadata: {error}")))?;
         let now_text = crate::gotime::format(now);
         let tier = if options.working {

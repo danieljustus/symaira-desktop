@@ -18,6 +18,7 @@ required-features = ["test-fakemcp"]
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+symbrain-core.workspace = true
 symbrain-managed.workspace = true
 symbrain-mcp.workspace = true
 

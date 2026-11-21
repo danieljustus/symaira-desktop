@@ -27,7 +27,8 @@ fn marker_bytes(
             serde_json::to_string_pretty(manifest)
                 .map_err(|error| SkillError(format!("encode manifest: {error}")))?
         } else {
-            serde_json::to_string_pretty(value)
+            // Unknown marker fields may hold nested objects; Go marshals those sorted.
+            symbrain_core::json_order::to_string_pretty_sorted(value)
                 .map_err(|error| SkillError(format!("encode marker value: {error}")))?
         };
         bytes.extend_from_slice(format!("  {key}: ").as_bytes());

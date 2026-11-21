@@ -323,7 +323,12 @@ fn normalize_marker_bytes(bytes: &[u8], root: &Path) -> Vec<u8> {
         return bytes.to_vec();
     };
     normalize_marker_value(&mut value, root);
-    let normalized = serde_json::to_vec_pretty(&value).expect("normalized marker");
+    // Go normalised through `map[string]any` (sorted keys); sort explicitly so the comparison does
+    // not depend on `serde_json/preserve_order`. The installed marker bytes themselves keep the
+    // struct field order in both modes.
+    let normalized = symbrain_core::json_order::to_string_pretty_sorted(&value)
+        .expect("normalized marker")
+        .into_bytes();
     // Go's encoding/json escapes HTML-significant delimiters in strings.
     let normalized = String::from_utf8(normalized)
         .expect("normalized marker UTF-8")

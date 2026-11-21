@@ -312,8 +312,30 @@ pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
     builder.create(path)
 }
 
+/// Rebuilds `value` with sorted keys at every depth. The manifests are order-independent by
+/// construction: this crate is also linked by `browse` (without `serde_json/preserve_order`)
+/// and by the joined workspace (with it), and both must write the same bytes.
+fn sorted(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<_> = map.iter().collect();
+            entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
+            serde_json::Value::Object(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| (key.clone(), sorted(value)))
+                    .collect(),
+            )
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.iter().map(sorted).collect())
+        }
+        other => other.clone(),
+    }
+}
+
 fn write_atomic(path: &Path, value: &serde_json::Value) -> io::Result<()> {
-    let mut bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
+    let mut bytes = serde_json::to_vec_pretty(&sorted(value)).map_err(io::Error::other)?;
     bytes.push(b'\n');
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
     let mut file = fs::File::create(&tmp)?;
@@ -336,3 +358,5 @@ pub(crate) fn sync_dir(dir: Option<&Path>) -> io::Result<()> {
 mod tests;
 #[cfg(test)]
 mod tests_background;
+#[cfg(test)]
+mod tests_order;

@@ -27,7 +27,8 @@ pub struct LlmSettings {
 }
 
 fn schema() -> Value {
-    json!({
+    // Go marshalled the schema as sorted maps; sort so `preserve_order` is irrelevant.
+    symbrain_core::json_order::sorted(json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {"verdicts": {"type": "array", "items": {
@@ -39,7 +40,7 @@ fn schema() -> Value {
             "required": ["pair", "verdict"]
         }}},
         "required": ["verdicts"]
-    })
+    }))
 }
 
 /// `ollamaRoot`: the scheme and host of an endpoint, without any path.

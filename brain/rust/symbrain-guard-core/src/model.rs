@@ -209,9 +209,16 @@ pub struct ClientIdentity {
 pub struct ToolCall {
     pub server: String,
     pub tool: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    // Go marshals `any` payloads as sorted maps; keep that under `preserve_order`.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "symbrain_core::json_order::serialize_sorted_option"
+    )]
     pub args: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "symbrain_core::json_order::serialize_sorted_option"
+    )]
     pub result: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub args_ref: Option<String>,

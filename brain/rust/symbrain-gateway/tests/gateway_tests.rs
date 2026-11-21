@@ -232,9 +232,16 @@ fn backend(fixture: &Fixture, behavior: Option<&BTreeMap<String, String>>) -> Ar
             name: tool.name.clone(),
             description: tool.description.clone(),
             input_schema: tool.input_schema.as_ref().and_then(|schema| {
+                // Go re-encoded the child's schema through `map[string]any` (sorted keys); sort
+                // explicitly so the fixture does not depend on `serde_json/preserve_order`.
                 serde_json::from_str::<Value>(schema.get())
                     .ok()
-                    .and_then(|value| RawValue::from_string(value.to_string()).ok())
+                    .and_then(|value| {
+                        RawValue::from_string(
+                            symbrain_core::json_order::to_string_sorted(&value).ok()?,
+                        )
+                        .ok()
+                    })
             }),
             annotations: tool.annotations.clone(),
         })

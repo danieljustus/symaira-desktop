@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 use symbrain_broker::{BrokerError, Client, Options, SUPPORTED_PROTOCOL_VERSIONS};
+use symbrain_core::json_order::SortedValue;
 use symbrain_harness::ServerInfo;
 use ureq::{Agent, Error as UreqError};
 
@@ -430,7 +431,7 @@ fn send_http(
         .timeout_global(Some(timeout))
         .build()
         .into();
-    let body = serde_json::to_vec(payload).map_err(|_| HttpFailure::InvalidReply)?;
+    let body = serde_json::to_vec(&SortedValue(payload)).map_err(|_| HttpFailure::InvalidReply)?;
     let mut request = agent
         .post(url)
         .header("accept", HTTP_ACCEPT)
@@ -536,7 +537,7 @@ fn read_sse_reply(body: &mut ureq::Body, limit: usize) -> io::Result<Vec<u8>> {
             if let Some(value) = parse_sse_event(event)
                 && value.get("id").and_then(Value::as_i64).is_some()
             {
-                return serde_json::to_vec(&value)
+                return serde_json::to_vec(&SortedValue(&value))
                     .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid RPC reply"));
             }
             frame.drain(..end);

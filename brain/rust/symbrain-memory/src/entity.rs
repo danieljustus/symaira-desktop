@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
+use symbrain_core::json_order::sorted;
+
 use crate::model::{Store, StoreError};
 
 impl Store {
@@ -24,7 +26,10 @@ impl Store {
                 "created_at": row.get::<_, String>(6)?, "updated_at": row.get::<_, String>(7)?
             }))
         })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        // Go built these as `map[string]any` (sorted keys); sort so `preserve_order` is irrelevant.
+        rows.map(|row| row.map(sorted))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Into::into)
     }
 
     /// Returns recent query-log rows in deterministic reverse insertion order.
@@ -45,7 +50,10 @@ impl Store {
                 "session": row.get::<_, Option<String>>(8)?
             }))
         })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        // Go built these as `map[string]any` (sorted keys); sort so `preserve_order` is irrelevant.
+        rows.map(|row| row.map(sorted))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Into::into)
     }
 
     /// Returns the query-log summary used by the native CLI.
@@ -133,12 +141,12 @@ impl Store {
             recent_entries.push(Value::Object(entry));
         }
 
-        Ok(serde_json::json!({
+        Ok(sorted(serde_json::json!({
             "total_queries": total,
             "tool_breakdown": tool_breakdown,
             "actor_breakdown": actor_breakdown,
             "recent_entries": recent_entries,
-        }))
+        })))
     }
 
     /// Creates or deletes a relation between two named entities.
@@ -176,18 +184,18 @@ impl Store {
                     "INSERT INTO entity_relations(from_entity_id,to_entity_id,relation_type,created_by,created_at,id,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(from_entity_id,to_entity_id,relation_type) DO UPDATE SET updated_at=excluded.updated_at",
                     params![from_id, to_id, relation.trim(), "mcp", now, id, now],
                 )?;
-                Ok(
+                Ok(sorted(
                     json!({"from": from.trim(), "to": to.trim(), "relation": relation.trim(), "action": "create"}),
-                )
+                ))
             }
             "delete" => {
                 let deleted = conn.execute(
                     "DELETE FROM entity_relations WHERE from_entity_id=? AND to_entity_id=? AND relation_type=?",
                     params![from_id, to_id, relation.trim()],
                 )?;
-                Ok(
+                Ok(sorted(
                     json!({"from": from.trim(), "to": to.trim(), "relation": relation.trim(), "action": "delete", "deleted": deleted == 1}),
-                )
+                ))
             }
             other => Err(StoreError::Invalid(format!(
                 "invalid arguments for 'entity_relate': 'action' must be 'create' or 'delete', got {other:?}"
@@ -212,7 +220,7 @@ impl Store {
         // or alias never selects the start.
         let start = crate::cli_entity::resolve(&conn, entity.trim().as_bytes())?;
         let Some(start) = start else {
-            return Ok(json!({"nodes": [], "edges": []}));
+            return Ok(sorted(json!({"nodes": [], "edges": []})));
         };
         let mut ids = std::collections::BTreeSet::from([start.clone()]);
         let mut frontier = vec![start];
@@ -259,7 +267,7 @@ impl Store {
                 nodes.push(node);
             }
         }
-        Ok(json!({"nodes": nodes, "edges": edges}))
+        Ok(sorted(json!({"nodes": nodes, "edges": edges})))
     }
 }
 

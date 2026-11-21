@@ -5,6 +5,7 @@ pub mod exit;
 pub mod go_json_float;
 mod go_text;
 pub mod hex;
+pub mod json_order;
 mod json_string;
 pub mod memory_config;
 pub mod output;

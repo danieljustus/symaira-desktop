@@ -149,7 +149,10 @@ fn render_map(map: &serde_json::Map<String, serde_json::Value>) -> String {
             Some(text) => members.string(key, text),
             // The shipped struct maps strings only; a non-string value would
             // fail its unmarshal, so keep the raw JSON visible instead.
-            None => members.raw(key, &value.to_string()),
+            None => members.raw(
+                key,
+                &symbrain_core::json_order::to_string_sorted(value).unwrap_or_default(),
+            ),
         }
     }
     members.finish()

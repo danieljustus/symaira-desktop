@@ -104,16 +104,29 @@ impl<'a> RequestMessage<'a> {
 pub struct ErrorObject {
     pub code: i64,
     pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "symbrain_core::json_order::serialize_sorted_option"
+    )]
     pub data: Option<Value>,
 }
 
 /// JSON-RPC response with exact null/omission semantics.
+///
+/// `id`, `result` and `error.data` are `Value`s that handlers build or children return;
+/// Go emitted them as sorted maps, so they are serialised with sorted keys whether or not
+/// `serde_json/preserve_order` is enabled.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     pub jsonrpc: String,
+    #[serde(serialize_with = "symbrain_core::json_order::serialize_sorted")]
     pub id: Value,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "symbrain_core::json_order::serialize_sorted_option"
+    )]
     pub result: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ErrorObject>,

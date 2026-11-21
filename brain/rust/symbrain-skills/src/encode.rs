@@ -37,8 +37,12 @@ impl Serialize for Metadata<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.0 {
             Value::Object(values) => {
-                let mut map = serializer.serialize_map(Some(values.len()))?;
-                for (key, value) in values {
+                // Go's yaml encoder sorts map keys; `serde_json::Map` keeps insertion order
+                // under `preserve_order`, so sort here to make the bytes feature-independent.
+                let mut entries: Vec<(&String, &Value)> = values.iter().collect();
+                entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
+                let mut map = serializer.serialize_map(Some(entries.len()))?;
+                for (key, value) in entries {
                     map.serialize_entry(key, &Metadata(value))?;
                 }
                 map.end()
@@ -147,5 +151,19 @@ mod tests {
                 .to_bits(),
             (-0.0_f64).to_bits()
         );
+    }
+
+    #[test]
+    fn metadata_yaml_keys_are_sorted_at_every_depth_in_any_insertion_order() {
+        // Go's yaml encoder sorts map keys; `serde_json::Map` keeps insertion order under
+        // `preserve_order`, so the encoder must sort explicitly.
+        let mut inner = serde_json::Map::new();
+        inner.insert("y".to_owned(), Value::from(2));
+        inner.insert("x".to_owned(), Value::from(1));
+        let mut root = serde_json::Map::new();
+        root.insert("zeta".to_owned(), Value::Object(inner));
+        root.insert("alpha".to_owned(), Value::from("first"));
+        let yaml = serde_yaml_ng::to_string(&Metadata(&Value::Object(root))).expect("yaml");
+        assert_eq!(yaml, "alpha: first\nzeta:\n  x: 1\n  y: 2\n");
     }
 }

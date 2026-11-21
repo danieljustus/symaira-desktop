@@ -50,7 +50,10 @@ pub struct Marker {
     #[serde(default, skip_serializing_if = "is_false")]
     pub allow_executable: bool,
     /// Unknown additive fields retained when a marker is read and rewritten.
-    #[serde(flatten)]
+    #[serde(
+        flatten,
+        serialize_with = "symbrain_core::json_order::serialize_sorted_btree"
+    )]
     pub extra: std::collections::BTreeMap<String, Value>,
 }
 

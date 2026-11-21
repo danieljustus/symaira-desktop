@@ -427,7 +427,7 @@ impl Client {
                     .map_err(|err| BrokerError::Parse(format!("marshal {method} params: {err}")))?;
                 request.insert("params".to_string(), params_value);
             }
-            let mut data = serde_json::to_vec(&request)
+            let mut data = serde_json::to_vec(&symbrain_core::json_order::SortedMap(&request))
                 .map_err(|err| BrokerError::Parse(format!("marshal {method}: {err}")))?;
             data.push(b'\n');
             let mut stdin_guard = self.stdin.lock().expect("stdin lock");
@@ -476,7 +476,9 @@ impl Client {
         let result = response
             .get("result")
             .ok_or_else(|| BrokerError::Parse("response missing result field".to_string()))?;
-        let raw = serde_json::to_string(result)
+        // The child's reply was decoded into a `Value` (Go decoded into `map[string]any`), so
+        // the result is re-encoded with sorted keys, whatever `serde_json/preserve_order` says.
+        let raw = symbrain_core::json_order::to_string_sorted(result)
             .map_err(|err| BrokerError::Parse(format!("serialize result: {err}")))?;
         RawValue::from_string(raw).map_err(|err| BrokerError::Parse(err.to_string()))
     }
@@ -500,7 +502,7 @@ impl Client {
                 .map_err(|err| BrokerError::Parse(format!("marshal {method} params: {err}")))?;
             request.insert("params".to_string(), params_value);
         }
-        let mut data = serde_json::to_vec(&request)
+        let mut data = serde_json::to_vec(&symbrain_core::json_order::SortedMap(&request))
             .map_err(|err| BrokerError::Parse(format!("marshal {method}: {err}")))?;
         data.push(b'\n');
         let mut stdin_guard = self.stdin.lock().expect("stdin lock");

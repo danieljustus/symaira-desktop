@@ -9,6 +9,7 @@ use symbrain_mcp::{ErrorObject, JSONRPC_VERSION};
 #[derive(Debug, Serialize)]
 pub struct GatewayResponse {
     pub jsonrpc: String,
+    #[serde(serialize_with = "symbrain_core::json_order::serialize_sorted")]
     pub id: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<Box<RawValue>>,

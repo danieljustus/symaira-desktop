@@ -21,7 +21,10 @@ pub struct EntityRecord {
     pub name: String,
     #[serde(rename = "type", default)]
     pub kind: String,
-    #[serde(default = "empty_list")]
+    #[serde(
+        default = "empty_list",
+        serialize_with = "symbrain_core::json_order::serialize_sorted"
+    )]
     pub aliases: serde_json::Value,
     #[serde(default)]
     pub description: String,

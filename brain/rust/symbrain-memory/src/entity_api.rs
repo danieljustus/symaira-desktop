@@ -256,10 +256,10 @@ impl Store {
             params![from_id, to_id, relation, actor, now, id, now],
         )?;
         transaction.commit()?;
-        Ok(json!({
+        Ok(symbrain_core::json_order::sorted(json!({
             "from": from_name, "relation": relation, "to": to_name,
             "from_id": from_id, "to_id": to_id,
-        }))
+        })))
     }
 }
 
@@ -360,13 +360,13 @@ fn entity_row(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
         "SELECT id,name,type,aliases,description,created_by,created_at,updated_at FROM entities WHERE id=?",
         [id],
         |row| {
-            Ok(json!({
+            Ok(symbrain_core::json_order::sorted(json!({
                 "id": row.get::<_, String>(0)?, "name": row.get::<_, String>(1)?,
                 "type": row.get::<_, String>(2)?,
                 "aliases": serde_json::from_str::<Value>(&row.get::<_, String>(3)?).unwrap_or_else(|_| json!([])),
                 "description": row.get::<_, String>(4)?, "created_by": row.get::<_, String>(5)?,
                 "created_at": row.get::<_, String>(6)?, "updated_at": row.get::<_, String>(7)?
-            }))
+            })))
         },
     )
     .optional()

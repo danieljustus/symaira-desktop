@@ -101,9 +101,9 @@ pub(crate) fn reconcile_equal(
     )?;
     if audited.enabled {
         let detail = serde_json::json!({
-            "rule": "equal updated_at: greater lifecycle key wins",
             "kept": winner.replace('\u{1f}', "|"),
             "replaced": loser.replace('\u{1f}', "|"),
+            "rule": "equal updated_at: greater lifecycle key wins",
         })
         .to_string();
         audit(

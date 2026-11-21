@@ -1,6 +1,7 @@
 use crate::GatewayError;
 use crate::embedded::common::{limit, pretty, string_arg, usize_value};
 use serde_json::{Value, json};
+use symbrain_core::json_order::SortedValue;
 use symbrain_memory::Store;
 
 pub(crate) fn dispatch(store: &Store, name: &str, value: &Value) -> Result<String, GatewayError> {
@@ -141,12 +142,12 @@ fn memory_search(store: &Store, value: &Value) -> Result<String, GatewayError> {
     if rows.is_empty() {
         return Ok("No relevant memories found.".into());
     }
-    pretty(
-        &rows
-            .into_iter()
+    // `json!` turns each `Memory` into a `Value` map: Go emitted sorted keys.
+    pretty(&SortedValue(&Value::Array(
+        rows.into_iter()
             .map(|(memory, score)| json!({"memory": memory, "score": score}))
             .collect::<Vec<_>>(),
-    )
+    )))
 }
 
 fn memory_list(store: &Store, value: &Value) -> Result<String, GatewayError> {
@@ -157,7 +158,7 @@ fn memory_list(store: &Store, value: &Value) -> Result<String, GatewayError> {
     if rows.is_empty() {
         Ok("Memory store is empty.".into())
     } else {
-        pretty(&json!({"memories": rows}))
+        pretty(&SortedValue(&json!({"memories": rows})))
     }
 }
 
@@ -166,7 +167,7 @@ fn memory_candidates(store: &Store, value: &Value) -> Result<String, GatewayErro
     if rows.is_empty() {
         Ok("No staged candidates awaiting review.".into())
     } else {
-        pretty(&json!({"count": rows.len(), "results": rows}))
+        pretty(&SortedValue(&json!({"count": rows.len(), "results": rows})))
     }
 }
 

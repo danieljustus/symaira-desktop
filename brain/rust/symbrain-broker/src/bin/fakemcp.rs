@@ -212,7 +212,8 @@ fn write_error(writer: &mut dyn Write, id: Value, code: i64, message: &str) {
 }
 
 fn write_line(writer: &mut dyn Write, value: &Value) {
-    if serde_json::to_writer(&mut *writer, value).is_ok() {
+    // Sorted like the Go test double's `map[string]any`, whatever `preserve_order` says.
+    if serde_json::to_writer(&mut *writer, &symbrain_core::json_order::SortedValue(value)).is_ok() {
         let _ = writer.write_all(b"\n");
         let _ = writer.flush();
     }

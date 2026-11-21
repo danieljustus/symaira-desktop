@@ -1658,6 +1658,7 @@ version = "0.16.1"
 dependencies = [
  "serde",
  "serde_json",
+ "symbrain-core",
  "symbrain-managed",
  "symbrain-mcp",
  "tempfile",

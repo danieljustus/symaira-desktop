@@ -1,7 +1,56 @@
 {
-  "_comment": "SEC-004 unsafe allowlist. Gate: scripts/rust-port/unsafe-inventory.py (make rust-unsafe-inventory). Counts are exact `unsafe` keyword tokens (comments and literals excluded). Production (scope=src) tokens also need a // SAFETY: comment. Add an entry only with a safety invariant and a focused test.",
+  "_comment": "SEC-004 unsafe allowlist. Gate: scripts/rust-port/unsafe-inventory.py (make rust-unsafe-inventory). Counts are exact `unsafe` keyword tokens (comments and literals excluded). Production (scope=src) tokens also need a // SAFETY: comment. Add an entry only with a safety invariant and a focused test. brain/rust (joined into the root workspace, plan P6) is inventoried like crates/; its crate roots deny unsafe_code through `[lints.rust]` or a root attribute.",
   "crate_roots_allowing_unsafe": [],
   "unsafe": [
+    {
+      "path": "brain/rust/symbrain-instructions/tests/confinement_tests.rs",
+      "count": 1,
+      "scope": "test",
+      "invariant": "`libc::mkfifo` receives a valid NUL-terminated `CString` path that outlives the call; it creates a FIFO inside the test's private tempdir to prove a FIFO instruction source is rejected without blocking. The file-level `allow(unsafe_code)` only lifts the crate's `deny` for this test binary.",
+      "test": "brain/rust/symbrain-instructions/tests/confinement_tests.rs::fifo_source_is_rejected_without_blocking"
+    },
+    {
+      "path": "brain/rust/symbrain-usage/src/copilot_kimi_oracle_tests.rs",
+      "count": 1,
+      "scope": "test",
+      "invariant": "Edition-2024 `std::env::set_var`/`remove_var` are `unsafe` because a concurrent environment read is a data race. The mutation happens only in `copilot_kimi_oracle_replay`, which is `#[ignore]`d and runs as the single test of a child process spawned by `copilot_kimi_oracle_matches_frozen_go` (`frozen::in_child`), so no other test thread reads the environment; provider workers are joined before the next update.",
+      "test": "brain/rust/symbrain-usage/src/copilot_kimi_oracle_tests.rs::copilot_kimi_oracle_matches_frozen_go"
+    },
+    {
+      "path": "brain/rust/symbrain-usage/src/device_oracle_tests.rs",
+      "count": 1,
+      "scope": "test",
+      "invariant": "Edition-2024 `std::env::set_var`/`remove_var` are `unsafe` because a concurrent environment read is a data race. The only caller is `device_oracle_matches_fresh_go`, which is `#[ignore]`d (it needs fresh frozen Go processes and an owned TLS peer) and is run explicitly and alone with `--ignored --exact`; the environment is updated before the report's worker threads start. Not executed by `cargo test` defaults, so this entry is a documented invariant, not a running control.",
+      "test": "brain/rust/symbrain-usage/src/device_oracle_tests.rs::device_oracle_matches_fresh_go"
+    },
+    {
+      "path": "brain/rust/symbrain-usage/src/provider_file_oracle_tests.rs",
+      "count": 1,
+      "scope": "test",
+      "invariant": "Edition-2024 `std::env::set_var`/`remove_var` are `unsafe` because a concurrent environment read is a data race. The mutation happens only in `provider_files_oracle_replay`, which is `#[ignore]`d and runs as the single test of a child process spawned by `provider_files_oracle_matches_frozen_go` (`frozen::in_child`), so no other test thread reads the environment.",
+      "test": "brain/rust/symbrain-usage/src/provider_file_oracle_tests.rs::provider_files_oracle_matches_frozen_go"
+    },
+    {
+      "path": "brain/rust/symbrain-usage/tests/credential_reference_tests.rs",
+      "count": 1,
+      "scope": "test",
+      "invariant": "Edition-2024 `std::env::set_var`/`remove_var` are `unsafe` because a concurrent environment read is a data race. This integration test binary contains one test (`usage_credential_768_matches_frozen_go_constructors_and_requests`); all provider workers finish before the next environment change and subprocesses see only owned test roots.",
+      "test": "brain/rust/symbrain-usage/tests/credential_reference_tests.rs::usage_credential_768_matches_frozen_go_constructors_and_requests"
+    },
+    {
+      "path": "brain/rust/symbrain-usage/tests/hermes_credential_tests.rs",
+      "count": 1,
+      "scope": "test",
+      "invariant": "Edition-2024 `std::env::set_var`/`remove_var` are `unsafe` because a concurrent environment read is a data race. This integration test binary contains one test (`usage_hermes_768_matches_frozen_go_file_and_jwt_contracts`); each scoped report joins all workers before the next environment update.",
+      "test": "brain/rust/symbrain-usage/tests/hermes_credential_tests.rs::usage_hermes_768_matches_frozen_go_file_and_jwt_contracts"
+    },
+    {
+      "path": "brain/rust/symbrain-usage/tests/secret_oracle_tests.rs",
+      "count": 2,
+      "scope": "test",
+      "invariant": "Edition-2024 `std::env::set_var`/`remove_var` are `unsafe` because a concurrent environment read is a data race. Every caller in this binary holds `CASE_LOCK` (`lock()`), so no other test thread observes the swap; PATH is restored by the case teardown.",
+      "test": "brain/rust/symbrain-usage/tests/secret_oracle_tests.rs"
+    },
     {
       "path": "crates/symdesk-cli/src/lifecycle.rs",
       "count": 8,

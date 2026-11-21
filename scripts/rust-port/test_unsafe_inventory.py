@@ -64,9 +64,33 @@ class UnsafeInventory(unittest.TestCase):
     def test_clean_tree_passes(self):
         self.assertEqual(Repo({"crates/a/src/lib.rs": SAFE_SRC}, []).errors(), [])
 
-    def test_separate_brain_workspace_is_out_of_scope(self):
-        # Neither undocumented unsafe nor a non-UTF-8 file under brain/ counts.
-        r = Repo({"crates/a/src/lib.rs": SAFE_SRC, "brain/rust/x/src/lib.rs": UNSAFE_SRC}, [])
+    def test_brain_crates_are_inventoried_since_the_workspace_join(self):
+        # brain/rust is a member set of the root workspace: undocumented unsafe fails.
+        errors = Repo({"crates/a/src/lib.rs": SAFE_SRC, "brain/rust/x/src/lib.rs": UNSAFE_SRC}, []).errors()
+        self.assertTrue(any("brain/rust/x/src/lib.rs" in e and "outside the allowlist" in e for e in errors), errors)
+        documented = Repo(
+            {"crates/a/src/lib.rs": SAFE_SRC, "brain/rust/x/src/lib.rs": UNSAFE_SRC},
+            [entry("brain/rust/x/src/lib.rs", 1)],
+        ).errors()
+        self.assertEqual(documented, [])
+
+    def test_brain_crate_root_may_deny_unsafe_through_manifest_lints(self):
+        bare = "pub fn f() {}\n"
+        manifest = '[package]\nname = "x"\n\n[lints.rust]\nunsafe_code = "deny"\n'
+        files = {"crates/a/src/lib.rs": SAFE_SRC, "brain/rust/x/src/lib.rs": bare}
+        self.assertEqual(Repo({**files, "brain/rust/x/Cargo.toml": manifest}, []).errors(), [])
+        errors = Repo({**files, "brain/rust/x/Cargo.toml": '[package]\nname = "x"\n'}, []).errors()
+        self.assertTrue(any("lacks #![deny" in e for e in errors), errors)
+        warn = Repo({**files, "brain/rust/x/Cargo.toml": '[lints.rust]\nunsafe_code = "warn"\n'}, []).errors()
+        self.assertTrue(any("lacks #![deny" in e for e in warn), warn)
+
+    def test_browse_fuzz_and_archived_evidence_stay_out_of_scope(self):
+        files = {
+            "crates/a/src/lib.rs": SAFE_SRC,
+            "brain/browse/crates/b/src/lib.rs": UNSAFE_SRC,
+            "brain/fuzz/fuzz_targets/t.rs": UNSAFE_SRC,
+        }
+        r = Repo(files, [])
         (r.root / "brain/migration/evidence").mkdir(parents=True)
         (r.root / "brain/migration/evidence/archived.rs").write_bytes(b"\x1f\x8b\x08\x00")
         subprocess.run(["git", "-C", str(r.root), "add", "-A"], check=True)

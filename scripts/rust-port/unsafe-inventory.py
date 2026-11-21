@@ -30,6 +30,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 STATS: dict[str, int] = {}
@@ -112,12 +113,28 @@ def scan(path: Path):
     return tokens, bool(ROOT_ATTR.search(cleaned)), allow_lines, comments
 
 
-# `brain/` is a separate Cargo workspace with its own lint policy (workspace
-# `unsafe_code = "deny"`, gated by `make -C brain rust-check`) and archived
-# evidence files that are not Rust source. ponytail: it leaves this inventory's
-# scope until the workspaces are joined (docs/one-core/plan.md P6), which must
-# bring `brain/rust/` back in together with its allowlist entries.
-EXCLUDED_PREFIXES = ("brain/",)
+# Brain's crates (`brain/rust/`) are members of the root Cargo workspace since
+# the join (docs/one-core/plan.md P6) and are inventoried like Desktop's. What
+# stays outside: `brain/browse/` and the cargo-fuzz crates (own Cargo workspaces
+# and lint policy, never linked into the joined binaries) and the archived
+# evidence trees, which hold source snapshots that are not part of any build.
+EXCLUDED_PREFIXES = (
+    "brain/browse/",
+    "brain/fuzz/",
+    "brain/migration/evidence/",
+    "brain/evidence/",
+)
+
+
+def manifest_denies_unsafe(root: Path, rel: str) -> bool:
+    """`[lints.rust] unsafe_code = "deny"|"forbid"` in the crate manifest (Brain's convention)."""
+    manifest = root / Path(rel).parents[1] / "Cargo.toml"
+    try:
+        lint = tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints", {}).get("rust", {}).get("unsafe_code")
+    except (OSError, ValueError):
+        return False
+    level = lint.get("level") if isinstance(lint, dict) else lint
+    return level in ("deny", "forbid")
 
 
 def tracked_rs(root: Path) -> list[str]:
@@ -146,7 +163,9 @@ def check(root: Path, allow_path: Path, report: bool) -> list[str]:
     total = 0
     for rel in tracked_rs(root):
         tokens, root_deny, allow_lines, comments = scan(root / rel)
-        is_root = bool(re.fullmatch(r"crates/[^/]+/src/(lib|main)\.rs", rel))
+        is_root = bool(re.fullmatch(r"(?:crates|brain/rust)/[^/]+/src/(lib|main)\.rs", rel))
+        if is_root and not root_deny and manifest_denies_unsafe(root, rel):
+            root_deny = True
         if is_root and not root_deny and rel not in roots_ok:
             errors.append(f"{rel}: crate root lacks #![deny(unsafe_code)]/#![forbid(unsafe_code)] and is not in crate_roots_allowing_unsafe")
         if rel in roots_ok and root_deny:

@@ -8,10 +8,15 @@
 //! this command is where the embedded Brain store is reported, and the macOS
 //! app reads its `--json` form.
 //!
-//! It only looks: no database is created, migrated or opened for writing, and
-//! no vault is touched, so it neither runs the pre-Rust backup gate nor needs a
-//! vault. An unavailable backend is a normal answer (exit 0); only an invalid
-//! `SYMDESK_MEMORY` value fails.
+//! It reports what a memory command would do, by running the same selection
+//! (`memory_port::select_detailed`). That selection never creates a missing
+//! database, but for an existing one it performs the open a command performs:
+//! Brain's WAL setup, pending forward schema migrations and mode `0600` on the
+//! file. `schema_state` is the read-only look taken before that open. The
+//! selection may also run `symmemory version --json` once to see whether the
+//! process backend is usable. No vault is touched, so the command neither runs
+//! the pre-Rust backup gate nor needs a vault. An unavailable backend is a
+//! normal answer (exit 0); only an invalid `SYMDESK_MEMORY` value fails.
 use std::{ffi::OsString, process::ExitCode};
 
 use symdesk_core::compose::Resolver;

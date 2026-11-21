@@ -1,5 +1,9 @@
 //! `memory_port::status_at` (plan P4): what `symdesk memory status` reports for
-//! every selection state, and that the report agrees with `select_at`.
+//! every selection state, and that the report agrees with `select_at`. Status
+//! runs the same selection code as a command (P4 review I-1), so it includes
+//! the real open of an existing database: a database that reads fine but that
+//! the open refuses (read-only file with a pending migration, a directory
+//! behind a symlink) is reported as the fallback a command takes.
 //!
 //! The matrix is the `auto` fallback order: embedded database present, else the
 //! `symmemory` process when installed, else unavailable. Runs in both feature
@@ -88,15 +92,18 @@ fn selected_backend(selected: &Selected) -> &'static str {
 }
 
 /// The status, checked against what `select_at` does on the same inputs. The
-/// status runs first and must leave the database file as it found it.
+/// status runs first. It must never create a database; it leaves an existing
+/// one as found except for the open a command performs (an older database is
+/// migrated forward, and the file mode becomes 0600), so the recorded
+/// migrations are compared only for a database that is not `older`.
 fn status_and_select(mode: Mode, bin: &Path, database: &Path) -> MemoryStatus {
     let before = snapshot(database);
     let status = status_at(mode, &resolver(bin), Some(database.to_path_buf()));
-    assert_eq!(
-        snapshot(database),
-        before,
-        "status must not create, migrate or modify the database"
-    );
+    let after = snapshot(database);
+    assert_eq!(after.0, before.0, "status must not create a database");
+    if status.schema_state != "older" {
+        assert_eq!(after, before, "status must not modify the database");
+    }
     match select_at(mode, resolver(bin), Some(database.to_path_buf())) {
         Ok(selected) => {
             assert_eq!(status.backend, selected_backend(&selected), "{status:?}");
@@ -118,6 +125,16 @@ fn status_and_select(mode: Mode, bin: &Path, database: &Path) -> MemoryStatus {
 #[cfg(feature = "embedded-memory")]
 fn create_database(path: &Path) {
     drop(symdesk_service::memory_store::open(path).expect("create store"));
+}
+
+/// Creates a store without going through `memory_store::open`, whose
+/// per-process handle cache would make a later `select_at` reuse the open
+/// handle instead of opening the file as a fresh process (the real command)
+/// does.
+#[cfg(feature = "embedded-memory")]
+fn create_database_uncached(path: &Path) {
+    fs::create_dir_all(path.parent().expect("parent")).expect("data dir");
+    drop(symbrain_memory::Store::open(path).expect("create store"));
 }
 
 #[cfg(feature = "embedded-memory")]
@@ -234,22 +251,37 @@ fn auto_with_an_existing_database_is_embedded_with_or_without_the_tool() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// Drops the last recorded migration, so the file reads as an older schema.
 #[cfg(feature = "embedded-memory")]
-#[test]
-fn an_older_database_is_reported_without_being_migrated() {
-    let root = scratch("older");
-    let database = root.join("memory.db");
-    create_database(&database);
-    rusqlite::Connection::open(&database)
+fn make_older(path: &Path) {
+    rusqlite::Connection::open(path)
         .expect("open")
         .execute(
             "DELETE FROM schema_migrations WHERE version=(SELECT MAX(version) FROM schema_migrations)",
             [],
         )
         .expect("drop the last recorded migration");
+}
+
+/// An older database: status reports it as found (`older`) and what the open
+/// a command performs does with it (embedded; the migration happens).
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn an_older_database_is_reported_as_found_and_selected_as_a_command_would() {
+    let root = scratch("older");
+    let database = root.join("memory.db");
+    create_database_uncached(&database);
+    make_older(&database);
     let status = status_and_select(Mode::Auto, &root.join("none"), &database);
-    assert_eq!(status.schema_state, "older");
+    assert_eq!(status.schema_state, "older", "the state as found");
     assert_eq!(status.backend, "embedded", "opening migrates it forward");
+    let after = snapshot(&database).1.expect("readable");
+    let known = {
+        let fresh = root.join("fresh.db");
+        create_database_uncached(&fresh);
+        snapshot(&fresh).1.expect("readable")
+    };
+    assert_eq!(after, known, "the open a command performs migrated it");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -368,6 +400,120 @@ fn a_metadata_error_is_reported_as_unchecked_not_as_absent() {
     );
     drop(restore);
     let _ = fs::remove_dir_all(&root);
+}
+
+/// P4-fix I-1, red on the parallel re-implementation: an older database in a
+/// read-only file passes the read-only schema probe, but the open a command
+/// performs cannot migrate it. Status must show the fallback `select_at` takes.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn an_older_database_in_a_read_only_file_is_not_reported_as_embedded() {
+    let root = scratch("readonly-older");
+    let database = root.join("memory.db");
+    create_database_uncached(&database);
+    make_older(&database);
+    fs::set_permissions(&database, fs::Permissions::from_mode(0o444)).expect("chmod 444");
+    let restore = RestoreFile(database.clone());
+    if fs::OpenOptions::new().write(true).open(&database).is_ok() {
+        // Running as root: permissions do not apply, the case cannot occur.
+        drop(restore);
+        let _ = fs::remove_dir_all(&root);
+        return;
+    }
+    let none = status_and_select(Mode::Auto, &root.join("none"), &database);
+    assert_eq!(none.schema_state, "older", "the file itself reads fine");
+    assert_eq!((none.backend, none.available), ("none", false), "{none:?}");
+    let error = none.embedded_error.clone().expect("the open failure");
+    assert!(error.contains("memory database"), "{error}");
+    let reason = none.reason.expect("reason");
+    assert!(reason.starts_with(PROCESS_UNAVAILABLE), "{reason}");
+    assert!(reason.contains("embedded memory unavailable"), "{reason}");
+    with_tool(&root.join("bin"));
+    let process = status_and_select(Mode::Auto, &root.join("bin"), &database);
+    assert_eq!(process.backend, "process", "falls back like select_at");
+    assert!(
+        process.embedded_error.is_some(),
+        "the refusal stays visible"
+    );
+    let embedded = status_and_select(Mode::Embedded, &root.join("bin"), &database);
+    assert_eq!((embedded.backend, embedded.available), ("none", false));
+    drop(restore);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A current database in a read-only file: the open a command performs
+/// succeeds (nothing needs writing and it sets the mode to 0600), so status
+/// says embedded because selection does. Pins agreement, not a policy.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_current_read_only_file_follows_the_real_open() {
+    let root = scratch("readonly-current");
+    let database = root.join("memory.db");
+    create_database_uncached(&database);
+    fs::set_permissions(&database, fs::Permissions::from_mode(0o444)).expect("chmod 444");
+    let restore = RestoreFile(database.clone());
+    let status = status_and_select(Mode::Auto, &root.join("none"), &database);
+    assert_eq!(status.schema_state, "current");
+    drop(restore);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A database in a read-only directory cannot create its WAL files: probe and
+/// open both fail, and status shows the fallback.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_database_in_a_read_only_directory_is_not_reported_as_embedded() {
+    let root = scratch("readonly-dir");
+    let data = root.join("data");
+    let database = data.join("memory.db");
+    create_database_uncached(&database);
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o555)).expect("chmod 555");
+    let restore = scopeguard(&data);
+    if fs::write(data.join("probe"), b"x").is_ok() {
+        // Running as root: permissions do not apply, the case cannot occur.
+        drop(restore);
+        let _ = fs::remove_dir_all(&root);
+        return;
+    }
+    let none = status_and_select(Mode::Auto, &root.join("none"), &database);
+    assert_eq!((none.backend, none.available), ("none", false), "{none:?}");
+    assert!(none.embedded_error.is_some());
+    with_tool(&root.join("bin"));
+    let process = status_and_select(Mode::Auto, &root.join("bin"), &database);
+    assert_eq!(process.backend, "process");
+    drop(restore);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// P4-fix I-1, red on the parallel re-implementation: the read-only probe opens
+/// a database through a symlinked directory, but Brain's open refuses a
+/// non-root symlink in the path.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_database_behind_a_symlinked_directory_follows_the_real_open() {
+    let root = scratch("symlink");
+    let real = root.join("real");
+    create_database_uncached(&real.join("memory.db"));
+    std::os::unix::fs::symlink(&real, root.join("link")).expect("symlink");
+    let database = root.join("link").join("memory.db");
+    let none = status_and_select(Mode::Auto, &root.join("none"), &database);
+    assert_eq!((none.backend, none.available), ("none", false), "{none:?}");
+    assert!(none.embedded_error.is_some(), "{none:?}");
+    with_tool(&root.join("bin"));
+    let process = status_and_select(Mode::Auto, &root.join("bin"), &database);
+    assert_eq!(process.backend, "process");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Restores a file's mode on drop.
+#[cfg(feature = "embedded-memory")]
+struct RestoreFile(PathBuf);
+
+#[cfg(feature = "embedded-memory")]
+impl Drop for RestoreFile {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o644));
+    }
 }
 
 /// Restores a directory's mode on drop so a failing assertion cannot leave an

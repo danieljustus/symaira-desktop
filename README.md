@@ -227,8 +227,9 @@ docker compose build # multi-architecture-compatible Linux server/worker image
 Embedded memory is on by default: the `embedded-memory` cargo feature of `symdesk-cli` is a default feature, so
 release builds carry it. `SYMDESK_MEMORY` selects the backend: `auto` (default: the Brain memory database when it
 already exists, else the `symmemory` program when installed, else "memory unavailable" — never an error and never
-creates a database), `embedded` or `process`. `symdesk memory status [--json]` reports the selection, the resolved
-database path and its schema state. Build the process-only configuration with
+creates a database), `embedded` or `process`. `symdesk memory status [--json]` reports the selection a memory command
+would make (it runs the same code, so an existing database is opened as a command opens it, including pending schema
+migrations; a missing one is never created), the resolved database path and its schema state. Build the process-only configuration with
 `cargo build -p symdesk-cli --no-default-features`. See `docs/one-core/k1-memory.md` §11 for selection, the database
 location and the known limits.
 

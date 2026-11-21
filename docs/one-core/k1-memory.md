@@ -328,12 +328,18 @@ start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same br
   state is the new additive command **`symdesk memory status [--json]`** (declared in `cli-additions.json`): the
   configured mode, the backend in use (`embedded`, `process`, `none`), the resolved database path, whether it exists,
   the schema state (`absent`, `current`, `older`, `newer`, `unreadable`, `unchecked`, `not_compiled`), the embedded
-  failure when one was met, whether `symmemory` is on `PATH`, and the reason when unavailable. It only looks: it
-  creates, migrates and writes nothing, and an unavailable backend exits 0. A test compares it with `select_at` for
-  every state.
+  failure when one was met, whether `symmemory` is on `PATH`, and the reason when unavailable. It runs the same
+  selection code as a memory command (`select_detailed`, shared with `select_at`; P4 review I-1), so the answer
+  includes the real open of an existing database and the fallback when that open fails (for example an older
+  database in a read-only file, or a path through a symlinked directory, which a read-only schema probe alone would
+  call usable). It never creates a missing database. `schema_state` is the read-only look taken before the open;
+  the open then does what a command's open does (below). An unavailable backend exits 0. Tests compare it with
+  `select_at` for every state.
 * **Reads still migrate an older database forward** (open question of §11.4, decided: keep). Brain would do the same
-  on its next open; a read-only open is not offered by Brain's `Store`. `memory status` reports `older` without
-  migrating.
+  on its next open; a read-only open is not offered by Brain's `Store`. `memory status` reports `older` (the state it
+  found) and, because it runs the same selection, then migrates the database exactly as the first memory command
+  would. Status is therefore not side-effect free for an existing database: Brain's open also sets WAL and file mode
+  `0600`, and the status may run `symmemory version --json` once. What it never does is create a missing database.
 * The macOS app reads `symdesk memory status --json` (the Discover card); the `ManagedTool` entry and the card no
   longer point at the archived `symmemory` repository or tap.
 
@@ -402,7 +408,7 @@ project config file.
   does not know (`symbrain_memory_alone_accepts_a_newer_schema_so_desktop_must_refuse`). Desktop
   and Brain are acceptable together only in one release. A mixed install (new symdesk, older
   symbrain) has no guarantee until a Brain release refuses newer schemas. Read commands migrate
-  an older database forward too (decided at the P4 flip: keep; `memory status` does not migrate).
+  an older database forward too (decided at the P4 flip: keep; `memory status` runs the same selection and so migrates too).
 * **Write failures after selection are not retried through process.** `auto` chooses a backend
   before the command runs; a `set` or `relate` that fails in embedded mode (for example the
   64 KiB validation limit, a busy timeout after 5 s) is reported, not re-run with `symmemory`.

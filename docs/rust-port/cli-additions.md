@@ -42,8 +42,9 @@ other `meeting` word still goes to Cobra.
 
 Also declared: `memory` (root group, `Maintenance Commands`, between `meeting` and `recipe`) with `memory status`
 (parent `memory`; plan P4). `memory_cli::intercept` runs before `cobra::front`, answers `memory`, `memory --help`,
-`memory status [--json|--output ...]` and `memory status --help` itself, and reports the memory backend without touching
-the vault or running the pre-Rust backup gate. `symdesk doctor` keeps its recorded `symmemory` line and hint
+`memory status [--json|--output ...]` and `memory status --help` itself, and reports the memory backend by running the
+same selection a memory command runs (an existing database gets the open a command performs, including pending
+schema migrations; a missing one is never created), without touching the vault or running the pre-Rust backup gate. `symdesk doctor` keeps its recorded `symmemory` line and hint
 (decision D3).
 
 `meeting speaker` is a group of its own: its entry (parent `meeting`) carries

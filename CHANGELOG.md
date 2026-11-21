@@ -9,8 +9,9 @@ Notable changes to this repository. The format follows
 
 - `symdesk memory status [--json]` reports the memory backend in use (`embedded` Brain store, the
   `symmemory` program, or none), the resolved Brain memory database, whether it exists, its schema
-  state and, when no backend is available, why. It creates, migrates and writes nothing and exits 0
-  when memory is unavailable. The macOS Discover card reads it. `symdesk doctor` is unchanged.
+  state and, when no backend is available, why. It reports what a memory command would do by running the same selection: an existing database is
+  opened as a command opens it (pending schema migrations are applied), a missing one is never created.
+  It exits 0 when memory is unavailable. The macOS Discover card reads it. `symdesk doctor` is unchanged.
 
 - `symdesk mcp` serves the symingest PDF tools under their legacy names: `split_pdf`,
   `merge_pdf` and `rotate_pdf` are aliases of `desk_split_pdf`, `desk_merge_pdf` and

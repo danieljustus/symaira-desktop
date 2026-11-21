@@ -1,6 +1,7 @@
 # K1 — Desktop uses the memory library instead of a process
 
-Status: design inventory (package I3, read-only). Closes the design question behind
+Status: design inventory (package I3, read-only), now implemented: P3 added the opt-in embedded port, **P4
+(2026-11-21) flipped the default** (§11.0). Closes the design question behind
 desktop#1403 ("Memory integration still shells out to the retired symmemory binary").
 Base: `8ef52ba83`, branch `umbau/i3-core-seams`. Paths are relative to the repository
 root. "Verified" means read in this tree or produced by a command run for this
@@ -249,7 +250,7 @@ crates/symdesk-service/src/memory_store.rs  NEW EmbeddedPort over symbrain_memor
                                             (cargo feature `embedded-memory`, default off until P5)
 ```
 
-* Selection: `SYMDESK_MEMORY=process|embedded|auto` (default `process` until the flip).
+* Selection: `SYMDESK_MEMORY=process|embedded|auto` (default `process` until the flip; `auto` since P4, §11.0).
   `auto` = embedded when the DB resolves, else process, else "unavailable" *(superseded:
   §11.2 — embedded only when the database file already exists and opens)*. The existing
   gates (`meeting_cli.rs:1110`, `related_cli.rs:98-107`) become "port available".
@@ -312,26 +313,51 @@ is about Brain *installing* `symdesk` as a managed core, which K3 decides (see
 Status: implementation notes for the opt-in embedded backend. Brain's `graph_neighbors`
 start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same branch).
 
+### 11.0 Status after P4 (the flip)
+
+* **Default selection is `auto`** (an unset or empty `SYMDESK_MEMORY`). The embedded backend is used only when the
+  Brain memory database already exists; otherwise the `symmemory` program when it is on `PATH`; otherwise "memory
+  unavailable" (the frozen `symmemory not found on PATH` text). Desktop without Brain keeps working, and `auto`
+  creates nothing.
+* **`embedded-memory` is a default feature of `symdesk-cli`**, so `make build` and the release archives include it.
+  The process-only configuration is `--no-default-features` (CI tests both).
+* **Frozen replays stay on the process path:** `crates/test-support/process_env.rs` `isolated_env` sets
+  `SYMDESK_MEMORY=process` (the same device as `SYMDESK_PRE_RUST_BACKUP=off`). No fixture byte and no
+  `frozen-contract.json` count changed; `testdata/port/**` is untouched.
+* **`symdesk doctor` is unchanged** (decision D3): its recorded `symmemory` line and Homebrew hint stay. The memory
+  state is the new additive command **`symdesk memory status [--json]`** (declared in `cli-additions.json`): the
+  configured mode, the backend in use (`embedded`, `process`, `none`), the resolved database path, whether it exists,
+  the schema state (`absent`, `current`, `older`, `newer`, `unreadable`, `unchecked`, `not_compiled`), the embedded
+  failure when one was met, whether `symmemory` is on `PATH`, and the reason when unavailable. It only looks: it
+  creates, migrates and writes nothing, and an unavailable backend exits 0. A test compares it with `select_at` for
+  every state.
+* **Reads still migrate an older database forward** (open question of §11.4, decided: keep). Brain would do the same
+  on its next open; a read-only open is not offered by Brain's `Store`. `memory status` reports `older` without
+  migrating.
+* The macOS app reads `symdesk memory status --json` (the Discover card); the `ManagedTool` entry and the card no
+  longer point at the archived `symmemory` repository or tap.
+
 ### 11.1 Build
 
-* Default (shipped) build: `cargo build -p symdesk-cli`. No embedded memory; `SYMDESK_MEMORY=embedded`
-  fails with a message naming the feature.
-* Opt-in: `cargo build -p symdesk-cli --features embedded-memory` (forwards to
-  `symdesk-service/embedded-memory`). Tests for the embedded arms run with
-  `cargo test -p symdesk-service --features embedded-memory`.
+* Default (shipped) build: `cargo build -p symdesk-cli` includes the embedded memory (default feature).
+  `cargo build -p symdesk-cli --no-default-features` is the process-only build: `SYMDESK_MEMORY=embedded` fails with
+  a message naming the feature and `auto` is the `symmemory` process path.
+* Tests for the embedded arms of the service crate run with `cargo test -p symdesk-service --features embedded-memory`
+  (or any run that also selects `symdesk-cli`, which turns the feature on by default).
 * CI runs the default configuration (`cargo test -p symdesk-service -p symdesk-core
-  -p symdesk-contacts -p symdesk-cli --locked`) and the `--all-features` workspace run.
+  -p symdesk-contacts -p symdesk-cli --locked`), the same with `--no-default-features`, and the `--all-features`
+  workspace run.
 
 ### 11.2 Selection (`SYMDESK_MEMORY`)
 
-* `process` (default, and unset): unchanged; the `symmemory` process adapter.
+* `auto` (default, and unset): see below. `process`: unchanged; the `symmemory` process adapter.
 * `embedded`: validates an existing database (refuses a newer schema, migrates an older one)
   and creates nothing at selection. Reads of a missing database are empty (`list` returns no
   rows; `show`/`related` of a name are "not found"); the first write creates it. Whether the
   file exists is an error-preserving check: a metadata or permission failure (for example a
   parent directory without search permission) is an error, never an empty store, so explicit
   `embedded` reads fail instead of returning empty.
-* `auto`: embedded only when the database file already exists and opens; otherwise process
+* `auto` (the default): embedded only when the database file already exists and opens; otherwise process
   when `symmemory` is on PATH; otherwise unavailable with the frozen text. `auto` never
   creates a database. A refused or unopenable existing database falls back to process,
   and the reason is appended to the unavailable text when neither backend is usable. A
@@ -376,7 +402,7 @@ project config file.
   does not know (`symbrain_memory_alone_accepts_a_newer_schema_so_desktop_must_refuse`). Desktop
   and Brain are acceptable together only in one release. A mixed install (new symdesk, older
   symbrain) has no guarantee until a Brain release refuses newer schemas. Read commands migrate
-  an older database forward too (decision for the P4 flip: keep, or open read-only).
+  an older database forward too (decided at the P4 flip: keep; `memory status` does not migrate).
 * **Write failures after selection are not retried through process.** `auto` chooses a backend
   before the command runs; a `set` or `relate` that fails in embedded mode (for example the
   64 KiB validation limit, a busy timeout after 5 s) is reported, not re-run with `symmemory`.

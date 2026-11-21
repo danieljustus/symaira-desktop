@@ -7,6 +7,11 @@ Notable changes to this repository. The format follows
 
 ### Added
 
+- `symdesk memory status [--json]` reports the memory backend in use (`embedded` Brain store, the
+  `symmemory` program, or none), the resolved Brain memory database, whether it exists, its schema
+  state and, when no backend is available, why. It creates, migrates and writes nothing and exits 0
+  when memory is unavailable. The macOS Discover card reads it. `symdesk doctor` is unchanged.
+
 - `symdesk mcp` serves the symingest PDF tools under their legacy names: `split_pdf`,
   `merge_pdf` and `rotate_pdf` are aliases of `desk_split_pdf`, `desk_merge_pdf` and
   `desk_rotate_pdf`, and accept the legacy argument names (`input_path`, `split_at`,
@@ -17,6 +22,13 @@ Notable changes to this repository. The format follows
   restricted, as before.
 
 ### Changed
+
+- Memory defaults to the embedded Brain library (closes desktop#1403, plan P4): `SYMDESK_MEMORY`
+  defaults to `auto` (the Brain memory database when it already exists, else `symmemory` when on
+  `PATH`, else memory is unavailable; never an error, never creates a database) and the
+  `embedded-memory` feature of `symdesk-cli` is on by default. `--no-default-features` builds the
+  process-only configuration. The Discover card and the companion-tools list no longer point at the
+  archived `symmemory` repository or Homebrew tap.
 
 - `symdesk paperless migrate` follows a server-supplied `next` link only when its scheme
   and host are those of the configured instance; the port is set to the configured one,

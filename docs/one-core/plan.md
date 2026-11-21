@@ -118,6 +118,8 @@ P8 needs P6.
   #1403's "doctor gives a working hint" requires a fixture exception — decision D3.
 * Release gate: only in the unified release (contract: Desktop without Brain must
   still work → `auto` must degrade to "memory unavailable", never fail).
+* Status (2026-11-21): implemented on the local branch `umbau/p4-memory-default` (not pushed); see
+  `k1-memory.md` §11.0. D3 stays at its default: doctor unchanged, status through `symdesk memory status`.
 
 ### P5 — `preserve_order` probe and Brain independence (K2-S0/S1) — `brain/` only
 

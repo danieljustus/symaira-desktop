@@ -18,7 +18,8 @@ A local-first and self-hostable, **agent-native** workspace that unifies documen
 `symdesk` is a Rust core that can run as a **CLI**, **MCP server**, authenticated **self-hosted document server**, or distributed **OCR worker**. Native SwiftUI apps for macOS and iPhone/iPad can either open a local/iCloud vault directly or connect to the self-hosted server as frontends.
 
 - **Owns:** the Markdown-as-SSOT vault contract, one SQLite sidecar index, the native app, and the runtime composition layer
-- **Composes at runtime today:** [`symmemory`](https://github.com/danieljustus/symaira-brain) (RAG/graph — built by `symaira-brain`), [`symbrowse`](https://github.com/danieljustus/symaira-browse) (web clipping), and [`symvault`](https://github.com/danieljustus/symaira-vault) (secrets resolution), all detected dynamically via `PATH` probe (the core never depends on their presence and degrades gracefully).
+- **Memory (RAG/graph) is built in:** `symdesk` links the memory library of [Symaira Brain](https://github.com/danieljustus/symaira-brain) and uses Brain's memory database in-process whenever it already exists; without Brain, the memory features are off and everything else works (`symdesk memory status` shows which backend is in use and why). The retired standalone `symmemory` program is only a fallback while it is still on `PATH`.
+- **Composes at runtime today:** [`symbrowse`](https://github.com/danieljustus/symaira-brain) (web clipping — a module of Symaira Brain) and [`symvault`](https://github.com/danieljustus/symaira-vault) (secrets resolution), detected dynamically via `PATH` probe (the core never depends on their presence and degrades gracefully).
 - **Ships in-repo:** the tools absorbed by the repo consolidation live here as [`meet/`](meet/) (meeting capture, transcription and dictation libraries embedded in the macOS app) and as Rust crates under [`crates/`](crates/): `symdesk-render` (Markdown → PDF, SymDraw, archive; former `symaira-print`), `symdesk-contacts` (contact references, former `symaira-relate`), `symdesk-index` (sidecar and hybrid search, former `symaira-seek`), `symdesk-ingest` (OCR/ingest, former `symaira-ingest`), and `symroom-core`/`symroom-cli` (signed project journal, former `symaira-room`). PDF rendering, contact references, hybrid search, ingest, and the room logic are linked into `symdesk` in-process, so there is no separate `symprint`, `symrelate`, `symseek`, `symingest` or `symroom` product binary (the journal is `symdesk room ...`, and its `room_*` MCP tools are served by `symdesk mcp` too, so agents register one server; a `symroom` name is only a symlink to `symdesk`) to install any more. Meet is hosted by the app: recording, its consent step and the menu bar controls run inside the Symaira Desktop process (permissions are requested only when you start a recording, and nothing outside the app's own consent button can start one); the former separate SymMeet menu-bar agent, the `symmeet` program and its MCP server are retired (removed in D4; migration notes in [`meet/README.md`](meet/README.md): quit and remove the old app, grant the permissions to Symaira Desktop again, dictation settings are copied once, recordings in `~/.local/share/symmeet` are used as they are). Room is not a second exception any more: the journal is linked into `symdesk` and reachable as `symdesk room ...`, and its SwiftUI module in [`room/client/`](room/client/) is embedded in the app as the Project Journal surface, which calls `symdesk room` (falling back to a standalone `symroom` binary if one is installed). See `docs/repo-konsolidierung.md` §10 in the workspace.
 - **Runs on:** macOS Apple Silicon, Linux amd64/arm64, Docker/Compose, Raspberry Pi, Mac mini, NAS-class hosts, and Home Assistant OS as an app/add-on
 - **Delegates (does not rebuild):** spreadsheets → LibreOffice; code editing → editor plugins + agent orchestration; Obsidian Canvas/whiteboards → Obsidian; iCloud sync → the OS
@@ -223,9 +224,13 @@ make port-contract  # Go-free: fixture checksums + frozen replay of every Go-rec
 docker compose build # multi-architecture-compatible Linux server/worker image
 ```
 
-Opt-in embedded memory (off by default): `cargo build -p symdesk-cli --features embedded-memory`, then
-`SYMDESK_MEMORY=embedded` or `SYMDESK_MEMORY=auto`; the default `process` mode uses the `symmemory` binary.
-See `docs/one-core/k1-memory.md` §11 for selection, the database location and the known limits.
+Embedded memory is on by default: the `embedded-memory` cargo feature of `symdesk-cli` is a default feature, so
+release builds carry it. `SYMDESK_MEMORY` selects the backend: `auto` (default: the Brain memory database when it
+already exists, else the `symmemory` program when installed, else "memory unavailable" — never an error and never
+creates a database), `embedded` or `process`. `symdesk memory status [--json]` reports the selection, the resolved
+database path and its schema state. Build the process-only configuration with
+`cargo build -p symdesk-cli --no-default-features`. See `docs/one-core/k1-memory.md` §11 for selection, the database
+location and the known limits.
 
 The committed Go-recorded fixtures under `testdata/port/` are replayed by the Rust tests without Go;
 `python3 scripts/rust-port/provenance_check.py [--history]` verifies their checksums and, with the

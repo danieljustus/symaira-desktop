@@ -11,7 +11,7 @@ restore point.
 - The symingest original-document archive and its queue, using the paths
   configured in that tool. These locations are companion-tool configuration,
   so verify them with the symingest installation before making a backup.
-- The symmemory database if its retained memories are needed after recovery.
+- The Brain memory database (path: `symdesk memory status`) if its retained memories are needed after recovery.
 - Any external configuration required to recreate companion-tool paths.
 
 Secrets are not vault data. Keep recovery material in its intended secret
@@ -160,7 +160,7 @@ global override and would make multiple vaults share one retrieval database.
    the sidecar index.
 5. Run `symdesk doctor`, open a saved view, and search for a known document to
    verify that the rebuilt sidecar and vault contents agree.
-6. Restore the symmemory database only when its retained memory is required;
+6. Restore the Brain memory database only when its retained memory is required;
    it is separate from the vault and does not affect Markdown-vault recovery.
 The active paths can be verified at any time using `symdesk config paths --json`
 or `symdesk doctor`.

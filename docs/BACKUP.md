@@ -4,7 +4,7 @@ This document describes what to back up, what can be rebuilt, and how to restore
 
 ## TL;DR
 
-- **Precious (must be in backups):** Markdown vault, symingest original archive, symingest queue, symmemory database, secrets in Keychain/symvault.
+- **Precious (must be in backups):** Markdown vault, symingest original archive, symingest queue, Brain memory database, secrets in Keychain/symvault.
 - **Rebuildable:** Desk sidecar index (`symdesk index`), symingest dedup database, derived thumbnails/preview caches.
 - **Where to keep backups:** iCloud, Time Machine, or another off-device destination that includes the vault directory and the archive directory.
 
@@ -62,13 +62,19 @@ The contacts database stores contact entities and relationships.
 - **Backup:** Include the database in your backup.
 - **Restore:** Copy back to the same path.
 
-### 5. symmemory database — PRECIOUS
+### 5. Brain memory database — PRECIOUS
 
-symmemory stores entities, memories, and relationships. It is not derivable from the vault.
+Memory (entities, memories, relationships, published meeting facts) lives in the database of Symaira Brain, which
+`symdesk` opens in-process. It is not derivable from the vault. The retired standalone `symmemory` program kept its own
+file; if you still have one, back it up too and treat it as the legacy store.
 
-- **Default path:** `~/.local/share/symmemory/symmemory.db` (or `SYMMEMORY_DB_PATH`).
-- **Backup:** Include in backups.
-- **Restore:** Copy back to the same path.
+- **Path:** run `symdesk memory status` (or `--json`) for the resolved `database_path`. The default is
+  `$XDG_DATA_HOME/symbrain/memory/default.db` (`~/.local/share/symbrain/memory/default.db`); `SYMBRAIN_MEMORY_DB`,
+  `SYMBRAIN_MEMORY_DB_PATH` and Brain's `database.path` setting override it, exactly as for `symbrain mcp`.
+- **Backup:** Include the database file. SQLite runs in WAL mode: copy it while no `symdesk` or `symbrain` process writes
+  to it, or use `sqlite3 <db> ".backup <copy>"`, and keep the `-wal` file with it when you copy the raw files.
+- **Restore:** Copy back to the same path. `symdesk` refuses a database written by a newer Brain (it is not modified);
+  `symdesk memory status` then reports `schema_state: newer`.
 
 ### 6. Secrets — PRECIOUS, but NOT in the vault
 
@@ -84,11 +90,11 @@ These are **not** inside the vault. Back them up via your usual Keychain/Secrets
 1. Install Symaira tools on the new machine (Homebrew tap `danieljustus/tap`).
 2. Restore the vault directory to the desired path.
 3. Restore the symingest archive, database, and queue to their paths.
-4. Restore the symmemory database.
+4. Restore the Brain memory database (path from `symdesk memory status`).
 5. Restore Keychain/symvault secrets.
 6. Open SymDesk and point it to the vault.
 7. Run `symdesk index` to rebuild the sidecar.
-8. Run `symdesk doctor` to verify tool availability and archive/vault coverage.
+8. Run `symdesk doctor` to verify tool availability and archive/vault coverage, and `symdesk memory status` to verify the restored memory database is picked up.
 9. Open a note and verify that the original PDF opens and Re-OCR is available.
 
 ## symdesk doctor
@@ -100,4 +106,4 @@ These are **not** inside the vault. Back them up via your usual Keychain/Secrets
 - `README.md` for the project overview.
 - `docs/RULES-SETTINGS.md` for rules and mail configuration.
 - `symingest` docs for ingestion-specific paths and options.
-- `symmemory` docs for memory database setup.
+- `docs/one-core/k1-memory.md` §11 for how Desktop selects and opens the memory database.

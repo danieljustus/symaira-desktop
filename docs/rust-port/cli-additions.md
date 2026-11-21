@@ -40,6 +40,12 @@ runs before `cobra::front` (after `backup_cli::intercept`), parses
 the declared text and runs the RUST-018 backup gate before touching state. Any
 other `meeting` word still goes to Cobra.
 
+Also declared: `memory` (root group, `Maintenance Commands`, between `meeting` and `recipe`) with `memory status`
+(parent `memory`; plan P4). `memory_cli::intercept` runs before `cobra::front`, answers `memory`, `memory --help`,
+`memory status [--json|--output ...]` and `memory status --help` itself, and reports the memory backend without touching
+the vault or running the pre-Rust backup gate. `symdesk doctor` keeps its recorded `symmemory` line and hint
+(decision D3).
+
 `meeting speaker` is a group of its own: its entry (parent `meeting`) carries
 the group document, and `label`, `merge`, `reset`, `split` are declared with
 parent `meeting speaker`. A parent may be a recorded node or the command path of

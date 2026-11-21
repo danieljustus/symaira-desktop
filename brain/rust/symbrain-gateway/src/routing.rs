@@ -151,7 +151,9 @@ pub fn inject_identity(
         return Ok(clone_raw(input));
     }
     args.insert(parameter.to_string(), Value::String(profile.name.clone()));
-    let encoded = serde_json::to_string(&Value::Object(args))
+    // Re-encoded arguments are sorted recursively, as Go's map marshalling did,
+    // so the forwarded bytes do not depend on serde_json's `preserve_order`.
+    let encoded = symbrain_core::json_order::map_to_string_sorted(&args)
         .map_err(|error| GatewayError::InvalidArguments(error.to_string()))?;
     RawValue::from_string(encoded)
         .map(Some)

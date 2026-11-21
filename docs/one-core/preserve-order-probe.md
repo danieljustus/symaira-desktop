@@ -1,7 +1,7 @@
 # Brain `preserve_order` probe (P5 / K2-S0)
 
-Status: **fixes made (P5 step 3); feature-on probe green except brain#1090; feature-off gates and clippy NOT yet
-re-run after the fixes** (stopped at the disk-space floor, see §7-§9).
+Status: **complete** (P5). Brain output is byte-identical with and without `serde_json/preserve_order`; every
+Brain gate is green in both modes except the host-interference case brain#1090 (see §10).
 Branch `umbau/p5-preserve-order`. Scope: `brain/` only.
 Evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p5/` (`baseline/`, `probe/`).
 
@@ -165,23 +165,46 @@ listed `.rs` files; `install_oracle_tests.rs` and `gateway_tests.rs` are not reg
   (Go `any` payload sorted); `usage/provider_quota.rs` request literal (missed by the first scan): alphabetical.
 * `mcp/raw_skills.rs`, `frame.rs`: input decoding / test only.
 
-## 9. Results and hand-over (stopped at the disk floor: 11.8 GiB free, shared volume)
+## 9. Earlier hand-over (superseded by §10)
 
-Evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p5/fix-*` (scripts `fix_cargo.sh`,
-`fix_red.sh`, `fix_gates.sh`; footprint-only env `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0`).
+The first worker stopped at the disk floor after the feature-on run; §10 holds the final results.
 
-* Feature on, `cargo test --workspace --all-features --locked --no-fail-fast` (run3, HEAD `fb50a99b6` minus the
-  later gateway test edit): 241 binaries, 1903 passed, 2 failed: `memory_sync_replay` (brain#1090 only) and
-  `gateway_tests` (fixed afterwards, `fix-on-gateway-tests-rerun.log` 9/9 green).
-* Canaries red with the feature on before the fix: mcp 2, memory 3, skills marker 1, skills encode 1,
-  guard-core 1, cutover 1 (`fix-red-*.log`).
-* **Not yet run after the fixes:** feature-off full test run, every `make` gate in both modes except `lint`
-  (on: `fmt-check` failed on a test formatting nit, since formatted; off: clippy `items_after_statements` in
-  `json_order_tests.rs` and a `ref_option` pre-emptive allow, both fixed but clippy not re-run; later crates were
-  never reached by clippy), `rust-check`, `parity-smoke`, `init-differential`, `*-oracle-check`
-  (`skills-config-toml-oracle-check`, `usage-oracle-check` exist), `oracle-freeze-check`.
-* Committed manifest state is feature **off**; `Cargo.lock` differs from `main` by the single edge
-  `symbrain-broker -> symbrain-core`. Feature-on runs need the flag in `brain/Cargo.toml` plus
-  `cargo metadata --offline` (adds the `indexmap` line), reverted afterwards.
-* `scripts/check-json-key-order.py` / `make preserve-order-check` (§5.3/§5.4) were not added; the improved scan is
-  `evidence/.../p5/jsonorder2.py` (58 literals, 45 unsorted before the fixes).
+## 10. Final results (P5 complete)
+
+Evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p5/fin-*` (footprint-only env
+`CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0`, brain's own wrapper target). Committed mode = feature **off**;
+feature **on** = `probe/probe-flag.patch` applied in the working tree only (never committed, reverted afterwards).
+
+| Gate | off (committed) | on (probe patch) |
+|---|---|---|
+| `make lint` (fmt + clippy `-D warnings`) | 0 (`fin-off-gates2/lint.log`) | 0 (`fin-on-gates2/lint.log`) |
+| `cargo test --workspace --all-features --locked --no-fail-fast` | 101: 241 binaries, 1903 passed, **1 failed** (`fin-off-cargo-test.log`) | 101: 241 binaries, 1904 passed, **1 failed** (`fin-on-cargo-test.log`) |
+| `rust-check` | 2 at the test stage (`fin-off-gates/rust-check.log`); stages before it (replay checks, fmt, check, clippy) passed | not run as one target (its test stage is the row above) |
+| `rust-check` stages after the test stage, run by hand | doc tests 0, `cargo audit` 0, `cargo deny check` 0, fuzz audit 0, fuzz deny 0 (`fin-off-rc-*.log`) | doc tests 0, audit 0, deny 0 (`fin-on-rc-*.log`) |
+| `parity-smoke` | 0 | 0 |
+| `init-differential` | 0 | 0 |
+| `memory-oracle-check`, `gateway-oracle-check`, `mcp-oracle-check`, `cli-oracle-check` | 0 each | 0 each |
+| `oracle-freeze-check`, `skills-config-toml-oracle-check`, `usage-oracle-check`, `broker-oracle-check` | 0 each | 0 each |
+
+Logs: `fin-off-gates/<target>.log`, `fin-on-gates/<target>.log`, summaries in `summary.txt` beside them.
+
+The only failing test binary in both modes is `symbrain-cli --test memory_sync_replay`
+(`frozen_go_observations_replay_natively`, cases `url_08`/`url_09`): brain#1090, the local `kiri` listener on `*:80`
+(PID 62351) answers where the oracle expects "connection refused" (404 instead). It fails identically on `main`
+(`baseline/cargo-test.log`); the service was not stopped. The test-name sets of the off and on runs are identical.
+
+Canary for the broker (`symbrain-broker/tests/key_order.rs`; `fakemcp` gained `FAKEMCP_RAW_REPLY` so the child can
+reply in `Value` order): request path (`SortedMap`, child echoes the arguments it parsed) and result path
+(`to_string_sorted`, `tools/list` `inputSchema`). Red with the feature on when the two `client.rs` hunks are reverted
+in scratch (`fin-canary-broker-on-red.log`, both tests fail with insertion-order output), green with the fix on
+(`fin-canary-broker-on-green2.log`) and off (`fin-canary-broker-off-green.log`). Each hunk was reverted together; the
+two tests touch disjoint paths.
+
+Lock: `brain/Cargo.lock` differs from `main` by exactly one line, `symbrain-core` in the `symbrain-broker`
+dependencies. It is required (`client.rs`, `fakemcp.rs` use `symbrain_core::json_order`; `symbrain-core` has no
+dependency on `symbrain-broker`, so no cycle). `cargo metadata --locked --offline` passes in the committed mode
+(`fin-off-metadata-locked.log`) and with the probe patch (`fin-on-metadata-locked.log`).
+
+Residuals: `scripts/check-json-key-order.py` / `make preserve-order-check` (§5.3/§5.4) were not added; the scan is
+`evidence/.../p5/jsonorder2.py`. P6 flips the flag and re-resolves the joined lock. Dynamic `Value`s that Go passed
+through unsorted are kept in source order by design (§8).

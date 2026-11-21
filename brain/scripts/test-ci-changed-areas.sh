@@ -62,12 +62,20 @@ expect "true true true" .github/workflows/brain-browse-daemon-native.yml
 # Native-only paths keep native jobs and skip the gui job.
 expect "true false true" brain/internal/x/x.go
 expect "true false true" brain/go.mod
-expect "true false true" brain/Cargo.lock
+expect "true false true" brain/rust-toolchain.toml
 expect "true false true" brain/Makefile
 expect "true false true" brain/rust/symbrain-cli/src/main.rs
 expect "true false true" brain/migration/evidence/a.json
 expect "true false true" brain/scripts/rust-differential.py
 expect "true false true" brain/browse/crates/x/src/lib.rs
+
+# The root Cargo workspace files hold Brain's crates too: native Brain jobs, no Xcode job.
+expect "true false true" Cargo.toml
+expect "true false true" Cargo.lock
+expect "true false true" rust-toolchain.toml
+expect "true false true" deny.toml
+expect "true false true" .cargo/audit.toml
+expect "true false true" Cargo.lock crates/x/src/lib.rs
 
 # Inert Brain documentation skips every macOS job; non-macOS Brain jobs still run.
 expect "false false true" brain/docs/adr/lonely.md
@@ -77,7 +85,6 @@ expect "false false true" brain/docs/adr/lonely.md brain/CHANGELOG.md
 # Desktop and shared repository files never trigger a Brain job.
 expect "false false false" crates/x/src/lib.rs
 expect "false false false" Sources/SymDeskApp/App.swift
-expect "false false false" Cargo.lock
 expect "false false false" README.md
 expect "false false false" .github/workflows/ci.yml
 expect "false false false" .github/workflows/release.yml

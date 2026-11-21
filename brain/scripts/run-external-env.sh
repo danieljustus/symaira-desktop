@@ -91,10 +91,15 @@ external_env() {
     echo "SYMAIRA_EXTERNAL_BASE must resolve under $SYMAIRA_NVME_ROOT" >&2
     return 2
   fi
-  # Key by the Brain root (this script's checkout location), not by the git
-  # top level: Brain also lives as a subdirectory of a larger repository, and
-  # the Makefile keys the same directory by its own $(CURDIR).
+  # Brain is part of the root Cargo workspace of the symaira-desktop repository
+  # (docs/one-core/plan.md P6): the lockfile is shared, so the build directory
+  # is keyed by the git top level of this checkout, and one worktree owns one
+  # target directory for Desktop and Brain together. An exported
+  # CARGO_TARGET_DIR (validated below to stay on the NVMe) wins, so a caller
+  # that already owns a per-worktree target reuses it instead of building the
+  # joined graph a second time.
   worktree_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+  worktree_root=$(git -C "$worktree_root" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$worktree_root")
   worktree_key=$(printf '%s' "$worktree_root" | shasum -a 256 | cut -c1-16)
   runtime_root=$(cd "$runtime_root" && pwd -P)
   if [[ "$runtime_root" != "$SYMAIRA_NVME_ROOT"/* ]]; then
@@ -116,7 +121,12 @@ external_env() {
   export GOMODCACHE="$base/go-mod-cache" CARGO_HOME="$base/cargo-home"
   # Cargo test binaries must not be shared across linked worktrees: the same
   # package/version can otherwise resolve to another checkout's executable.
-  export CARGO_TARGET_DIR="$base/cargo-target/$worktree_key"
+  if [[ -n ${CARGO_TARGET_DIR:-} ]]; then
+    validate_external_path "CARGO_TARGET_DIR" "$CARGO_TARGET_DIR"
+    export CARGO_TARGET_DIR
+  else
+    export CARGO_TARGET_DIR="$base/cargo-target/$worktree_key"
+  fi
   export RUSTUP_NO_UPDATE_CHECK=1
   export PYTHONPYCACHEPREFIX="$base/python-cache"
   export SYMAIRA_EXTERNAL_RUNTIME_ROOT="$runtime_root"

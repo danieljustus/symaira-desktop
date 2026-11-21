@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-output=${1:?usage: run.sh output-directory}
+output=${1:?usage: run.sh output-directory [cargo package selection ...]}
+shift
+# Brain's crates are members of the root workspace shared with Desktop: the
+# Makefile passes `-p <crate>` for each Brain crate so Desktop is not measured.
+packages=("$@")
+[[ ${#packages[@]} -gt 0 ]] || packages=(--workspace)
 expected=$(python3 scripts/rust-coverage/report.py --print-tool-version)
 if [[ $(cargo llvm-cov --version) != "cargo-llvm-cov $expected" ]]; then
   echo "Install cargo-llvm-cov $expected with --locked before measuring coverage" >&2
@@ -12,7 +17,7 @@ mkdir -p "$output"
 rm -f "$output/rust.json" "$output/summary.json"
 floor=$(python3 scripts/rust-coverage/report.py --print-floor)
 status=0
-cargo llvm-cov --workspace --all-features --locked --json \
+cargo llvm-cov "${packages[@]}" --all-features --locked --json \
   --fail-under-lines "$floor" --output-path "$output/rust.json" || status=$?
 if [[ -f "$output/rust.json" ]]; then
   python3 scripts/rust-coverage/report.py --report "$output/rust.json" \

@@ -15,7 +15,9 @@
 # outside the Brain workflows (.github/workflows/brain-*.yml) belongs to
 # Desktop or to the shared repository files and sets nothing, so a Desktop-only
 # change skips every Brain job (a skipped job still reports its check). A Brain
-# workflow change runs everything.
+# workflow change runs everything. The one exception is the root Cargo workspace
+# files (Cargo.toml, Cargo.lock, rust-toolchain.toml, deny.toml, .cargo/): Brain's
+# crates are members of that workspace, so they run the native Brain jobs.
 #
 # Fail-closed by design: a path under brain/ this table does not list as inert
 # or native-only sets all flags, and an empty change set sets all of them. Only
@@ -52,6 +54,12 @@ while IFS= read -r path || [ -n "$path" ]; do
     # The Brain CI wiring in the repository root runs all jobs.
     .github/workflows/brain-*.yml)
       brain=true; native=true; gui=true
+      continue ;;
+    # The root Cargo workspace holds Brain's crates next to Desktop's (plan P6):
+    # its manifest, lock, toolchain pin and dependency policy decide what Brain
+    # builds and gates, so they run the native Brain jobs (not the Xcode job).
+    Cargo.toml | Cargo.lock | rust-toolchain.toml | deny.toml | .cargo/*)
+      brain=true; native=true
       continue ;;
     brain/*) ;;
     # Desktop and shared repository files: no Brain job.

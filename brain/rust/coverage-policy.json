@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "workspace": "Cargo.toml",
+  "workspace": "../Cargo.toml",
   "ci_platform": "Linux x86_64",
   "all_features": true,
   "metric": "lines",

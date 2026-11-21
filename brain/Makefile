@@ -9,14 +9,28 @@ VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev
 # committed, sha256-sealed fixtures (scripts/oracle-freeze); no target needs a
 # Go toolchain.
 
+# Brain is part of the root Cargo workspace (../Cargo.toml, ../Cargo.lock,
+# docs/one-core/plan.md P6): there is one lockfile and one target directory per
+# worktree, and Cargo writes to <repository root>/target by default. Brain's
+# targets keep their names and run Cargo for Brain's own packages only (BRAIN_PKGS),
+# never for the Desktop crates; dependency policy (audit, deny) runs from the
+# repository root because that is where the merged deny.toml and .cargo/audit.toml live.
+#
+# Target directory: an exported CARGO_TARGET_DIR is honoured (scripts/run-external-env.sh
+# keeps it), so `make` at the root and `make -C brain` share one build. Without it the
+# external-storage default is keyed by the repository root, not by brain/, so both
+# also share one directory; there is no second full build of the joined graph.
+REPO_ROOT := ..
+BRAIN_PKGS := $(patsubst rust/%/Cargo.toml,-p %,$(sort $(wildcard rust/*/Cargo.toml)))
+
 EXTERNAL_ARTIFACT_ROOT := .
-EXTERNAL_CARGO_TARGET_DIR := target
+EXTERNAL_CARGO_TARGET_DIR := $(REPO_ROOT)/target
 ifeq ($(strip $(CI)),)
 ifeq ($(shell uname -s),Darwin)
-EXTERNAL_WORKTREE_KEY := $(shell printf '%s' '$(CURDIR)' | shasum -a 256 | cut -c1-16)
+EXTERNAL_WORKTREE_KEY := $(shell git rev-parse --show-toplevel 2>/dev/null | tr -d '\n' | shasum -a 256 | cut -c1-16)
 SYMAIRA_EXTERNAL_BASE := $(or $(SYMAIRA_EXTERNAL_BASE),/Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/builds/symaira-brain)
 EXTERNAL_ARTIFACT_ROOT := $(SYMAIRA_EXTERNAL_BASE)/artifacts
-EXTERNAL_CARGO_TARGET_DIR := $(SYMAIRA_EXTERNAL_BASE)/cargo-target/$(EXTERNAL_WORKTREE_KEY)
+EXTERNAL_CARGO_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(SYMAIRA_EXTERNAL_BASE)/cargo-target/$(EXTERNAL_WORKTREE_KEY))
 endif
 endif
 EXTERNAL_RUN := SYMAIRA_EXTERNAL_BASE="$(SYMAIRA_EXTERNAL_BASE)" bash "$(CURDIR)/scripts/run-external-env.sh"
@@ -55,9 +69,9 @@ coverage: rust-coverage
 build:
 	$(EXTERNAL_RUN) env SYMBRAIN_VERSION="$(VERSION)" cargo build --release --locked -p symbrain-cli
 
-## build-rust: Build every Rust workspace member
+## build-rust: Build every Brain crate (the Desktop crates of the shared workspace are not touched)
 build-rust:
-	$(EXTERNAL_RUN) env SYMBRAIN_VERSION="$(VERSION)" cargo build --workspace --locked
+	$(EXTERNAL_RUN) env SYMBRAIN_VERSION="$(VERSION)" cargo build $(BRAIN_PKGS) --locked
 
 # ---------------------------------------------------------------------------
 # Go-free fixture replay
@@ -134,12 +148,12 @@ PARITY_FIXTURE := rust/symbrain-cli/tests/fixtures/rust_differential_go.$(PARITY
 
 ## parity-smoke: Replay the frozen Go transcripts of the black-box CLI differential against the Rust binary
 parity-smoke:
-	$(EXTERNAL_RUN) env SYMBRAIN_VERSION=dev cargo build --workspace --locked
+	$(EXTERNAL_RUN) env SYMBRAIN_VERSION=dev cargo build $(BRAIN_PKGS) --locked
 	./guard/scripts/guard-scan-oracle/run.sh parity "$(EXTERNAL_CARGO_TARGET_DIR)/debug/symbrain"
 	$(EXTERNAL_RUN) env SYMBRAIN_VERSION=dev $(PYTHON) scripts/rust-differential.py replay "$(PARITY_FIXTURE)" "$(EXTERNAL_CARGO_TARGET_DIR)/debug/symbrain"
 
 ## init-differential: Replay the frozen Go transcripts of `symbrain init` against the Rust binary
-INIT_RUST_BINARY ?= target/debug/symbrain$(if $(filter Windows_NT,$(OS)),.exe,)
+INIT_RUST_BINARY ?= $(REPO_ROOT)/target/debug/symbrain$(if $(filter Windows_NT,$(OS)),.exe,)
 INIT_OS := $(shell uname -s | tr "[:upper:]" "[:lower:]")
 INIT_FIXTURE := rust/symbrain-cli/tests/fixtures/init_differential_go.$(INIT_OS).json
 INIT_ORACLE_COMMIT := $(shell sed -n 's/^PINNED_COMMIT_SHA = "\([0-9a-f]*\)"$$/\1/p' scripts/init-oracle/compare.py)
@@ -153,29 +167,29 @@ init-differential:
 
 ## rust-guard-check: Guard model/static-kernel/capability fixtures (sealed) + the Rust workspace checks
 rust-guard-check: guard-oracle-check
-	$(EXTERNAL_RUN) cargo fmt --all --check
-	$(EXTERNAL_RUN) cargo check --workspace --all-targets --all-features --locked
-	$(EXTERNAL_RUN) cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	$(EXTERNAL_RUN) cargo test --workspace --all-targets --all-features --locked
-	$(EXTERNAL_RUN) cargo test --workspace --doc --all-features --locked
+	$(EXTERNAL_RUN) cargo fmt $(BRAIN_PKGS) --check
+	$(EXTERNAL_RUN) cargo check $(BRAIN_PKGS) --all-targets --all-features --locked
+	$(EXTERNAL_RUN) cargo clippy $(BRAIN_PKGS) --all-targets --all-features --locked -- -D warnings
+	$(EXTERNAL_RUN) cargo test $(BRAIN_PKGS) --all-targets --all-features --locked
+	$(EXTERNAL_RUN) cargo test $(BRAIN_PKGS) --doc --all-features --locked
 
-## rust-coverage: Enforce the tracked Rust workspace line-coverage floor
+## rust-coverage: Enforce the tracked line-coverage floor over the Brain crates
 rust-coverage:
-	$(EXTERNAL_RUN) bash scripts/rust-coverage/run.sh "$(EXTERNAL_CARGO_TARGET_DIR)/coverage"
+	$(EXTERNAL_RUN) bash scripts/rust-coverage/run.sh "$(EXTERNAL_CARGO_TARGET_DIR)/coverage" $(BRAIN_PKGS)
 
-## rust-audit: Audit the committed lockfile without resolving or updating it
+## rust-audit: Audit the committed root lockfile (Desktop + Brain) without resolving or updating it
 rust-audit:
-	$(EXTERNAL_RUN) cargo audit --file Cargo.lock --deny warnings
-	$(EXTERNAL_RUN) cargo audit --file fuzz/Cargo.lock --deny warnings
+	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo audit --file Cargo.lock --deny warnings
+	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo audit --file brain/fuzz/Cargo.lock --deny warnings
 
-## rust-deny: Enforce dependency/license policy without changing Cargo.lock
+## rust-deny: Enforce the root dependency/license policy (deny.toml) without changing Cargo.lock
 rust-deny:
-	$(EXTERNAL_RUN) cargo deny --locked --all-features check
-	$(EXTERNAL_RUN) cargo deny --manifest-path fuzz/Cargo.toml --locked --all-features check
+	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo deny --locked --all-features check
+	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo deny --manifest-path brain/fuzz/Cargo.toml --locked --all-features check
 
 ## rust-fast: Run focused Rust migration checks for the CLI, skills, and Guard
 rust-fast:
-	$(EXTERNAL_RUN) cargo fmt --all --check
+	$(EXTERNAL_RUN) cargo fmt $(BRAIN_PKGS) --check
 	$(EXTERNAL_RUN) cargo test -p symbrain-cli -p symbrain-skills -p symbrain-guard-core --locked
 
 ## rust-check: Run the complete Go-free Rust quality gate
@@ -186,15 +200,15 @@ rust-fast:
 # below invokes a Go toolchain or Go binary (enforced by
 # .github/tests/test_make_gate.py through `make -n`).
 rust-check: rust-replay-checks
-	$(EXTERNAL_RUN) cargo fmt --all --check
-	$(EXTERNAL_RUN) cargo check --workspace --all-targets --all-features --locked
-	$(EXTERNAL_RUN) cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	$(EXTERNAL_RUN) cargo test --workspace --all-features --locked
-	$(EXTERNAL_RUN) cargo test --workspace --doc --all-features --locked
-	$(EXTERNAL_RUN) cargo audit
-	$(EXTERNAL_RUN) cargo deny check
-	$(EXTERNAL_RUN) cargo audit --file fuzz/Cargo.lock --deny warnings
-	$(EXTERNAL_RUN) cargo deny --manifest-path fuzz/Cargo.toml --locked --all-features check
+	$(EXTERNAL_RUN) cargo fmt $(BRAIN_PKGS) --check
+	$(EXTERNAL_RUN) cargo check $(BRAIN_PKGS) --all-targets --all-features --locked
+	$(EXTERNAL_RUN) cargo clippy $(BRAIN_PKGS) --all-targets --all-features --locked -- -D warnings
+	$(EXTERNAL_RUN) cargo test $(BRAIN_PKGS) --all-features --locked
+	$(EXTERNAL_RUN) cargo test $(BRAIN_PKGS) --doc --all-features --locked
+	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo audit
+	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo deny check
+	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo audit --file brain/fuzz/Cargo.lock --deny warnings
+	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo deny --manifest-path brain/fuzz/Cargo.toml --locked --all-features check
 
 ## rust-fuzz-build: Compile every MCP fuzz target with nightly libFuzzer
 rust-fuzz-build:
@@ -240,25 +254,25 @@ rust-fetch-fuzz-smoke: rust-fetch-fuzz-build
 
 ## test: Run all Rust tests
 test:
-	$(EXTERNAL_RUN) cargo test --workspace --all-features --locked
+	$(EXTERNAL_RUN) cargo test $(BRAIN_PKGS) --all-features --locked
 
 ## test-race: Alias of `test`; Rust has no -race flag (data races are compile errors)
 test-race: test
 
 ## vet: Rust static analysis (clippy, warnings are errors)
 vet:
-	$(EXTERNAL_RUN) cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+	$(EXTERNAL_RUN) cargo clippy $(BRAIN_PKGS) --all-targets --all-features --locked -- -D warnings
 
 ## lint: Deterministic lint gate (rustfmt check + clippy -D warnings)
 lint: fmt-check vet
 
 ## fmt: Format Rust sources
 fmt:
-	$(EXTERNAL_RUN) cargo fmt --all
+	$(EXTERNAL_RUN) cargo fmt $(BRAIN_PKGS)
 
 ## fmt-check: Fail if rustfmt would change any Rust source
 fmt-check:
-	$(EXTERNAL_RUN) cargo fmt --all --check
+	$(EXTERNAL_RUN) cargo fmt $(BRAIN_PKGS) --check
 
 # Same check as .github/workflows/actionlint.yml (all workflows of the repository,
 # which live in the git top level); needs actionlint and shellcheck on PATH.
@@ -268,4 +282,4 @@ actionlint:
 ## clean: Remove build artifacts
 clean:
 	$(EXTERNAL_RUN) rm -f "$(EXTERNAL_ARTIFACT_ROOT)/$(BINARY)"
-	$(EXTERNAL_RUN) cargo clean
+	$(EXTERNAL_RUN) cargo clean $(BRAIN_PKGS)

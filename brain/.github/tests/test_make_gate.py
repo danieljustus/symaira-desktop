@@ -13,6 +13,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# Brain is a member set of the repository's root Cargo workspace: dependency
+# policy (deny.toml, .cargo/audit.toml) and the lockfile live one level up.
+REPO = ROOT.parent
+BRAIN_CRATES = sorted(path.parent.name for path in (ROOT / "rust").glob("*/Cargo.toml"))
 GATE_TARGETS = [
     "rust-check", "rust-guard-check", "rust-fast", "rust-audit", "rust-deny", "parity-smoke", "init-differential",
     "test", "test-race", "lint", "build", "build-rust", "vet", "fmt", "fmt-check",
@@ -70,26 +74,38 @@ class GoFreeGate(unittest.TestCase):
             "scripts/oracle-freeze/freeze.py verify",
             "unittest discover -s scripts/oracle-freeze",
             "unittest discover -s .github/tests",
-            "cargo fmt --all --check",
-            "cargo check --workspace --all-targets --all-features --locked",
-            "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
-            "cargo test --workspace --all-features --locked",
-            "cargo test --workspace --doc --all-features --locked",
             "cargo audit",
             "cargo deny check",
-            "cargo audit --file fuzz/Cargo.lock --deny warnings",
-            "cargo deny --manifest-path fuzz/Cargo.toml --locked --all-features check",
+            "cargo audit --file brain/fuzz/Cargo.lock --deny warnings",
+            "cargo deny --manifest-path brain/fuzz/Cargo.toml --locked --all-features check",
             "production_usage_discovery_is_lazy_and_per_call",
         ):
             self.assertIn(needed, expanded)
 
+    def test_rust_check_runs_every_cargo_step_for_the_brain_crates_only(self) -> None:
+        """The root workspace also holds the Desktop crates; Brain's gates must select Brain's own."""
+        expanded = make_dry_run("rust-check")
+        selection = " ".join(f"-p {name}" for name in BRAIN_CRATES)
+        self.assertEqual(len(BRAIN_CRATES), 20)
+        for needed in (
+            f"cargo fmt {selection} --check",
+            f"cargo check {selection} --all-targets --all-features --locked",
+            f"cargo clippy {selection} --all-targets --all-features --locked -- -D warnings",
+            f"cargo test {selection} --all-features --locked",
+            f"cargo test {selection} --doc --all-features --locked",
+        ):
+            self.assertIn(needed, expanded)
+        self.assertNotIn("--workspace", expanded)
+        self.assertNotIn("symdesk", expanded)
+
     def test_guard_check_uses_locked_read_only_checks(self) -> None:
         parity = recipe("rust-guard-check")
-        self.assertIn("cargo fmt --all --check", parity)
+        selection = "$(BRAIN_PKGS)"
+        self.assertIn(f"cargo fmt {selection} --check", parity)
         for command in ("check", "clippy", "test"):
-            self.assertIn(f"cargo {command} --workspace --all-targets --all-features --locked", parity)
+            self.assertIn(f"cargo {command} {selection} --all-targets --all-features --locked", parity)
         self.assertIn("-- -D warnings", parity)
-        self.assertIn("cargo test --workspace --doc --all-features --locked", parity)
+        self.assertIn(f"cargo test {selection} --doc --all-features --locked", parity)
         for unsafe in ("SYMBRAIN_CAPABILITY_UPDATE=1", "cargo update", "|| true", "set +e"):
             self.assertNotIn(unsafe, parity)
         self.assertIn("rust-guard-check: guard-oracle-check", (ROOT / "Makefile").read_text())
@@ -113,7 +129,7 @@ class GoFreeGate(unittest.TestCase):
 
 class DependencyPolicy(unittest.TestCase):
     def test_rejects_unknown_sources_and_ignored_advisories(self) -> None:
-        policy = tomllib.loads((ROOT / "deny.toml").read_text())
+        policy = tomllib.loads((REPO / "deny.toml").read_text())
         # Every ignore must be explicit: an object with an id and a reason that
         # names the tracking issue, mirrored in .cargo/audit.toml for cargo-audit.
         ignores = policy.get("advisories", {}).get("ignore", [])
@@ -121,7 +137,7 @@ class DependencyPolicy(unittest.TestCase):
             self.assertIsInstance(entry, dict, "advisory ignores need an id and a reason")
             self.assertTrue(entry.get("reason", "").strip(), f"{entry} lacks a reason")
             self.assertRegex(entry["reason"], r"#\d+", f"{entry['id']} must name its tracking issue")
-        audit = tomllib.loads((ROOT / ".cargo/audit.toml").read_text())
+        audit = tomllib.loads((REPO / ".cargo/audit.toml").read_text())
         self.assertEqual(
             sorted(e["id"] for e in ignores),
             sorted(audit.get("advisories", {}).get("ignore", [])),

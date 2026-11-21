@@ -6,7 +6,6 @@ import json
 import platform
 from pathlib import Path
 import subprocess
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,7 +18,9 @@ def summarize(report, policy, members=None):
         raise ValueError("profiling destination lost by a Rust subprocess")
     data = report["data"][0]
     if members is None:
-        members = tomllib.loads((ROOT / policy["workspace"]).read_text())["workspace"]["members"]
+        # Brain's crates are members of the root workspace (members = ["brain/rust/*", ...]);
+        # the measured set is every crate directory under rust/.
+        members = sorted(f"rust/{path.parent.name}" for path in (ROOT / "rust").glob("*/Cargo.toml"))
     crates = {member: {"covered": 0, "count": 0, "files": 0} for member in members}
     observed = set()
     totals = {metric: {"covered": 0, "count": 0} for metric in ("lines", "functions", "regions")}

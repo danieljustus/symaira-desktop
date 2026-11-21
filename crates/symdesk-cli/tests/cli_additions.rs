@@ -88,6 +88,18 @@ const DECLARED: &[(&str, &str, &str, &str)] = &[
         "Available Commands",
         "Split a segment away from its speaker",
     ),
+    (
+        "",
+        "memory",
+        "Maintenance Commands",
+        "Inspect the memory backend Desktop uses",
+    ),
+    (
+        "memory",
+        "status",
+        "Available Commands",
+        "Show the selected memory backend, database and schema state",
+    ),
 ];
 
 const COBRA_HELP: &str = include_str!("../../../testdata/port/cli/cobra-help.json");
@@ -176,9 +188,14 @@ fn declared_additions_never_shadow_a_frozen_command_or_key() {
     let tree: Tree = serde_json::from_str(COMMAND_TREE).expect("Go-recorded tree");
     for a in cli_additions::declared() {
         // A recorded node, or the group another addition declares (`meeting speaker`).
-        let under_addition = DECLARED
-            .iter()
-            .any(|(parent, name, ..)| format!("{parent} {name}") == a.parent);
+        let under_addition = DECLARED.iter().any(|(parent, name, ..)| {
+            let path = if parent.is_empty() {
+                (*name).to_owned()
+            } else {
+                format!("{parent} {name}")
+            };
+            path == a.parent
+        });
         assert!(
             frozen.help.contains_key(&a.parent) || under_addition,
             "{}: parent is neither a frozen help key nor a declared group",
@@ -373,7 +390,13 @@ fn untouched_documents_are_byte_identical_and_touched_ones_differ_by_declared_li
         .filter(|l| !lines.iter().any(|x| x == l))
         .collect();
     assert_eq!(kept.join("\n"), frozen.root_usage);
-    // The root document gets room between `retention` and `sidecar`, nowhere else.
+    // The root document gets `memory` between `meeting` and `recipe` and `room`
+    // between `retention` and `sidecar`, nowhere else.
+    let meeting_anchor = "  meeting     Import and review SymMeet meeting artifacts\n";
+    let memory = format!(
+        "{}\n",
+        line("memory", "Inspect the memory backend Desktop uses")
+    );
     let anchor = "  retention   Evaluate and apply document retention rules\n";
     let room = format!(
         "{}\n",
@@ -385,7 +408,9 @@ fn untouched_documents_are_byte_identical_and_touched_ones_differ_by_declared_li
     for (frozen_doc, product) in [(&frozen.help[""], &help[""]), (&frozen.root_usage, &usage)] {
         assert_eq!(
             *product,
-            frozen_doc.replace(anchor, &format!("{anchor}{room}"))
+            frozen_doc
+                .replace(meeting_anchor, &format!("{meeting_anchor}{memory}"))
+                .replace(anchor, &format!("{anchor}{room}"))
         );
         assert_ne!(product, frozen_doc);
     }

@@ -7,11 +7,16 @@
 //!   Brain's `symbrain-memory` in-process on the database file that the
 //!   `symbrain` CLI and gateway share.
 //!
-//! Selection is `SYMDESK_MEMORY=process|embedded|auto`. The default is
-//! `process`, so an unset variable behaves exactly as before this module.
+//! Selection is `SYMDESK_MEMORY=process|embedded|auto`. The default is `auto`
+//! (plan P4): the embedded store only when the Brain memory database already
+//! exists, else the `symmemory` process when installed, else "memory
+//! unavailable". `auto` never creates a database and never fails a command that
+//! works without memory. [`status_at`] reports the outcome without opening
+//! anything (`symdesk memory status`).
 
 use std::path::PathBuf;
 
+use serde::Serialize;
 use symdesk_core::{compose::Resolver, compose_probe::ToolCache};
 
 use crate::memory::{self, CandidateMatch, MemoryEntity, MemoryNeighbors, MemoryRecord};
@@ -25,31 +30,42 @@ pub const EMBEDDED_COMPILED: bool = cfg!(feature = "embedded-memory");
 /// The process backend's unavailability text (frozen by the meeting fixtures).
 pub const PROCESS_UNAVAILABLE: &str = "symmemory not found on PATH";
 
-#[cfg(not(feature = "embedded-memory"))]
 const EMBEDDED_NOT_COMPILED: &str = "SYMDESK_MEMORY=embedded needs a symdesk built with the `embedded-memory` cargo feature; use SYMDESK_MEMORY=process";
 
 /// The configured backend.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Shell out to `symmemory` (the default).
+    /// Shell out to `symmemory`.
     Process,
     /// Use the linked Brain memory library; fail when it cannot be used.
     Embedded,
     /// Embedded when an existing database opens, otherwise process (never
-    /// creates a database; see [`select_at`]).
+    /// creates a database; see [`select_at`]). The default.
     Auto,
 }
 
-/// Parses a `SYMDESK_MEMORY` value; an unset or empty value is `process`.
+impl Mode {
+    /// The `SYMDESK_MEMORY` spelling of the mode.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Process => "process",
+            Self::Embedded => "embedded",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+/// Parses a `SYMDESK_MEMORY` value; an unset or empty value is `auto`.
 ///
 /// # Errors
 ///
 /// Any value other than `process`, `embedded` or `auto` after trimming.
 pub fn parse_mode(value: Option<&str>) -> Result<Mode, String> {
     match value.map(str::trim) {
-        None | Some("" | "process") => Ok(Mode::Process),
+        None | Some("" | "auto") => Ok(Mode::Auto),
+        Some("process") => Ok(Mode::Process),
         Some("embedded") => Ok(Mode::Embedded),
-        Some("auto") => Ok(Mode::Auto),
         Some(other) => Err(format!(
             "invalid {ENV} value {other:?}: expected process, embedded or auto"
         )),
@@ -64,7 +80,7 @@ pub fn parse_mode(value: Option<&str>) -> Result<Mode, String> {
 pub fn mode_from_env() -> Result<Mode, String> {
     match std::env::var(ENV) {
         Ok(value) => parse_mode(Some(&value)),
-        Err(std::env::VarError::NotPresent) => Ok(Mode::Process),
+        Err(std::env::VarError::NotPresent) => Ok(Mode::Auto),
         Err(std::env::VarError::NotUnicode(_)) => {
             Err(format!("invalid {ENV} value: not valid UTF-8"))
         }
@@ -274,7 +290,7 @@ fn auto(resolver: Resolver, database: Option<PathBuf>) -> Result<Selected, Strin
 }
 
 /// Without the feature, `auto` is `process` exactly, including the frozen
-/// unavailability text: the default build must not change for `auto` users.
+/// unavailability text (the `--no-default-features` build).
 #[cfg(not(feature = "embedded-memory"))]
 fn auto(resolver: Resolver, _database: Option<PathBuf>) -> Result<Selected, String> {
     Ok(process_or_unavailable(resolver))
@@ -344,4 +360,153 @@ pub(crate) fn match_candidates(
     }
     exact.extend(aliases);
     (!exact.is_empty()).then_some(exact)
+}
+
+/// What [`status_at`] reports: the backend the configured mode selects now, the
+/// database it would use, and why nothing is available when nothing is.
+///
+/// Serialized (snake_case) as the `symdesk memory status --json` document.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MemoryStatus {
+    /// The configured selection: `process`, `embedded` or `auto`.
+    pub mode: &'static str,
+    /// The backend commands use now: `embedded`, `process` or `none`.
+    pub backend: &'static str,
+    /// Whether a backend can serve memory calls. `false` is not an error: the
+    /// commands that need memory answer "memory unavailable" and the rest work.
+    pub available: bool,
+    /// Whether this build carries the embedded backend (cargo feature
+    /// `embedded-memory`, on by default).
+    pub embedded_compiled: bool,
+    /// The Brain memory database the embedded backend uses; `null` when this
+    /// build has no embedded backend.
+    pub database_path: Option<String>,
+    /// Whether that file exists; `null` when it could not be inspected.
+    pub database_exists: Option<bool>,
+    /// `not_compiled`, `unchecked` (the file could not be inspected), `absent`,
+    /// `current`, `older` (opening migrates it forward), `newer` (written by a
+    /// newer Brain; refused) or `unreadable`.
+    pub schema_state: &'static str,
+    /// Why the embedded backend cannot use an existing or inspected database
+    /// (refused newer schema, unreadable file, metadata failure), whether or not
+    /// another backend took over.
+    pub embedded_error: Option<String>,
+    /// Whether a `symmemory` binary is on `PATH`.
+    pub process_tool: bool,
+    /// Why no backend is available; `null` when one is.
+    pub reason: Option<String>,
+}
+
+/// The embedded half of [`status_at`]: nothing here opens a store for writing,
+/// migrates, or creates a file.
+struct EmbeddedProbe {
+    path: Option<String>,
+    exists: Option<bool>,
+    schema_state: &'static str,
+    error: Option<String>,
+}
+
+#[cfg(feature = "embedded-memory")]
+fn probe_embedded(database: Option<PathBuf>) -> EmbeddedProbe {
+    use crate::memory_store::{self, SchemaState};
+
+    let path = database.unwrap_or_else(memory_store::default_database);
+    let shown = Some(path.display().to_string());
+    match memory_store::exists(&path) {
+        Err(error) => EmbeddedProbe {
+            path: shown,
+            exists: None,
+            schema_state: "unchecked",
+            error: Some(error),
+        },
+        Ok(false) => EmbeddedProbe {
+            path: shown,
+            exists: Some(false),
+            schema_state: "absent",
+            error: None,
+        },
+        Ok(true) => {
+            let (schema_state, error) = match memory_store::schema_state(&path) {
+                Ok(SchemaState::Absent) => ("absent", None),
+                Ok(SchemaState::Current) => ("current", None),
+                Ok(SchemaState::Older) => ("older", None),
+                Ok(SchemaState::Newer(message)) => ("newer", Some(message)),
+                Ok(SchemaState::Unreadable(message)) => ("unreadable", Some(message)),
+                Err(message) => ("unchecked", Some(message)),
+            };
+            EmbeddedProbe {
+                path: shown,
+                exists: Some(true),
+                schema_state,
+                error,
+            }
+        }
+    }
+}
+
+#[cfg(not(feature = "embedded-memory"))]
+fn probe_embedded(_database: Option<PathBuf>) -> EmbeddedProbe {
+    EmbeddedProbe {
+        path: None,
+        exists: None,
+        schema_state: "not_compiled",
+        error: None,
+    }
+}
+
+/// Reports which backend `mode` selects, without selecting it: no database is
+/// created, migrated or opened for writing, and no process is started. The
+/// answer follows [`select_at`] (a test compares the two for every state).
+/// `database` of `None` resolves the location the `symbrain` CLI and gateway
+/// use.
+#[must_use]
+pub fn status_at(mode: Mode, resolver: &Resolver, database: Option<PathBuf>) -> MemoryStatus {
+    let probe = probe_embedded(database);
+    let process_tool = ToolCache::default()
+        .has_tool(resolver, "symmemory")
+        .available;
+    let compiled = EMBEDDED_COMPILED;
+    let (backend, reason) = match mode {
+        Mode::Process => process_backend(process_tool, None),
+        Mode::Embedded if !compiled => ("none", Some(EMBEDDED_NOT_COMPILED.to_owned())),
+        Mode::Embedded => match &probe.error {
+            Some(error) => ("none", Some(error.clone())),
+            None => ("embedded", None),
+        },
+        Mode::Auto => {
+            if compiled && probe.exists == Some(true) && probe.error.is_none() {
+                ("embedded", None)
+            } else {
+                process_backend(process_tool, probe.error.as_deref())
+            }
+        }
+    };
+    MemoryStatus {
+        mode: mode.as_str(),
+        backend,
+        available: backend != "none",
+        embedded_compiled: compiled,
+        database_path: probe.path,
+        database_exists: probe.exists,
+        schema_state: probe.schema_state,
+        embedded_error: probe.error,
+        process_tool,
+        reason,
+    }
+}
+
+/// The process backend, or "none" with the frozen text (plus the embedded
+/// failure that `auto` fell back from, as [`select_at`] words it).
+fn process_backend(
+    process_tool: bool,
+    embedded_error: Option<&str>,
+) -> (&'static str, Option<String>) {
+    if process_tool {
+        return ("process", None);
+    }
+    let reason = match embedded_error {
+        Some(error) => format!("{PROCESS_UNAVAILABLE}; embedded memory unavailable: {error}"),
+        None => PROCESS_UNAVAILABLE.to_owned(),
+    };
+    ("none", Some(reason))
 }

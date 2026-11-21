@@ -1,4 +1,4 @@
-//! Selection matrix for `SYMDESK_MEMORY` (plan P3, K1 design §7): `process`,
+//! Selection matrix for `SYMDESK_MEMORY` (plan P3/P4, K1 design §7, §11): `process`,
 //! `embedded` and `auto`, with the `embedded-memory` feature compiled in or out.
 //! The file runs in both feature configurations; the embedded arms branch on
 //! `EMBEDDED_COMPILED` so each configuration asserts its own contract.
@@ -60,8 +60,10 @@ fn backend(selected: &Selected) -> String {
 
 #[test]
 fn the_environment_values_parse_to_the_three_modes() {
-    assert_eq!(parse_mode(None), Ok(Mode::Process));
-    assert_eq!(parse_mode(Some("")), Ok(Mode::Process));
+    // The default is `auto` since the P4 flip.
+    assert_eq!(parse_mode(None), Ok(Mode::Auto));
+    assert_eq!(parse_mode(Some("")), Ok(Mode::Auto));
+    assert_eq!(parse_mode(Some("auto")), Ok(Mode::Auto));
     assert_eq!(parse_mode(Some("process")), Ok(Mode::Process));
     assert_eq!(parse_mode(Some("embedded")), Ok(Mode::Embedded));
     assert_eq!(parse_mode(Some(" auto ")), Ok(Mode::Auto));

@@ -11,8 +11,11 @@ publish = false
 name = "symdesk"
 path = "src/main.rs"
 
-# Opt-in in-process memory (see docs/one-core/k1-memory.md, Build). Default off.
+# In-process memory through Brain's memory library (docs/one-core/k1-memory.md,
+# Build). On by default since the P4 flip so release builds carry it; build with
+# `--no-default-features` for the process-only configuration.
 [features]
+default = ["embedded-memory"]
 embedded-memory = ["symdesk-service/embedded-memory"]
 
 [dependencies]

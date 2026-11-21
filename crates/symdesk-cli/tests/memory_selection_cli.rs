@@ -1,6 +1,7 @@
-//! `SYMDESK_MEMORY` through the real `symdesk` binary (plan P3): the default
-//! stays process-only, embedded opens the shared store lazily, a bad value is a
-//! clear error, and `auto` never fails where process would succeed.
+//! `SYMDESK_MEMORY` through the real `symdesk` binary (plans P3 and P4): the
+//! default is `auto` (an existing Brain store, else `symmemory`, else memory
+//! unavailable), embedded opens the shared store lazily, a bad value is a clear
+//! error, and `auto` never fails where process would succeed.
 //!
 //! Every process runs with an isolated environment: a temp HOME and XDG roots,
 //! and a PATH that holds no `symmemory`.
@@ -66,9 +67,12 @@ impl Sandbox {
             .env("LANG", "C")
             .env("LC_ALL", "C")
             .env("PATH", self.root.join("bin"));
-        if let Some(value) = memory {
-            command.env("SYMDESK_MEMORY", value);
-        }
+        // `isolated_env` pins `process`; `None` here means the variable is unset,
+        // that is, the product default.
+        match memory {
+            Some(value) => command.env("SYMDESK_MEMORY", value),
+            None => command.env_remove("SYMDESK_MEMORY"),
+        };
         command
     }
 
@@ -132,7 +136,44 @@ fn the_default_selection_answers_related_without_a_store() {
     let output = sandbox.run(None, &["related", NOTE, "--json"]);
     let (stdout, stderr) = text(&output);
     assert!(output.status.success(), "{stdout} {stderr}");
-    assert!(!sandbox.database().exists(), "process mode opens no store");
+    assert!(!sandbox.database().exists(), "auto never creates a store");
+}
+
+/// Desktop without Brain keeps working: no store and no `symmemory` is "memory
+/// unavailable" (the frozen text), never a crash, and nothing is created.
+#[test]
+fn the_default_without_brain_reports_memory_unavailable_and_creates_nothing() {
+    let sandbox = Sandbox::new("default-no-brain");
+    let output = sandbox.run(None, &["meeting", "publish", NOTE, "--fact", "A fact"]);
+    let (stdout, stderr) = text(&output);
+    assert!(!output.status.success(), "{stdout}");
+    assert!(stderr.contains("symmemory not found on PATH"), "{stderr}");
+    assert!(!sandbox.database().exists(), "auto never creates a store");
+    let related = sandbox.run(None, &["related", NOTE, "--json"]);
+    assert!(related.status.success(), "{:?}", text(&related));
+}
+
+/// The flip itself: with a Brain store present and no `symmemory`, an unset
+/// `SYMDESK_MEMORY` uses the embedded store.
+#[test]
+fn the_default_uses_an_existing_brain_store() {
+    if !EMBEDDED_COMPILED {
+        return;
+    }
+    let sandbox = Sandbox::new("default-existing");
+    seed_store(&sandbox);
+    let output = sandbox.run(None, &["meeting", "publish", NOTE, "--fact", "Second fact"]);
+    let (stdout, stderr) = text(&output);
+    assert!(output.status.success(), "{stdout} {stderr}");
+    let connection = rusqlite::Connection::open(sandbox.database()).expect("inspect store");
+    let stored: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM memories WHERE content='Second fact'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count");
+    assert_eq!(stored, 1, "the default wrote through the embedded store");
 }
 
 #[test]

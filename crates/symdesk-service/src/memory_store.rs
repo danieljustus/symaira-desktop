@@ -140,20 +140,58 @@ pub fn exists(path: &Path) -> Result<bool, String> {
 }
 
 fn check_schema(path: &Path) -> Result<(), String> {
-    if !exists(path)? {
+    match schema_state(path)? {
+        SchemaState::Newer(message) | SchemaState::Unreadable(message) => Err(message),
         // A new database is created at the schema this build knows.
-        return Ok(());
+        SchemaState::Absent | SchemaState::Current | SchemaState::Older => Ok(()),
+    }
+}
+
+/// What a read-only look at the database file found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SchemaState {
+    /// No file (opening creates it at the schema this build knows).
+    Absent,
+    /// Every migration this build knows is recorded and no other.
+    Current,
+    /// Some known migration is not recorded (or none is): opening migrates the
+    /// database forward.
+    Older,
+    /// A migration this build does not know is recorded (a newer Brain wrote
+    /// it); the text is the refusal message. Opening is refused.
+    Newer(String),
+    /// The file could not be read as a store; the text names the failure.
+    Unreadable(String),
+}
+
+/// Looks at the database at `path` without creating, migrating or writing it
+/// (a read-only connection; [`check_schema`] is this plus the refusal).
+///
+/// # Errors
+///
+/// The file's metadata cannot be read (see [`exists`]), or the set of known
+/// migrations cannot be computed.
+pub fn schema_state(path: &Path) -> Result<SchemaState, String> {
+    if !exists(path)? {
+        return Ok(SchemaState::Absent);
     }
     let known = known_versions()?;
-    let connection = probe_connection(path).map_err(|error| inspect_failure(path, &error))?;
-    let recorded = recorded_versions(&connection).map_err(|error| inspect_failure(path, &error))?;
-    match recorded.iter().find(|version| !known.contains(*version)) {
-        None => Ok(()),
-        Some(newer) => Err(format!(
+    let recorded =
+        match probe_connection(path).and_then(|connection| recorded_versions(&connection)) {
+            Ok(recorded) => recorded,
+            Err(error) => return Ok(SchemaState::Unreadable(inspect_failure(path, &error))),
+        };
+    if let Some(newer) = recorded.iter().find(|version| !known.contains(*version)) {
+        return Ok(SchemaState::Newer(format!(
             "memory database {} was written by a newer symbrain (migration {newer} is unknown to this symdesk, which supports up to {}); the database was not modified. Upgrade symdesk, or use SYMDESK_MEMORY=process",
             path.display(),
             known.iter().next_back().map_or("none", String::as_str)
-        )),
+        )));
+    }
+    if known.iter().all(|version| recorded.contains(version)) {
+        Ok(SchemaState::Current)
+    } else {
+        Ok(SchemaState::Older)
     }
 }
 

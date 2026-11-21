@@ -12,6 +12,12 @@ impl IsolatedEnvironment for Command {
         // tests; every other hermetic process opts out so the Go-recorded
         // side-effect fixtures (exact file trees) stay unchanged.
         self.env("SYMDESK_PRE_RUST_BACKUP", "off");
+        // The memory backend defaults to `auto` (plan P4), which would use a
+        // Brain memory database found under the test's HOME or XDG roots.
+        // Every frozen replay is recorded against the `symmemory` process
+        // path, so hermetic processes pin it; tests of the selection itself
+        // set `SYMDESK_MEMORY` after `isolated_env`.
+        self.env("SYMDESK_MEMORY", "process");
         // A coverage run (`cargo llvm-cov`) starts instrumented binaries that
         // write a profile on exit. Without the variable it lands as
         // `default_*.profraw` in the working directory the test observes.

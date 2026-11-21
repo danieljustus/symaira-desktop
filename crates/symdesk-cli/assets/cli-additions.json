@@ -109,6 +109,26 @@
         "source": "text",
         "text": "Split a segment away from its speaker\n\nGives the segment a new speaker id (speaker_split_<first 8 characters of the\nsegment id>); the other segments of the speaker keep theirs. The segment must\ncurrently belong to the given speaker. Unlike 'symmeet export', the split is\napplied to the note's transcript: run 'meeting refresh --apply' to carry it in.\nThe new speaker is listed by 'meeting speakers' but cannot be labeled or merged.\n\nUsage:\n  symdesk meeting speaker split <vault-note> <speaker-id> --segment <segment-id> [flags]\n\nFlags:\n  -h, --help             help for split\n      --segment string   id of the segment to split out (see 'meeting segments')\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
       }
+    },
+    {
+      "parent": "",
+      "name": "memory",
+      "group": "Maintenance Commands",
+      "short": "Inspect the memory backend Desktop uses",
+      "help": {
+        "source": "text",
+        "text": "Inspect the memory backend Desktop uses\n\nDesktop reads and writes memory (entities, relations, published meeting facts)\nthrough one backend: Brain's memory library linked into symdesk, or the\n'symmemory' program. SYMDESK_MEMORY selects it: auto (default), embedded or\nprocess. Nothing here creates or changes a database.\n\nUsage:\n  symdesk memory [command]\n\nAvailable Commands:\n  status      Show the selected memory backend, database and schema state\n\nFlags:\n  -h, --help   help for memory\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n\nUse \"symdesk memory [command] --help\" for more information about a command.\n"
+      }
+    },
+    {
+      "parent": "memory",
+      "name": "status",
+      "group": "Available Commands",
+      "short": "Show the selected memory backend, database and schema state",
+      "help": {
+        "source": "text",
+        "text": "Show the selected memory backend, database and schema state\n\nReports the backend the current SYMDESK_MEMORY selection uses (embedded, process\nor none), the Brain memory database it would open and whether that file exists,\nthe schema state (absent, current, older, newer, unreadable), whether 'symmemory'\nis on PATH, and why no backend is available when none is. 'auto' uses the\nembedded store only when the database already exists, else 'symmemory' when\ninstalled, else memory is unavailable: not an error, and the commands that do\nnot need memory are unaffected. Nothing is created, migrated or written.\n\nWith --json the document has the fields mode, backend, available,\nembedded_compiled, database_path, database_exists, schema_state, embedded_error,\nprocess_tool and reason.\n\nUsage:\n  symdesk memory status [flags]\n\nFlags:\n  -h, --help   help for status\n\nGlobal Flags:\n      --json            output in JSON format\n      --output string   output format: text|json|yaml (--json is shorthand for --output json)\n      --vault string    override document vault path (the Markdown workspace; unrelated to symvault)\n"
+      }
     }
   ]
 }

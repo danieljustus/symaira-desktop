@@ -37,6 +37,7 @@ mod mail_rules_cli;
 mod mcp;
 mod meeting_cli;
 mod meeting_import_cli;
+mod memory_cli;
 mod mutate_cli;
 mod notebook_cli;
 mod paperless_cli;
@@ -128,6 +129,11 @@ fn main() -> ExitCode {
     // oracle (docs/rust-port/cli-additions.md): the recorded tree would print the
     // `meeting` help for them, so they are routed before the Cobra front half.
     if let Some(code) = meeting_import_cli::intercept(&args) {
+        return code;
+    }
+    // `memory status` is newer than the Go oracle too (plan P4): it reports the
+    // memory backend without touching the vault, so it needs no backup gate.
+    if let Some(code) = memory_cli::intercept(&args) {
         return code;
     }
     // Cobra/pflag front half: command resolution, flag grammar, help,

@@ -1,7 +1,8 @@
 # Brain `preserve_order` probe (P5 / K2-S0)
 
-Status: **probe complete, fixes not yet made** (stopped at the disk-space floor, see §6).
-Branch `umbau/p5-preserve-order`, base `main` = `6bbeee53f`. Scope: `brain/` only.
+Status: **fixes made (P5 step 3); feature-on probe green except brain#1090; feature-off gates and clippy NOT yet
+re-run after the fixes** (stopped at the disk-space floor, see §7-§9).
+Branch `umbau/p5-preserve-order`. Scope: `brain/` only.
 Evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p5/` (`baseline/`, `probe/`).
 
 Goal: Brain output must be byte-identical with and without `serde_json/preserve_order`,
@@ -108,3 +109,79 @@ The shared volume dropped from 26 GiB to ~6 GiB free during the two cold Brain b
 (this worktree's own target `cargo-target/71d39f0bca6ea9b3` is 12 GB) plus other cargo
 jobs; the P5 rule is to stop below 10 GiB. No source file was changed after the probe, so
 the tree is at `main` + this document. Nothing was deleted.
+
+
+## 7. Fixes made (P5 step 3)
+
+Rule applied: the invariant is *feature-off bytes* (the sealed oracles pass there), i.e. every `Value`/`Map`
+that Go emitted as a sorted `map[string]any` is sorted at its serialisation boundary; struct field order and
+raw passthrough (`RawValue`, bytes copied from a file) are untouched. `serde_json::to_value(struct)` and
+`json!({.. struct ..})` also sort nested struct fields when the feature is off, so those boundaries need the
+same explicit sort. Helper: `symbrain-core::json_order` (`SortedValue`/`SortedMap`, `serialize_sorted*`
+serde_with helpers, `sorted(Value)`, `to_string_sorted`, `map_to_string_sorted`, `to_string_pretty_sorted`).
+
+| # | Failure (feature on, run1) | Fix | Red | Green |
+|---|---|---|---|---|
+| 1 | `memory_serve_oracle` (7 observations) | alphabetical literals in `routes.rs` (`/api/status`) and `write.rs` (`revoke`) | probe/run1 | fix-on-cargo-test-run3.log |
+| 2 | `gateway_tests` `initialize-capabilities` | alphabetical `initialize_result` literal | probe/run1 | run3 |
+| 3 | `symbrain-mcp/gateway_protocol_tests` (sealed fixture) | `Response`/`ErrorObject`/`GatewayResponse` serialise `id`/`result`/`data` sorted | probe/run1; canary `fix-red-mcp.log` | run3 |
+| 4 | `render_materialize_tests` `.symskills.json` digest | `encode.rs` `Metadata` iterates keys sorted | probe/run1; canary `fix-red-skills-encode.log` | run3 |
+| 5 | `yaml_dependency_compatibility` | same as 4 | probe/run1 | run3 |
+| 6 | `install_oracle_tests` `fresh_copy_custom_base` | **not a production defect**: the marker bytes keep struct order in both modes; the unregistered test's *normaliser* decoded to `Value` and relied on it being sorted. Normaliser now sorts explicitly. `uninstall.rs` tombstone literal also made alphabetical | `fix-on-cargo-test-run2-3failures.log` | run3 |
+| 7 (new, run2) | `gateway_tests` `tools-list-catalog` | broker re-encodes the child's reply (`Value`) with `to_string_sorted` (Go decoded into `map[string]any`); the unregistered test's child-schema normaliser sorts explicitly | `fix-on-cargo-test-run2-3failures.log` | `fix-on-gateway-tests-rerun.log` |
+| – | `memory_sync_replay` url_08/url_09 | none: brain#1090 (kiri on :80, PID 62351; not stopped) | baseline | same 2 differences |
+
+Registered/sealed files were not touched (`registry.json` / `manifest.json`: only `tests/fixtures/**` and four
+listed `.rs` files; `install_oracle_tests.rs` and `gateway_tests.rs` are not registered).
+
+## 8. Per-site decisions for §4 (one line each)
+
+* `symaira-cutover` (171/194/256, `copy.rs` entries): sorted recursively in `write_atomic` (the crate has no
+  `symbrain-core` dependency and `browse` builds it without the feature); canary `tests_order.rs`.
+  Note: `-p symaira-cutover` alone does not unify the feature; the canary is red only with `-p symbrain-core`
+  alongside or in the workspace run (`fix-red-cutover*.log`).
+* `memory/entity.rs`, `entity_api.rs` (entities, query-log, relate, graph, entity row): Go `map[string]any`, `Value`s
+  built by literals/maps and returned to serialisers: `sorted()` at return. Canary `symbrain-memory/tests/key_order.rs`.
+* `memory` `Memory.metadata` (derive Serialize), `write.rs` stored metadata, `search_rows.rs`, `list_rows.rs`,
+  `gojson::render_value`: Go `map[string]string` sorts; sorted at each boundary. `consolidation_apply.rs`,
+  importers: `BTreeMap<String,String>`, no change. `sync_graph.rs` aliases: `serialize_with`; `sync_graph_apply.rs`:
+  sorted text; `cli/memory_cli/sync_graph.rs` relay payload (struct inside `json!`): sorted.
+* `consolidation_llm.rs`/`conflict_llm.rs` schemas (sent to the LLM): `sorted()`. `activity_stage.rs`,
+  `sync_lifecycle.rs` literals (stored in the DB): alphabetical.
+* `gateway/embedded/skills.rs`, `skills_status.rs`, `memory.rs` (`json!` containing `Memory`): `pretty(&SortedValue(..))`.
+* `gateway/embedded/skills_tools.rs:223`, `dispatch.rs:34`: argument decoding maps, only looked up, never
+  serialised: no change.
+* `broker/client.rs` requests (`SortedMap`) and result re-encode (`to_string_sorted`); `fakemcp.rs` writes sorted
+  (Go test double was a map); `cli/health_probe.rs` request bodies and SSE re-encode: sorted.
+* `cli/doctor_core.rs:281`: map copied into a `BTreeMap`, values only read: no change.
+  `harness/server_info.rs`: `from_fields` already sorts `env_names` (canary was green while red: dropped).
+* `harness/json.rs`, `go_json.rs`, `json_parser.rs`: own `Object` type (ordered key vector + `HashMap`), not
+  `serde_json::Map`; settings files keep the user's key order in both modes: no change.
+* `skills/install/marker.rs` `extra` (flatten): `serialize_with` sorted nested values (canary
+  `key_order_independence.rs`); `materialize_manifest.rs` marker values: sorted pretty; `pull.rs` `from`/`to`:
+  sorted; `skills_cli/pull.rs` literal: alphabetical.
+* `audit/redact.rs`: already explicit (keys sorted, `go_format` sorts objects): no change.
+  `guard-core/sequence.rs`: `canonical_value` already explicit; `model.rs` `ToolCall.args/result`: `serialize_with`
+  (Go `any` payload sorted); `usage/provider_quota.rs` request literal (missed by the first scan): alphabetical.
+* `mcp/raw_skills.rs`, `frame.rs`: input decoding / test only.
+
+## 9. Results and hand-over (stopped at the disk floor: 11.8 GiB free, shared volume)
+
+Evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p5/fix-*` (scripts `fix_cargo.sh`,
+`fix_red.sh`, `fix_gates.sh`; footprint-only env `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0`).
+
+* Feature on, `cargo test --workspace --all-features --locked --no-fail-fast` (run3, HEAD `fb50a99b6` minus the
+  later gateway test edit): 241 binaries, 1903 passed, 2 failed: `memory_sync_replay` (brain#1090 only) and
+  `gateway_tests` (fixed afterwards, `fix-on-gateway-tests-rerun.log` 9/9 green).
+* Canaries red with the feature on before the fix: mcp 2, memory 3, skills marker 1, skills encode 1,
+  guard-core 1, cutover 1 (`fix-red-*.log`).
+* **Not yet run after the fixes:** feature-off full test run, every `make` gate in both modes except `lint`
+  (on: `fmt-check` failed on a test formatting nit, since formatted; off: clippy `items_after_statements` in
+  `json_order_tests.rs` and a `ref_option` pre-emptive allow, both fixed but clippy not re-run; later crates were
+  never reached by clippy), `rust-check`, `parity-smoke`, `init-differential`, `*-oracle-check`
+  (`skills-config-toml-oracle-check`, `usage-oracle-check` exist), `oracle-freeze-check`.
+* Committed manifest state is feature **off**; `Cargo.lock` differs from `main` by the single edge
+  `symbrain-broker -> symbrain-core`. Feature-on runs need the flag in `brain/Cargo.toml` plus
+  `cargo metadata --offline` (adds the `indexmap` line), reverted afterwards.
+* `scripts/check-json-key-order.py` / `make preserve-order-check` (§5.3/§5.4) were not added; the improved scan is
+  `evidence/.../p5/jsonorder2.py` (58 literals, 45 unsorted before the fixes).

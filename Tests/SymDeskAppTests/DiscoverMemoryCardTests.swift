@@ -6,13 +6,37 @@ import SymDeskCore
 /// nothing that points at the archived `symmemory` repository or Homebrew tap.
 final class DiscoverMemoryCardTests: XCTestCase {
     private func status(
-        backend: String, available: Bool, schema: String = "absent", processTool: Bool = false
+        backend: String, available: Bool, schema: String = "absent", processTool: Bool = false,
+        mode: String = "auto", compiled: Bool = true, error: String? = nil
     ) -> MemoryStatus {
         MemoryStatus(
-            mode: "auto", backend: backend, available: available, embeddedCompiled: true,
-            databasePath: "/d/default.db", databaseExists: schema != "absent", schemaState: schema,
-            processTool: processTool
+            mode: mode, backend: backend, available: available, embeddedCompiled: compiled,
+            databasePath: compiled ? "/d/default.db" : nil,
+            databaseExists: compiled ? (schema == "unchecked" ? nil : schema != "absent") : nil,
+            schemaState: compiled ? schema : "not_compiled",
+            embeddedError: error, processTool: processTool
         )
+    }
+
+    /// One status per `MemoryStatus.Kind`, in the order of the enum.
+    private var statusPerKind: [(MemoryStatus.Kind, MemoryStatus)] {
+        [
+            (.embedded, status(backend: "embedded", available: true, schema: "current")),
+            (.embeddedSelected, status(backend: "embedded", available: true, schema: "current", mode: "embedded")),
+            (.embeddedSelectedNoDatabase, status(backend: "embedded", available: true, mode: "embedded")),
+            (.process, status(backend: "process", available: true, processTool: true)),
+            (.processOnly, status(backend: "process", available: true, processTool: true, compiled: false)),
+            (.processSelected, status(backend: "process", available: true, processTool: true, mode: "process")),
+            (.processNeedsUpdate, status(backend: "process", available: true, schema: "newer", processTool: true, error: "newer")),
+            (.processUnreadable, status(backend: "process", available: true, schema: "unreadable", processTool: true, error: "x")),
+            (.processUnchecked, status(backend: "process", available: true, schema: "unchecked", processTool: true, error: "x")),
+            (.needsUpdate, status(backend: "none", available: false, schema: "newer", error: "newer")),
+            (.unreadable, status(backend: "none", available: false, schema: "unreadable", error: "x")),
+            (.unchecked, status(backend: "none", available: false, schema: "unchecked", error: "x")),
+            (.unavailable, status(backend: "none", available: false)),
+            (.processMissing, status(backend: "none", available: false, mode: "process")),
+            (.notBuiltIn, status(backend: "none", available: false, compiled: false)),
+        ]
     }
 
     private func isNoop(_ action: DiscoverCard.CardAction) -> Bool {
@@ -51,6 +75,89 @@ final class DiscoverMemoryCardTests: XCTestCase {
         XCTAssertTrue(isNoop(card.action))
     }
 
+    // MARK: one card per state (P4 review I-2)
+
+    func testEveryKindMapsToACardAndTheListCoversEveryKind() {
+        XCTAssertEqual(statusPerKind.count, MemoryStatus.Kind.allCases.count)
+        XCTAssertEqual(Set(statusPerKind.map { "\($0.0)" }), Set(MemoryStatus.Kind.allCases.map { "\($0)" }))
+        for (kind, memory) in statusPerKind {
+            XCTAssertEqual(memory.kind, kind)
+            let card = DiscoverCardCatalog.memoryCard(for: memory)
+            XCTAssertEqual(card.id, "memory")
+            XCTAssertFalse(card.description.isEmpty, "\(kind)")
+            XCTAssertFalse(card.actionLabel.isEmpty, "\(kind)")
+        }
+    }
+
+    /// No two states share the same words: a newer database must not read as
+    /// "no memory yet", an unreadable one must not read as "built in".
+    func testEveryStateHasItsOwnWords() {
+        let descriptions = statusPerKind.map { DiscoverCardCatalog.memoryCard(for: $0.1).description }
+        XCTAssertEqual(Set(descriptions).count, descriptions.count, "each state has a distinct description")
+    }
+
+    func testNewerSchemaWithAProcessToolDoesNotPromiseATakeover() {
+        let card = DiscoverCardCatalog.memoryCard(for: status(
+            backend: "process", available: true, schema: "newer", processTool: true, error: "newer"
+        ))
+        XCTAssertEqual(card.actionLabel, "Needs update")
+        XCTAssertTrue(card.description.contains("Update SymDesk"))
+        XCTAssertFalse(card.description.contains("takes over once Brain has created"))
+    }
+
+    func testUnreadableAndUncheckedNameTheNextStepAndOfferTheStatusCommand() {
+        for schema in ["unreadable", "unchecked"] {
+            for (backend, available, tool) in [("none", false, false), ("process", true, true)] {
+                let card = DiscoverCardCatalog.memoryCard(for: status(
+                    backend: backend, available: available, schema: schema, processTool: tool, error: "x"
+                ))
+                XCTAssertEqual(card.actionLabel, "Copy Status Command", "\(schema) \(backend)")
+                guard case .copyCommand(let command) = card.action else {
+                    return XCTFail("expected the status command, got \(card.action)")
+                }
+                XCTAssertEqual(command, "symdesk memory status")
+                XCTAssertTrue(card.description.contains("symdesk memory status"), schema)
+                XCTAssertFalse(card.description.contains("No memory yet"), schema)
+                XCTAssertFalse(card.description.contains("About Brain"), schema)
+            }
+        }
+    }
+
+    func testAnOpenFailureOnAReadableSchemaIsNotNoMemoryYet() {
+        let card = DiscoverCardCatalog.memoryCard(for: status(
+            backend: "none", available: false, schema: "older", error: "failed to open memory database"
+        ))
+        XCTAssertEqual(card.actionLabel, "Copy Status Command")
+        XCTAssertFalse(card.description.contains("No memory yet"))
+    }
+
+    func testExplicitModesNameTheVariableAndTheWayBack() {
+        let embedded = DiscoverCardCatalog.memoryCard(for: status(
+            backend: "embedded", available: true, schema: "current", mode: "embedded"
+        ))
+        XCTAssertTrue(embedded.description.contains("SYMDESK_MEMORY is set to embedded"))
+        let noDatabase = DiscoverCardCatalog.memoryCard(for: status(backend: "embedded", available: true, mode: "embedded"))
+        XCTAssertEqual(noDatabase.actionLabel, "Not created yet")
+        XCTAssertFalse(noDatabase.description.contains("is in use"), "no database is in use")
+        let process = DiscoverCardCatalog.memoryCard(for: status(
+            backend: "process", available: true, processTool: true, mode: "process"
+        ))
+        XCTAssertTrue(process.description.contains("SYMDESK_MEMORY is set to process"))
+        XCTAssertFalse(process.description.contains("takes over once"), "explicit process never takes over")
+        let missing = DiscoverCardCatalog.memoryCard(for: status(backend: "none", available: false, mode: "process"))
+        XCTAssertEqual(missing.actionLabel, "Not found")
+        XCTAssertTrue(missing.description.contains("unset SYMDESK_MEMORY"))
+    }
+
+    func testABuildWithoutBrainMemoryIsStatedAsSuch() {
+        let card = DiscoverCardCatalog.memoryCard(for: status(backend: "none", available: false, compiled: false))
+        XCTAssertEqual(card.actionLabel, "Not built in")
+        let process = DiscoverCardCatalog.memoryCard(for: status(
+            backend: "process", available: true, processTool: true, compiled: false
+        ))
+        XCTAssertFalse(process.description.contains("takes over once"), "this build has nothing to take over")
+    }
+
     /// A symdesk without `memory status` (or a failed call) is "unknown", not
     /// a claim that memory is missing.
     func testUnreadStatusIsUnknown() {
@@ -60,13 +167,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
     }
 
     func testNoCardOrActionPointsAtTheArchivedSymmemoryRepositoryOrTap() {
-        let statuses: [MemoryStatus?] = [
-            nil,
-            status(backend: "embedded", available: true, schema: "current"),
-            status(backend: "process", available: true, processTool: true),
-            status(backend: "none", available: false),
-            status(backend: "none", available: false, schema: "newer"),
-        ]
+        let statuses: [MemoryStatus?] = [nil] + statusPerKind.map { $0.1 }
         for memory in statuses {
             for report in [nil, DoctorReport(overall: "ok")] {
                 for card in DiscoverCardCatalog.allCards(doctorReport: report, memoryStatus: memory) {

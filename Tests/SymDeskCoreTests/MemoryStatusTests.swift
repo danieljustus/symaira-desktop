@@ -59,13 +59,156 @@ final class MemoryStatusTests: XCTestCase {
         """)
         XCTAssertEqual(status.kind, .needsUpdate)
         XCTAssertNotNil(status.embeddedError)
-        // A usable fallback beats the refusal: the card shows what works.
-        let withTool = try decode("""
-        {"mode":"auto","backend":"process","available":true,"embedded_compiled":true,
-         "database_path":"/d/default.db","database_exists":true,"schema_state":"newer",
-         "embedded_error":"newer symbrain","process_tool":true,"reason":null}
-        """)
-        XCTAssertEqual(withTool.kind, .process)
+    }
+
+    // MARK: view state per reported state (P4 review I-2)
+    //
+    // `kind` must not collapse states: each of these has its own words and
+    // next step on the Discover card.
+
+    private func json(
+        mode: String = "auto", backend: String, available: Bool, compiled: Bool = true,
+        exists: String = "true", schema: String, error: String = "null", tool: Bool = false,
+        reason: String = "null"
+    ) -> String {
+        """
+        {"mode":"\(mode)","backend":"\(backend)","available":\(available),"embedded_compiled":\(compiled),
+         "database_path":"/d/default.db","database_exists":\(exists),"schema_state":"\(schema)",
+         "embedded_error":\(error),"process_tool":\(tool),"reason":\(reason)}
+        """
+    }
+
+    func testNewerSchemaWithAUsableProcessToolIsNotTheNoDatabaseYetState() throws {
+        let status = try decode(json(
+            backend: "process", available: true, schema: "newer", error: "\"newer symbrain\"", tool: true
+        ))
+        // The database exists and is refused; the legacy program only covers
+        // for it. This is not "takes over once Brain has created a memory".
+        XCTAssertEqual(status.kind, .processNeedsUpdate)
+    }
+
+    func testUnreadableAndUncheckedAreTheirOwnStates() throws {
+        let unreadable = try decode(json(
+            backend: "none", available: false, schema: "unreadable",
+            error: "\"failed to inspect memory database\"", reason: "\"x\""
+        ))
+        XCTAssertEqual(unreadable.kind, .unreadable)
+        let unchecked = try decode(json(
+            backend: "none", available: false, exists: "null", schema: "unchecked",
+            error: "\"failed to inspect memory database\"", reason: "\"x\""
+        ))
+        XCTAssertEqual(unchecked.kind, .unchecked)
+        XCTAssertNil(unchecked.databaseExists)
+        let unreadableFallback = try decode(json(
+            backend: "process", available: true, schema: "unreadable", error: "\"x\"", tool: true
+        ))
+        XCTAssertEqual(unreadableFallback.kind, .processUnreadable)
+        let uncheckedFallback = try decode(json(
+            backend: "process", available: true, exists: "null", schema: "unchecked", error: "\"x\"", tool: true
+        ))
+        XCTAssertEqual(uncheckedFallback.kind, .processUnchecked)
+    }
+
+    /// A database that reads fine but whose open failed (older schema in a
+    /// read-only file, a symlinked directory) reports a readable schema state
+    /// together with the failure; it is neither "no memory yet" nor embedded.
+    func testAnOpenFailureOnAReadableSchemaIsUnreadable() throws {
+        for schema in ["current", "older"] {
+            let off = try decode(json(
+                backend: "none", available: false, schema: schema,
+                error: "\"failed to open memory database\"", reason: "\"x\""
+            ))
+            XCTAssertEqual(off.kind, .unreadable, schema)
+            let fallback = try decode(json(
+                backend: "process", available: true, schema: schema,
+                error: "\"failed to open memory database\"", tool: true
+            ))
+            XCTAssertEqual(fallback.kind, .processUnreadable, schema)
+        }
+    }
+
+    func testOlderSchemaThatOpenedIsEmbedded() throws {
+        let status = try decode(json(backend: "embedded", available: true, schema: "older"))
+        XCTAssertEqual(status.kind, .embedded)
+    }
+
+    func testExplicitEmbeddedIsDistinguishedFromAuto() throws {
+        let present = try decode(json(mode: "embedded", backend: "embedded", available: true, schema: "current"))
+        XCTAssertEqual(present.kind, .embeddedSelected)
+        XCTAssertTrue(present.isExplicitMode)
+        // No database yet: nothing is "in use".
+        let absent = try decode(json(
+            mode: "embedded", backend: "embedded", available: true, exists: "false", schema: "absent"
+        ))
+        XCTAssertEqual(absent.kind, .embeddedSelectedNoDatabase)
+        let auto = try decode(json(backend: "embedded", available: true, schema: "current"))
+        XCTAssertEqual(auto.kind, .embedded)
+        XCTAssertFalse(auto.isExplicitMode)
+    }
+
+    func testExplicitProcessIsDistinguishedFromTheAutoFallback() throws {
+        let chosen = try decode(json(
+            mode: "process", backend: "process", available: true, exists: "false", schema: "absent", tool: true
+        ))
+        XCTAssertEqual(chosen.kind, .processSelected)
+        // Even with a refused database, the explicit choice is what the user set.
+        let chosenNewer = try decode(json(
+            mode: "process", backend: "process", available: true, schema: "newer", error: "\"x\"", tool: true
+        ))
+        XCTAssertEqual(chosenNewer.kind, .processSelected)
+        let fallback = try decode(json(
+            backend: "process", available: true, exists: "false", schema: "absent", tool: true
+        ))
+        XCTAssertEqual(fallback.kind, .process)
+        let missing = try decode(json(
+            mode: "process", backend: "none", available: false, exists: "false", schema: "absent",
+            reason: "\"symmemory not found on PATH\""
+        ))
+        XCTAssertEqual(missing.kind, .processMissing)
+    }
+
+    func testABuildWithoutTheEmbeddedBackendIsItsOwnState() throws {
+        let off = try decode(json(
+            backend: "none", available: false, compiled: false, exists: "null", schema: "not_compiled",
+            reason: "\"symmemory not found on PATH\""
+        ))
+        XCTAssertEqual(off.kind, .notBuiltIn)
+        let explicit = try decode(json(
+            mode: "embedded", backend: "none", available: false, compiled: false, exists: "null",
+            schema: "not_compiled", reason: "\"needs the embedded-memory feature\""
+        ))
+        XCTAssertEqual(explicit.kind, .notBuiltIn)
+        let process = try decode(json(
+            backend: "process", available: true, compiled: false, exists: "null", schema: "not_compiled", tool: true
+        ))
+        XCTAssertEqual(process.kind, .processOnly)
+    }
+
+    /// Every state the status can report maps to exactly one kind and each
+    /// kind has a representative: the mapping below is the full list.
+    func testEveryKindHasARepresentativeStatus() throws {
+        let samples: [(MemoryStatus.Kind, String)] = [
+            (.embedded, json(backend: "embedded", available: true, schema: "current")),
+            (.embeddedSelected, json(mode: "embedded", backend: "embedded", available: true, schema: "current")),
+            (.embeddedSelectedNoDatabase, json(mode: "embedded", backend: "embedded", available: true, exists: "false", schema: "absent")),
+            (.process, json(backend: "process", available: true, exists: "false", schema: "absent", tool: true)),
+            (.processOnly, json(backend: "process", available: true, compiled: false, exists: "null", schema: "not_compiled", tool: true)),
+            (.processSelected, json(mode: "process", backend: "process", available: true, schema: "current", tool: true)),
+            (.processNeedsUpdate, json(backend: "process", available: true, schema: "newer", error: "\"x\"", tool: true)),
+            (.processUnreadable, json(backend: "process", available: true, schema: "unreadable", error: "\"x\"", tool: true)),
+            (.processUnchecked, json(backend: "process", available: true, exists: "null", schema: "unchecked", error: "\"x\"", tool: true)),
+            (.needsUpdate, json(backend: "none", available: false, schema: "newer", error: "\"x\"")),
+            (.unreadable, json(backend: "none", available: false, schema: "unreadable", error: "\"x\"")),
+            (.unchecked, json(backend: "none", available: false, exists: "null", schema: "unchecked", error: "\"x\"")),
+            (.unavailable, json(backend: "none", available: false, exists: "false", schema: "absent")),
+            (.processMissing, json(mode: "process", backend: "none", available: false, exists: "false", schema: "absent")),
+            (.notBuiltIn, json(backend: "none", available: false, compiled: false, exists: "null", schema: "not_compiled")),
+        ]
+        XCTAssertEqual(samples.count, MemoryStatus.Kind.allCases.count)
+        XCTAssertEqual(Set(samples.map { "\($0.0)" }), Set(MemoryStatus.Kind.allCases.map { "\($0)" }))
+        for (kind, sample) in samples {
+            XCTAssertEqual(try decode(sample).kind, kind, sample)
+        }
     }
 
     /// A build without the embedded backend reports no database and nulls.
@@ -78,7 +221,7 @@ final class MemoryStatusTests: XCTestCase {
         XCTAssertFalse(status.embeddedCompiled)
         XCTAssertNil(status.databasePath)
         XCTAssertNil(status.databaseExists)
-        XCTAssertEqual(status.kind, .unavailable)
+        XCTAssertEqual(status.kind, .notBuiltIn, "no embedded backend and no symmemory: not \"no memory yet\"")
     }
 
     func testUnknownFieldsAreIgnoredAndRequiredOnesAreEnforced() throws {

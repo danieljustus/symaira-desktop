@@ -225,7 +225,8 @@ private struct DiscoverCardView: View {
                         .symairaText(.bodyEmphasized)
                     Text(card.description)
                         .symairaText(.secondary)
-                        .lineLimit(3)
+                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()
@@ -418,61 +419,106 @@ enum DiscoverCardCatalog {
 
     /// The memory card for `status`. `nil` is "not read": a `symdesk` that
     /// predates `memory status`, or the call failed. Nothing here links to the
-    /// retired `symmemory` repository or tap.
+    /// retired `symmemory` repository or tap. Each memory state has its own
+    /// words and next step (GUIDELINES COPY-5): what happened, then what to do.
     static func memoryCard(for status: MemoryStatus?) -> DiscoverCard {
         let brain = URL(string: "https://github.com/danieljustus/symaira-brain") ?? URL(string: "https://apple.com")!
-        let title = "Memory (RAG/Graph)"
-        guard let status else {
-            return DiscoverCard(
+        let statusCommand = "symdesk memory status"
+        func card(
+            _ description: String, icon: SymairaIcon, label: String,
+            action: DiscoverCard.CardAction = .noop
+        ) -> DiscoverCard {
+            DiscoverCard(
                 id: "memory",
                 group: .automateAgents,
-                title: title,
-                description: "The memory state could not be read from this symdesk. Update SymDesk to see it.",
-                icon: .help,
-                actionLabel: "Unknown",
-                action: .noop
+                title: "Memory (RAG/Graph)",
+                description: description,
+                icon: icon,
+                actionLabel: label,
+                action: action
+            )
+        }
+        guard let status else {
+            return card(
+                "The memory state could not be read from this symdesk. Update SymDesk to see it.",
+                icon: .help, label: "Unknown"
             )
         }
         switch status.kind {
         case .embedded:
-            return DiscoverCard(
-                id: "memory",
-                group: .automateAgents,
-                title: title,
-                description: "Brain's memory is built into SymDesk and your Brain memory database is in use — nothing to install.",
-                icon: .verified,
-                actionLabel: "Built in",
-                action: .noop
+            return card(
+                "Brain's memory is built into SymDesk and your Brain memory database is in use — nothing to install.",
+                icon: .verified, label: "Built in"
+            )
+        case .embeddedSelected:
+            return card(
+                "SYMDESK_MEMORY is set to embedded, so SymDesk uses Brain's built-in memory and your Brain memory database. Unset it to let SymDesk choose automatically.",
+                icon: .verified, label: "Built in"
+            )
+        case .embeddedSelectedNoDatabase:
+            return card(
+                "SYMDESK_MEMORY is set to embedded, but Brain has not created a memory database yet. The first memory SymDesk saves creates it; until then memory is empty.",
+                icon: .help, label: "Not created yet"
             )
         case .process:
-            return DiscoverCard(
-                id: "memory",
-                group: .automateAgents,
-                title: title,
-                description: "Memory is served by the legacy symmemory program on your PATH. Brain's built-in memory takes over once Brain has created a memory.",
-                icon: .verified,
-                actionLabel: "Active",
-                action: .noop
+            return card(
+                "Memory is served by the legacy symmemory program on your PATH. Brain's built-in memory takes over once Brain has created a memory.",
+                icon: .verified, label: "Active"
+            )
+        case .processOnly:
+            return card(
+                "Memory is served by the legacy symmemory program on your PATH. This SymDesk build has no built-in Brain memory; install the standard SymDesk build to use it.",
+                icon: .verified, label: "Active"
+            )
+        case .processSelected:
+            return card(
+                "SYMDESK_MEMORY is set to process, so memory is served by the legacy symmemory program and Brain's built-in memory stays off. Unset it to let SymDesk choose automatically.",
+                icon: .verified, label: "Active"
+            )
+        case .processNeedsUpdate:
+            return card(
+                "Your Brain memory was written by a newer Brain than this SymDesk understands, so memory runs through the legacy symmemory program for now. Update SymDesk to use Brain's memory.",
+                icon: .warning, label: "Needs update"
+            )
+        case .processUnreadable:
+            return card(
+                "SymDesk could not open your Brain memory database, so memory runs through the legacy symmemory program. Check the permissions of the database file and its folder; \(statusCommand) shows the cause.",
+                icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
+            )
+        case .processUnchecked:
+            return card(
+                "SymDesk could not look at your Brain memory database, so memory runs through the legacy symmemory program. Check that its folder is readable; \(statusCommand) shows where it looks.",
+                icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .needsUpdate:
-            return DiscoverCard(
-                id: "memory",
-                group: .automateAgents,
-                title: title,
-                description: "Your Brain memory was written by a newer Brain than this SymDesk understands. Update SymDesk to use it; everything else keeps working.",
-                icon: .warning,
-                actionLabel: "Needs update",
-                action: .noop
+            return card(
+                "Your Brain memory was written by a newer Brain than this SymDesk understands. Update SymDesk to use it; everything else keeps working.",
+                icon: .warning, label: "Needs update"
+            )
+        case .unreadable:
+            return card(
+                "SymDesk could not open your Brain memory database, so memory is off. Check the permissions of the database file and its folder; \(statusCommand) shows the cause. Everything else keeps working.",
+                icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
+            )
+        case .unchecked:
+            return card(
+                "SymDesk could not look at your Brain memory database, so memory is off. Check that its folder is readable; \(statusCommand) shows where it looks. Everything else keeps working.",
+                icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .unavailable:
-            return DiscoverCard(
-                id: "memory",
-                group: .automateAgents,
-                title: title,
-                description: "No memory yet. Symaira Brain keeps it; once Brain has created one, SymDesk uses it automatically. Everything else works without it.",
-                icon: .warning,
-                actionLabel: "About Brain",
-                action: .openDocs(brain)
+            return card(
+                "No memory yet. Symaira Brain keeps it; once Brain has created one, SymDesk uses it automatically. Everything else works without it.",
+                icon: .warning, label: "About Brain", action: .openDocs(brain)
+            )
+        case .processMissing:
+            return card(
+                "SYMDESK_MEMORY is set to process, but the symmemory program was not found on your PATH, so memory is off. Install symmemory or unset SYMDESK_MEMORY to use Brain's built-in memory.",
+                icon: .warning, label: "Not found"
+            )
+        case .notBuiltIn:
+            return card(
+                "This SymDesk build has no built-in Brain memory and no symmemory program was found, so memory is off. Install the standard SymDesk build to use Brain's memory.",
+                icon: .warning, label: "Not built in"
             )
         }
     }

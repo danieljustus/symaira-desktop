@@ -52,24 +52,79 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         self.reason = reason
     }
 
-    /// What the app shows, independent of the wording of the CLI's texts.
-    public enum Kind: Equatable, Sendable {
-        /// Brain's memory runs inside `symdesk`.
+    /// What the app shows, independent of the wording of the CLI's texts. One
+    /// case per state the status can report that needs different words or a
+    /// different next step; the card never collapses two of them.
+    public enum Kind: Equatable, Sendable, CaseIterable {
+        /// `auto`: Brain's memory runs inside `symdesk` on the existing Brain
+        /// database.
         case embedded
-        /// The legacy `symmemory` program on PATH.
+        /// `SYMDESK_MEMORY=embedded` with an existing database in use.
+        case embeddedSelected
+        /// `SYMDESK_MEMORY=embedded`, but Brain has not created the database
+        /// yet (the first memory write creates it).
+        case embeddedSelectedNoDatabase
+        /// `auto`, no Brain database yet: the legacy `symmemory` program on
+        /// PATH serves memory and Brain's takes over once its database exists.
         case process
+        /// `auto` on a `symdesk` built without the embedded backend.
+        case processOnly
+        /// `SYMDESK_MEMORY=process`: the legacy program by choice.
+        case processSelected
+        /// `auto` fell back to the legacy program because the Brain database
+        /// was written by a newer Brain.
+        case processNeedsUpdate
+        /// `auto` fell back to the legacy program because the Brain database
+        /// could not be opened.
+        case processUnreadable
+        /// `auto` fell back to the legacy program because the Brain database
+        /// could not be inspected (for example its folder is not readable).
+        case processUnchecked
         /// Brain's database was written by a newer Brain than this Desktop
         /// understands; memory stays off until Desktop is updated.
         case needsUpdate
+        /// A Brain database exists but cannot be opened; memory is off.
+        case unreadable
+        /// The Brain database location cannot be inspected; memory is off.
+        case unchecked
         /// No memory backend: Brain has not created a memory yet.
         case unavailable
+        /// `SYMDESK_MEMORY=process` without a `symmemory` program on PATH.
+        case processMissing
+        /// This `symdesk` has no embedded backend and no `symmemory` program
+        /// is available.
+        case notBuiltIn
     }
 
+    /// Whether `SYMDESK_MEMORY` selects a backend explicitly (not `auto`).
+    public var isExplicitMode: Bool { mode != "auto" }
+
     public var kind: Kind {
-        if available {
-            return backend == "embedded" ? .embedded : .process
+        if !available {
+            if mode == "process" { return .processMissing }
+            if !embeddedCompiled || schemaState == "not_compiled" { return .notBuiltIn }
+            switch schemaState {
+            case "newer": return .needsUpdate
+            case "unchecked": return .unchecked
+            case "unreadable": return .unreadable
+            default:
+                // A database that reads fine but cannot be opened (for example
+                // an older schema in a read-only file) carries the failure.
+                return embeddedError == nil ? .unavailable : .unreadable
+            }
         }
-        return schemaState == "newer" ? .needsUpdate : .unavailable
+        if backend == "embedded" {
+            guard mode == "embedded" else { return .embedded }
+            return databaseExists == true ? .embeddedSelected : .embeddedSelectedNoDatabase
+        }
+        if mode == "process" { return .processSelected }
+        if !embeddedCompiled || schemaState == "not_compiled" { return .processOnly }
+        switch schemaState {
+        case "newer": return .processNeedsUpdate
+        case "unchecked": return .processUnchecked
+        case "unreadable": return .processUnreadable
+        default: return embeddedError == nil ? .process : .processUnreadable
+        }
     }
 
     enum CodingKeys: String, CodingKey {

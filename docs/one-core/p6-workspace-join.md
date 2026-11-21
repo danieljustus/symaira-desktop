@@ -11,7 +11,9 @@ Status: implemented on branch `umbau/p6-workspace-join` (local commits). Spec: `
   `[workspace.dependencies]` union, release profile without `panic = "abort"` (D2: unwind; `lto`, `strip`,
   `codegen-units` kept). `brain/Cargo.toml` and `brain/Cargo.lock` are deleted; the root `Cargo.lock` holds both.
 * `serde_json` keeps `preserve_order` (D1) and gains `raw_value`. Canaries that fail first and clearly if the feature
-  is dropped: `crates/symdesk-core/tests/serde_json_order.rs`, `brain/rust/symbrain-core/tests/serde_json_order.rs`.
+  is dropped: `brain/rust/symbrain-core/tests/serde_json_order.rs` (the feature is one workspace-wide setting, so one
+  canary covers Desktop and Brain). A second canary in `symdesk-core` was dropped: `scripts/rust-port/frozen-contract.json`
+  pins the passed-test count of `cargo test -p symdesk-core` (49), and `make port-contract` fails on 50.
 * Dependency policy: one `deny.toml` (Desktop's package-scoped licence exceptions plus the `libfuzzer-sys` NCSA
   exception and the `RUSTSEC-2026-0543` chrono ignore with its reason), one `.cargo/audit.toml` (moved from
   `brain/.cargo/`).

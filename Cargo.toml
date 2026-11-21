@@ -30,7 +30,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 # preserve_order is workspace-wide so crate-isolated and workspace builds
 # serialize identically: write json! literals in the exact Go output order.
 # Brain output does not depend on it (P5: sorted at every serialisation
-# boundary; canary: crates/symdesk-core/tests/serde_json_order.rs).
+# boundary; canary: brain/rust/symbrain-core/tests/serde_json_order.rs).
 serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
 thiserror = "=2.0.20"
 time = { version = "=0.3.55", features = ["formatting", "large-dates", "local-offset", "macros", "parsing"] }

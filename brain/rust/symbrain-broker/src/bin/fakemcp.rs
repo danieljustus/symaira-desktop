@@ -213,7 +213,14 @@ fn write_error(writer: &mut dyn Write, id: Value, code: i64, message: &str) {
 
 fn write_line(writer: &mut dyn Write, value: &Value) {
     // Sorted like the Go test double's `map[string]any`, whatever `preserve_order` says.
-    if serde_json::to_writer(&mut *writer, &symbrain_core::json_order::SortedValue(value)).is_ok() {
+    // `FAKEMCP_RAW_REPLY` writes the reply in `Value` order instead, so a broker test can
+    // check that the broker (not the child) puts the keys in order.
+    let written = if std::env::var_os("FAKEMCP_RAW_REPLY").is_some() {
+        serde_json::to_writer(&mut *writer, value)
+    } else {
+        serde_json::to_writer(&mut *writer, &symbrain_core::json_order::SortedValue(value))
+    };
+    if written.is_ok() {
         let _ = writer.write_all(b"\n");
         let _ = writer.flush();
     }

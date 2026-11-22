@@ -13,8 +13,11 @@
 //!   then the built-in default.
 //! * vault: `--vault`, then the environment/config vault, then the options file.
 //! * `--memory` (not in the Go oracle, `assets/cli-additions.json`): an explicit
-//!   flag wins (`--memory=false` too), then `memory_enabled: true` of the options
-//!   file, then `SYMDESK_SERVE_MEMORY`; off otherwise. It mounts Brain's memory
+//!   flag wins (`--memory=false` too), then a boolean `memory_enabled` of the
+//!   options file (`false` as well: an explicit `false` beats
+//!   `SYMDESK_SERVE_MEMORY`), then `SYMDESK_SERVE_MEMORY`; off otherwise. A
+//!   `memory_enabled` of another type is skipped like every other option (K4),
+//!   which leaves the module to the environment and so, absent that, off. It mounts Brain's memory
 //!   API on the same listener (`symdesk_protocol` `memory_mount`, plan P8).
 //!
 //! The options path is `/data/options.json`. Tests inject another path with the
@@ -105,8 +108,10 @@ pub(crate) struct HomeAssistantOptions {
     pub worker_engine: String,
     pub ollama_url: String,
     pub ollama_model: String,
-    /// `memory_enabled` (not in the Go oracle): mount the memory API.
-    pub memory_enabled: bool,
+    /// `memory_enabled` (not in the Go oracle): mount the memory API. `None`
+    /// when the key is absent or not a boolean, so an explicit `false` can win
+    /// over the environment.
+    pub memory_enabled: Option<bool>,
 }
 
 /// Go `readHomeAssistantOptionsFromFile`: an unreadable file or invalid JSON
@@ -142,7 +147,7 @@ fn parse_options(data: &[u8]) -> HomeAssistantOptions {
             }
             "memory_enabled" => {
                 if let Value::Bool(flag) = value {
-                    options.memory_enabled = flag;
+                    options.memory_enabled = Some(flag);
                 }
             }
             "worker_engine" => text(&mut options.worker_engine),
@@ -307,8 +312,8 @@ fn settings(
                 "invalid argument {text:?} for \"--memory\" flag: strconv.ParseBool: parsing {text:?}: invalid syntax"
             )
         })?
-    } else if options.memory_enabled {
-        true
+    } else if let Some(enabled) = options.memory_enabled {
+        enabled
     } else {
         let text = environment("SYMDESK_SERVE_MEMORY")?;
         if text.is_empty() {
@@ -376,9 +381,13 @@ pub(crate) fn run(matches: &ArgMatches, vault_flag: Option<String>) -> ExitCode 
     };
     // The memory module is judged before anything is created: a refused
     // configuration leaves no database, secret or listener behind.
+    // Either TLS field means TLS: a single one is refused here too, before the
+    // store and the signing secret exist (the listener would refuse it later).
     if settings.memory
-        && let Err(error) =
-            symdesk_protocol::check_memory_listen(&settings.listen, !settings.tls_cert.is_empty())
+        && let Err(error) = symdesk_protocol::check_memory_listen(
+            &settings.listen,
+            !settings.tls_cert.is_empty() || !settings.tls_key.is_empty(),
+        )
     {
         return fail(&error);
     }
@@ -480,11 +489,25 @@ mod tests {
         assert_eq!(options.vault, "");
         assert_eq!(options.worker_engine, "");
         assert_eq!(options.ollama_url, "u");
-        assert!(!options.memory_enabled);
-        assert!(parse_options(br#"{"memory_enabled":true}"#).memory_enabled);
+        assert_eq!(options.memory_enabled, None);
+        assert_eq!(
+            parse_options(br#"{"memory_enabled":true}"#).memory_enabled,
+            Some(true)
+        );
+        // An explicit false is remembered (it beats the environment).
+        assert_eq!(
+            parse_options(br#"{"memory_enabled":false}"#).memory_enabled,
+            Some(false)
+        );
         // A wrong type is skipped like every other option: never "on".
-        assert!(!parse_options(br#"{"memory_enabled":"true"}"#).memory_enabled);
-        assert!(!parse_options(br#"{"memory_enabled":1}"#).memory_enabled);
+        for wrong in [r#""true""#, "1", "null", "[true]"] {
+            let text = format!(r#"{{"memory_enabled":{wrong}}}"#);
+            assert_eq!(
+                parse_options(text.as_bytes()).memory_enabled,
+                None,
+                "{wrong}"
+            );
+        }
         assert_eq!(parse_options(b"{not json"), HomeAssistantOptions::default());
         assert_eq!(parse_options(b"[1]"), HomeAssistantOptions::default());
         assert_eq!(parse_options(b"null"), HomeAssistantOptions::default());

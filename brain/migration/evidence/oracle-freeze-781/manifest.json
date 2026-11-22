@@ -5347,6 +5347,31 @@
      "-": "no Go inputs"
     }
    }
+  },
+  {
+   "id": "desk-universe-oracle-v2",
+   "origin": "hand-authored",
+   "description": "Desktop desk alias universe from the recorded catalogs and declared additions, including the write-only Paperless import",
+   "record": {
+    "kind": "none"
+   },
+   "fixtures": [
+    {
+     "path": "rust/symbrain-policy/tests/fixtures/desk_universe_v2.json",
+     "sha256": "837380218a0adffb2cdcfb20514825d7746b849a185173faaf6b186560df30f7",
+     "bytes": 1788,
+     "last_modified_commit": "7b058e84838aeea31ed09a3bc36c44a10fd23679"
+    }
+   ],
+   "provenance": {
+    "sealed_at_commit": "7b058e84838aeea31ed09a3bc36c44a10fd23679",
+    "origin": "hand-authored",
+    "go_toolchain": "n/a (hand-authored, no Go involved)",
+    "platform": "any",
+    "go_inputs": {
+     "-": "no Go inputs"
+    }
+   }
   }
  ]
 }

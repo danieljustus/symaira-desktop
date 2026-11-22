@@ -49,7 +49,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
     func testEmbeddedMemoryIsBuiltInAndNeedsNothing() {
         let card = DiscoverCardCatalog.memoryCard(for: status(backend: "embedded", available: true, schema: "current"))
         XCTAssertEqual(card.id, "memory")
-        XCTAssertEqual(card.actionLabel, "Built in")
+        XCTAssertEqual(card.actionLabel, "Built In")
         XCTAssertTrue(isNoop(card.action))
         XCTAssertTrue(card.description.contains("built into SymDesk"))
     }
@@ -73,7 +73,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
 
     func testNewerBrainSchemaAsksForAnUpdate() {
         let card = DiscoverCardCatalog.memoryCard(for: status(backend: "none", available: false, schema: "newer"))
-        XCTAssertEqual(card.actionLabel, "Needs update")
+        XCTAssertEqual(card.actionLabel, "Needs Update")
         XCTAssertTrue(isNoop(card.action))
     }
 
@@ -105,7 +105,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
         let card = DiscoverCardCatalog.memoryCard(for: status(
             backend: "embedded", available: true, schema: "older", action: "migrate_on_first_use"
         ))
-        XCTAssertEqual(card.actionLabel, "Updates on first use")
+        XCTAssertEqual(card.actionLabel, "Updates on First Use")
         XCTAssertTrue(isNoop(card.action))
         XCTAssertTrue(card.description.contains("updates it the first time memory is used"))
         XCTAssertTrue(card.description.contains("Nothing to do"))
@@ -116,7 +116,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
         let card = DiscoverCardCatalog.memoryCard(for: status(
             backend: "process", available: true, schema: "newer", processTool: true, error: "newer"
         ))
-        XCTAssertEqual(card.actionLabel, "Needs update")
+        XCTAssertEqual(card.actionLabel, "Needs Update")
         XCTAssertTrue(card.description.contains("Update SymDesk"))
         XCTAssertFalse(card.description.contains("takes over once Brain has created"))
     }
@@ -153,7 +153,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
         ))
         XCTAssertTrue(embedded.description.contains("SYMDESK_MEMORY is set to embedded"))
         let noDatabase = DiscoverCardCatalog.memoryCard(for: status(backend: "embedded", available: true, mode: "embedded"))
-        XCTAssertEqual(noDatabase.actionLabel, "Not created yet")
+        XCTAssertEqual(noDatabase.actionLabel, "Not Created Yet")
         XCTAssertFalse(noDatabase.description.contains("is in use"), "no database is in use")
         let process = DiscoverCardCatalog.memoryCard(for: status(
             backend: "process", available: true, processTool: true, mode: "process"
@@ -161,13 +161,13 @@ final class DiscoverMemoryCardTests: XCTestCase {
         XCTAssertTrue(process.description.contains("SYMDESK_MEMORY is set to process"))
         XCTAssertFalse(process.description.contains("takes over once"), "explicit process never takes over")
         let missing = DiscoverCardCatalog.memoryCard(for: status(backend: "none", available: false, mode: "process"))
-        XCTAssertEqual(missing.actionLabel, "Not found")
+        XCTAssertEqual(missing.actionLabel, "Not Found")
         XCTAssertTrue(missing.description.contains("unset SYMDESK_MEMORY"))
     }
 
     func testABuildWithoutBrainMemoryIsStatedAsSuch() {
         let card = DiscoverCardCatalog.memoryCard(for: status(backend: "none", available: false, compiled: false))
-        XCTAssertEqual(card.actionLabel, "Not built in")
+        XCTAssertEqual(card.actionLabel, "Not Built In")
         let process = DiscoverCardCatalog.memoryCard(for: status(
             backend: "process", available: true, processTool: true, compiled: false
         ))

@@ -3,10 +3,15 @@ import Foundation
 /// The memory backend Desktop will use next, as `symdesk memory status --json`
 /// predicts it (plan P4). The app reads this instead of probing for the retired
 /// `symmemory` program: since the P4 flip the Brain memory database is used
-/// in-process whenever it exists. The command never writes (it migrates
-/// nothing and changes no file), so reading it is safe whenever Discover opens;
-/// it is a prediction and can differ if the database changes before the next
-/// memory command.
+/// in-process whenever it exists. The command performs no write (it migrates
+/// nothing, changes no file mode and creates, removes or changes no database,
+/// `-wal`, `-shm` or directory entry), so reading it is safe whenever Discover
+/// opens. It reads the schema through a read-only connection that never
+/// creates or updates the shared-memory file; where that is impossible (a
+/// `-wal` without its `-shm`) it opens nothing and reports `unchecked`, a
+/// conservative answer although the next command may open the database. It is
+/// a prediction and can differ if the database changes before the next memory
+/// command.
 ///
 /// `available == false` is a normal answer, not an error: Desktop works
 /// without Brain and only the memory features are off.

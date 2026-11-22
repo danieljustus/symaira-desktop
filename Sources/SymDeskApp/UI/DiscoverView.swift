@@ -448,22 +448,22 @@ enum DiscoverCardCatalog {
         case .embedded:
             return card(
                 "Brain's memory is built into SymDesk and your Brain memory database is in use — nothing to install.",
-                icon: .verified, label: "Built in"
+                icon: .verified, label: "Built In"
             )
         case .embeddedWillUpdate:
             return card(
                 "Brain's memory is built into SymDesk. Your Brain memory database is from an older Brain; SymDesk updates it the first time memory is used. Nothing to do.",
-                icon: .verified, label: "Updates on first use"
+                icon: .verified, label: "Updates on First Use"
             )
         case .embeddedSelected:
             return card(
                 "SYMDESK_MEMORY is set to embedded, so SymDesk uses Brain's built-in memory and your Brain memory database. Unset it to let SymDesk choose automatically.",
-                icon: .verified, label: "Built in"
+                icon: .verified, label: "Built In"
             )
         case .embeddedSelectedNoDatabase:
             return card(
                 "SYMDESK_MEMORY is set to embedded, but Brain has not created a memory database yet. The first memory SymDesk saves creates it; until then memory is empty.",
-                icon: .help, label: "Not created yet"
+                icon: .help, label: "Not Created Yet"
             )
         case .process:
             return card(
@@ -483,7 +483,7 @@ enum DiscoverCardCatalog {
         case .processNeedsUpdate:
             return card(
                 "Your Brain memory was written by a newer Brain than this SymDesk understands, so memory runs through the legacy symmemory program for now. Update SymDesk to use Brain's memory.",
-                icon: .warning, label: "Needs update"
+                icon: .warning, label: "Needs Update"
             )
         case .processUnreadable:
             return card(
@@ -498,7 +498,7 @@ enum DiscoverCardCatalog {
         case .needsUpdate:
             return card(
                 "Your Brain memory was written by a newer Brain than this SymDesk understands. Update SymDesk to use it; everything else keeps working.",
-                icon: .warning, label: "Needs update"
+                icon: .warning, label: "Needs Update"
             )
         case .unreadable:
             return card(
@@ -518,12 +518,12 @@ enum DiscoverCardCatalog {
         case .processMissing:
             return card(
                 "SYMDESK_MEMORY is set to process, but the symmemory program was not found on your PATH, so memory is off. Install symmemory or unset SYMDESK_MEMORY to use Brain's built-in memory.",
-                icon: .warning, label: "Not found"
+                icon: .warning, label: "Not Found"
             )
         case .notBuiltIn:
             return card(
                 "This SymDesk build has no built-in Brain memory and no symmemory program was found, so memory is off. Install the standard SymDesk build to use Brain's memory.",
-                icon: .warning, label: "Not built in"
+                icon: .warning, label: "Not Built In"
             )
         }
     }

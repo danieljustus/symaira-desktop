@@ -7,13 +7,14 @@ import SymDeskCore
 final class DiscoverMemoryCardTests: XCTestCase {
     private func status(
         backend: String, available: Bool, schema: String = "absent", processTool: Bool = false,
-        mode: String = "auto", compiled: Bool = true, error: String? = nil
+        mode: String = "auto", compiled: Bool = true, error: String? = nil, action: String? = nil
     ) -> MemoryStatus {
         MemoryStatus(
             mode: mode, backend: backend, available: available, embeddedCompiled: compiled,
             databasePath: compiled ? "/d/default.db" : nil,
             databaseExists: compiled ? (schema == "unchecked" ? nil : schema != "absent") : nil,
             schemaState: compiled ? schema : "not_compiled",
+            schemaAction: action,
             embeddedError: error, processTool: processTool
         )
     }
@@ -22,6 +23,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
     private var statusPerKind: [(MemoryStatus.Kind, MemoryStatus)] {
         [
             (.embedded, status(backend: "embedded", available: true, schema: "current")),
+            (.embeddedWillUpdate, status(backend: "embedded", available: true, schema: "older", action: "migrate_on_first_use")),
             (.embeddedSelected, status(backend: "embedded", available: true, schema: "current", mode: "embedded")),
             (.embeddedSelectedNoDatabase, status(backend: "embedded", available: true, mode: "embedded")),
             (.process, status(backend: "process", available: true, processTool: true)),
@@ -94,6 +96,20 @@ final class DiscoverMemoryCardTests: XCTestCase {
     func testEveryStateHasItsOwnWords() {
         let descriptions = statusPerKind.map { DiscoverCardCatalog.memoryCard(for: $0.1).description }
         XCTAssertEqual(Set(descriptions).count, descriptions.count, "each state has a distinct description")
+    }
+
+    /// An older Brain database that the first memory command updates: the card
+    /// says what will happen and that nothing is needed (COPY-5), and does not
+    /// look like an error or ask for an action.
+    func testAnOlderBrainDatabaseSaysItIsUpdatedOnFirstUse() {
+        let card = DiscoverCardCatalog.memoryCard(for: status(
+            backend: "embedded", available: true, schema: "older", action: "migrate_on_first_use"
+        ))
+        XCTAssertEqual(card.actionLabel, "Updates on first use")
+        XCTAssertTrue(isNoop(card.action))
+        XCTAssertTrue(card.description.contains("updates it the first time memory is used"))
+        XCTAssertTrue(card.description.contains("Nothing to do"))
+        XCTAssertFalse(card.description.contains("could not"), "this is not an error")
     }
 
     func testNewerSchemaWithAProcessToolDoesNotPromiseATakeover() {

@@ -1,9 +1,12 @@
 import Foundation
 
-/// The memory backend Desktop uses, as `symdesk memory status --json` reports
-/// it (plan P4). The app reads this instead of probing for the retired
+/// The memory backend Desktop will use next, as `symdesk memory status --json`
+/// predicts it (plan P4). The app reads this instead of probing for the retired
 /// `symmemory` program: since the P4 flip the Brain memory database is used
-/// in-process whenever it exists.
+/// in-process whenever it exists. The command never writes (it migrates
+/// nothing and changes no file), so reading it is safe whenever Discover opens;
+/// it is a prediction and can differ if the database changes before the next
+/// memory command.
 ///
 /// `available == false` is a normal answer, not an error: Desktop works
 /// without Brain and only the memory features are off.
@@ -21,6 +24,11 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
     /// `not_compiled`, `unchecked`, `absent`, `current`, `older`, `newer` or
     /// `unreadable`.
     public let schemaState: String
+    /// What the next memory command does to the schema: `none`,
+    /// `migrate_on_first_use` (an older database is updated by the first
+    /// command that opens it) or `refuse`. `nil` for a `symdesk` that predates
+    /// the field.
+    public let schemaAction: String?
     /// Why the embedded store could not be used although it was tried.
     public let embeddedError: String?
     /// Whether a `symmemory` program is on PATH.
@@ -36,6 +44,7 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         databasePath: String? = nil,
         databaseExists: Bool? = nil,
         schemaState: String,
+        schemaAction: String? = nil,
         embeddedError: String? = nil,
         processTool: Bool,
         reason: String? = nil
@@ -47,6 +56,7 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         self.databasePath = databasePath
         self.databaseExists = databaseExists
         self.schemaState = schemaState
+        self.schemaAction = schemaAction
         self.embeddedError = embeddedError
         self.processTool = processTool
         self.reason = reason
@@ -59,6 +69,9 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         /// `auto`: Brain's memory runs inside `symdesk` on the existing Brain
         /// database.
         case embedded
+        /// The Brain database is from an older Brain: it is used in-process and
+        /// the first memory command updates it. Status itself changes nothing.
+        case embeddedWillUpdate
         /// `SYMDESK_MEMORY=embedded` with an existing database in use.
         case embeddedSelected
         /// `SYMDESK_MEMORY=embedded`, but Brain has not created the database
@@ -114,6 +127,7 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
             }
         }
         if backend == "embedded" {
+            if schemaAction == "migrate_on_first_use" { return .embeddedWillUpdate }
             guard mode == "embedded" else { return .embedded }
             return databaseExists == true ? .embeddedSelected : .embeddedSelectedNoDatabase
         }
@@ -135,6 +149,7 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         case databasePath = "database_path"
         case databaseExists = "database_exists"
         case schemaState = "schema_state"
+        case schemaAction = "schema_action"
         case embeddedError = "embedded_error"
         case processTool = "process_tool"
         case reason

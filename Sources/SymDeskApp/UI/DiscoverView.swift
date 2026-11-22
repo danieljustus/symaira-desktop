@@ -450,6 +450,11 @@ enum DiscoverCardCatalog {
                 "Brain's memory is built into SymDesk and your Brain memory database is in use — nothing to install.",
                 icon: .verified, label: "Built in"
             )
+        case .embeddedWillUpdate:
+            return card(
+                "Brain's memory is built into SymDesk. Your Brain memory database is from an older Brain; SymDesk updates it the first time memory is used. Nothing to do.",
+                icon: .verified, label: "Updates on first use"
+            )
         case .embeddedSelected:
             return card(
                 "SYMDESK_MEMORY is set to embedded, so SymDesk uses Brain's built-in memory and your Brain memory database. Unset it to let SymDesk choose automatically.",

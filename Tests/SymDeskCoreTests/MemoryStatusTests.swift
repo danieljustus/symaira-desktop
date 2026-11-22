@@ -69,11 +69,12 @@ final class MemoryStatusTests: XCTestCase {
     private func json(
         mode: String = "auto", backend: String, available: Bool, compiled: Bool = true,
         exists: String = "true", schema: String, error: String = "null", tool: Bool = false,
-        reason: String = "null"
+        reason: String = "null", action: String? = nil
     ) -> String {
-        """
+        let schemaAction = action.map { "\"schema_action\":\"\($0)\"," } ?? ""
+        return """
         {"mode":"\(mode)","backend":"\(backend)","available":\(available),"embedded_compiled":\(compiled),
-         "database_path":"/d/default.db","database_exists":\(exists),"schema_state":"\(schema)",
+         "database_path":"/d/default.db","database_exists":\(exists),"schema_state":"\(schema)",\(schemaAction)
          "embedded_error":\(error),"process_tool":\(tool),"reason":\(reason)}
         """
     }
@@ -127,9 +128,43 @@ final class MemoryStatusTests: XCTestCase {
         }
     }
 
-    func testOlderSchemaThatOpenedIsEmbedded() throws {
+    /// A `symdesk` that predates `schema_action` reports an older schema as
+    /// embedded: without the field there is nothing to announce.
+    func testOlderSchemaWithoutTheActionFieldIsEmbedded() throws {
         let status = try decode(json(backend: "embedded", available: true, schema: "older"))
         XCTAssertEqual(status.kind, .embedded)
+        XCTAssertNil(status.schemaAction)
+    }
+
+    /// An older Brain database that the first memory command will update: it
+    /// is predicted embedded and has its own state (the status itself writes
+    /// nothing).
+    func testOlderSchemaThatWillBeMigratedIsItsOwnState() throws {
+        for mode in ["auto", "embedded"] {
+            let status = try decode(json(
+                mode: mode, backend: "embedded", available: true, schema: "older", action: "migrate_on_first_use"
+            ))
+            XCTAssertEqual(status.schemaAction, "migrate_on_first_use")
+            XCTAssertEqual(status.kind, .embeddedWillUpdate, mode)
+        }
+    }
+
+    /// `schema_action` only changes the embedded state: a refused database
+    /// keeps the state its schema and error already give it.
+    func testRefusedActionKeepsTheStateOfTheSchemaAndError() throws {
+        let readOnly = try decode(json(
+            backend: "none", available: false, schema: "older", error: "\"x\"", action: "refuse"
+        ))
+        XCTAssertEqual(readOnly.kind, .unreadable)
+        let process = try decode(json(
+            backend: "process", available: true, schema: "older", error: "\"x\"", tool: true, action: "refuse"
+        ))
+        XCTAssertEqual(process.kind, .processUnreadable)
+        // Explicit `process` never opens the database, so nothing is announced.
+        let chosen = try decode(json(
+            mode: "process", backend: "process", available: true, schema: "older", tool: true, action: "none"
+        ))
+        XCTAssertEqual(chosen.kind, .processSelected)
     }
 
     func testExplicitEmbeddedIsDistinguishedFromAuto() throws {
@@ -188,7 +223,8 @@ final class MemoryStatusTests: XCTestCase {
     /// kind has a representative: the mapping below is the full list.
     func testEveryKindHasARepresentativeStatus() throws {
         let samples: [(MemoryStatus.Kind, String)] = [
-            (.embedded, json(backend: "embedded", available: true, schema: "current")),
+            (.embedded, json(backend: "embedded", available: true, schema: "current", action: "none")),
+            (.embeddedWillUpdate, json(backend: "embedded", available: true, schema: "older", action: "migrate_on_first_use")),
             (.embeddedSelected, json(mode: "embedded", backend: "embedded", available: true, schema: "current")),
             (.embeddedSelectedNoDatabase, json(mode: "embedded", backend: "embedded", available: true, exists: "false", schema: "absent")),
             (.process, json(backend: "process", available: true, exists: "false", schema: "absent", tool: true)),
@@ -237,12 +273,15 @@ final class MemoryStatusTests: XCTestCase {
     func testStatusRoundTripsWithSnakeCaseKeys() throws {
         let status = MemoryStatus(
             mode: "auto", backend: "embedded", available: true, embeddedCompiled: true,
-            databasePath: "/d.db", databaseExists: true, schemaState: "current", processTool: false
+            databasePath: "/d.db", databaseExists: true, schemaState: "current", schemaAction: "none",
+            processTool: false
         )
         let data = try JSONEncoder().encode(status)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNotNil(object["database_path"])
         XCTAssertNotNil(object["schema_state"])
+        XCTAssertEqual(object["schema_action"] as? String, "none")
+        XCTAssertNil(object["schemaAction"])
         XCTAssertNil(object["databasePath"])
         XCTAssertEqual(try JSONDecoder().decode(MemoryStatus.self, from: data), status)
     }

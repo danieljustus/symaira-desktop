@@ -81,6 +81,38 @@ fn path_error(operation: &str, path: &[u8], error: &std::io::Error) -> String {
 /// # Errors
 /// Returns the shipped `PathError` text without any outer wrapping.
 pub(crate) fn safe_mkdir_all(directory: &[u8]) -> Result<(), String> {
+    walk_directory(directory, Walk::Create)
+}
+
+/// Checks the directory of the database at `path` exactly as [`crate::Store::open`]
+/// meets it, without creating anything.
+///
+/// It runs the same walk as the open's `SafeMkdirAll`: the directory is
+/// `go_dir(path)` (Go-style cleaning first, so `link/..` never visits `link`),
+/// a relative path is joined to the logical `PWD` when that names the working
+/// directory, every existing component must be a directory, and a symlink is
+/// followed only when root owns it. A component that does not exist ends the
+/// walk with success: the open would create it and everything below it.
+///
+/// This is the one implementation of that rule. Callers that only predict the
+/// open (a status look that must not write) use it instead of restating the
+/// rule; a refusal here is a refusal by [`crate::Store::open`].
+///
+/// # Errors
+/// Returns the shipped `PathError` text the open reports inside its
+/// `failed to create database directory` wrapper.
+pub fn check_database_directory(path: &Path) -> Result<(), String> {
+    walk_directory(&go_dir(path), Walk::CheckOnly)
+}
+
+/// Whether the walk creates the missing directories.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Walk {
+    Create,
+    CheckOnly,
+}
+
+fn walk_directory(directory: &[u8], walk: Walk) -> Result<(), String> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -99,6 +131,9 @@ pub(crate) fn safe_mkdir_all(directory: &[u8]) -> Result<(), String> {
         let metadata = match std::fs::symlink_metadata(&target) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if walk == Walk::CheckOnly {
+                    return Ok(());
+                }
                 std::fs::DirBuilder::new()
                     .mode(0o700)
                     .create(&target)
@@ -159,6 +194,53 @@ mod tests {
         assert_eq!(errno_text(&error), "too many levels of symbolic links");
         let error = std::io::Error::from_raw_os_error(13);
         assert_eq!(errno_text(&error), "permission denied");
+    }
+
+    /// The check is the open's walk without the creating: same verdict and
+    /// text as `safe_mkdir_all`, and nothing is created.
+    #[test]
+    fn check_only_walk_matches_the_creating_walk_and_creates_nothing() {
+        let root = std::env::temp_dir().join(format!(
+            "symbrain-store-dir-check-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_nanos())
+        ));
+        std::fs::create_dir_all(root.join("real")).unwrap();
+        std::fs::write(root.join("file"), b"x").unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+        let database = |relative: &str| root.join(relative).join("memory.db");
+        for relative in [
+            "real",
+            "missing/below",
+            "link",
+            "link/sub",
+            "link/..",
+            "link/../real",
+            "file",
+            "file/below",
+        ] {
+            let path = database(relative);
+            let checked = check_database_directory(&path);
+            let created = safe_mkdir_all(&go_dir(&path));
+            assert_eq!(checked, created, "{relative}");
+            if relative == "missing/below" {
+                assert!(root.join("missing/below").is_dir(), "creating walk creates");
+            }
+        }
+        // Checking alone leaves a missing directory missing.
+        let absent = root.join("never").join("memory.db");
+        assert_eq!(check_database_directory(&absent), Ok(()));
+        assert!(!root.join("never").exists());
+        // Go cleans `link/..` away before the walk, so the symlink is never visited.
+        assert_eq!(check_database_directory(&database("link/..")), Ok(()));
+        let message = check_database_directory(&database("link/sub")).unwrap_err();
+        assert!(
+            message.ends_with("too many levels of symbolic links"),
+            "{message}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(target_os = "macos")]

@@ -34,6 +34,15 @@ pub fn missing_required_columns(actual: &Connection) -> Result<Vec<String>, rusq
     Ok(missing)
 }
 
+/// The migration versions a fully migrated store records, in order: exactly the
+/// set a fresh [`crate::Store`] writes to `schema_migrations`. Callers that
+/// only look at a database (a status check that must not write) compare the
+/// versions it records against this instead of opening a scratch store.
+#[must_use]
+pub fn known_migrations() -> &'static [&'static str] {
+    crate::schema::MIGRATIONS
+}
+
 fn table_names(connection: &Connection) -> Result<Vec<String>, rusqlite::Error> {
     connection
         .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?
@@ -92,6 +101,23 @@ mod tests {
         assert_eq!(missing_required_columns(&conn).unwrap(), expected);
         assert_eq!(columns(&conn, "memories").unwrap(), before);
         assert_eq!(missing_required_columns(&conn).unwrap(), expected);
+    }
+
+    #[test]
+    fn known_migrations_are_what_a_fresh_store_records() {
+        let store = crate::Store::open_in_memory().unwrap();
+        let recorded: Vec<String> = {
+            let conn = store.lock().unwrap();
+            conn.prepare("SELECT version FROM schema_migrations ORDER BY version")
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let mut known: Vec<String> = known_migrations().iter().map(ToString::to_string).collect();
+        known.sort();
+        assert_eq!(recorded, known);
     }
 
     #[test]

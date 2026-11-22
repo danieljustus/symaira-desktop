@@ -71,6 +71,22 @@ changes recorded behaviour and needs its own decision; the current behaviour is
 pinned by `unknown_meeting_subcommand_keeps_the_frozen_help_with_exit_zero` in
 `tests/meeting_import.rs`.
 
+## Flag additions on a recorded command (`serve --memory`)
+
+`assets/cli-additions.json` also has a `flags` list: `{"parent":"serve","name":"memory","usage":"..."}` adds a plain
+boolean switch to a recorded command (plan P8). `apply_flags` inserts one line into the `Flags:` list of the parent's
+recorded document with Cobra's own layout (sorted by long name; the name column is the longest `--name [type]`, then three
+spaces; every line is re-padded if the new name is the longest). The flag is injected into the parsed command tree
+(`cobra/tree.rs`) as a hidden flag of its command, so pflag grammar applies (`--memory`, `--memory=false`, repetition,
+`--token --memory`), and `clap_arguments` keeps an explicit value. It is **hidden from `__complete`**: the recorded
+completion cases stay byte-identical and the flag is not offered by TAB (as for added commands). Only bool flags exist;
+a flag may not shadow a recorded one, needs a recorded parent with a `Flags:` list, and is rejected when declared twice.
+Documents that carry a declared flag line: `serve` (`serve --help`, `help serve`). Tests: `tests/cli_additions.rs`
+(`the_declared_flags_are_exactly_the_reviewed_list`, `declared_flags_never_shadow_a_recorded_flag_and_are_not_offered_by_completion`,
+`flag_layout_round_trips_on_every_recorded_document`, `a_declared_flag_is_inserted_sorted_and_repads_a_short_column`,
+`malformed_or_shadowing_flag_additions_are_rejected`); `tests/help.rs` and `tests/cobra_parse.rs` expect the `serve`
+document with the declared line (8 rewritten help cases instead of 6; 2 cobra_parse tests, case count unchanged).
+
 ## Add a root command
 
 1. Implement it; route it before Cobra if the recorded tree would reject it

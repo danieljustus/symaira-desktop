@@ -26,6 +26,7 @@ options:
   worker_engine: tesseract
   ollama_url: http://127.0.0.1:11434
   ollama_model: ""
+  memory_enabled: false
 schema:
   server_token: password
   worker_token: password?
@@ -35,3 +36,4 @@ schema:
   worker_engine: list(tesseract|ollama)
   ollama_url: url
   ollama_model: str?
+  memory_enabled: bool?

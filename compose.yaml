@@ -18,6 +18,37 @@ services:
     cap_drop:
       - ALL
 
+  # Optional, off by default (`docker compose --profile memory up -d
+  # symdesk-server-memory`; use it instead of `symdesk-server`, both want port
+  # 8787): the same server with Brain's memory sync API mounted on the same
+  # listener (docs/SELF_HOSTING.md, "Memory sync through symdesk serve").
+  # The memory module is served on a loopback listener only, so this service
+  # shares the host's network namespace (Linux hosts) and listens on
+  # 127.0.0.1: reach it from the host itself (ssh tunnel, reverse proxy on the
+  # same machine). It is not published on the LAN; remote access is a later,
+  # separately reviewed mode. The memory database and its JWT signing secret
+  # live in ./data (/data/state), so the usual backup of ./data covers them.
+  symdesk-server-memory:
+    build: .
+    image: ghcr.io/danieljustus/symaira-desktop:latest
+    profiles: ["memory"]
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      SYMDESK_SERVER_TOKEN: ${SYMDESK_SERVER_TOKEN:?set a random token with at least 32 characters}
+      SYMDESK_WORKER_TOKEN: ${SYMDESK_WORKER_TOKEN:-}
+      SYMDESK_SERVER_LISTEN: 127.0.0.1:8787
+      SYMDESK_SERVE_MEMORY: "true"
+      # Optional: the memory API's own signing secret (>= 32 random characters).
+      # Unset, the server creates and persists one under /data/state/config.
+      JWT_SECRET_KEY: ${SYMDESK_MEMORY_JWT_SECRET:-}
+    volumes:
+      - ./data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
   symdesk-local-worker:
     build: .
     image: ghcr.io/danieljustus/symaira-desktop:latest

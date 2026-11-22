@@ -133,6 +133,26 @@ symdesk serve --listen 0.0.0.0:8787
 
 The default bind is `127.0.0.1:8787`; listening on all interfaces must be explicit (the container sets it for you). Native TLS is available with `--tls-cert` and `--tls-key`, although a well-maintained reverse proxy or trusted VPN is usually easier. `--worker-token`/`SYMDESK_WORKER_TOKEN` is optional; see "Migrating to separate worker credentials" below.
 
+## Memory sync through `symdesk serve` (optional, off by default)
+
+`symdesk serve` can also serve Brain's memory HTTP API — the endpoints `symbrain memory sync --remote` talks to — on the same listener. It is a module you switch on; without it nothing changes: the memory paths are the server's ordinary `404`, no memory database or signing secret is touched, and the recorded HTTP surface is byte-identical.
+
+| Where | How to switch it on |
+|---|---|
+| flag | `symdesk serve --memory` (`--memory=false` switches it off against the next two) |
+| Home Assistant option | `memory_enabled: true` |
+| environment | `SYMDESK_SERVE_MEMORY=true` (Go boolean syntax; anything else is an error, never "off") |
+
+Precedence: an explicit flag wins, then `memory_enabled: true`, then the environment; the default is off. The module serves exactly the 13 memory paths (`/api/status`, `/api/stats`, `/api/search`, `/api/set`, `/api/list`, `/api/get`, `/api/delete`, `/api/rules`, `/api/entities`, `/api/token/revoke`, `/api/sync/changes`, `/api/sync/apply`, `/api/sync/relay`), which do not overlap with `/api/v1/*`, `/healthz` or `/s/{token}`. The memory handler is the one `symbrain memory serve` runs (same JWT secret resolution, profile roles, rate limit, CSRF, Origin and `Host` checks, bodies and errors); `tests/memory_serve_differential.rs` replays one request corpus against both and compares status, headers, bodies and the rows written.
+
+**Separate credentials.** The memory API keeps Brain's own authentication: a JWT (`Authorization: Bearer <jwt>`, HS256, claims `jti`, `iss` = `symaira-memory`, `sub` = a profile name, `exp`) signed with the memory secret, with the role (`read`, `readwrite`, `admin`) taken from the `profiles` table of the memory database. The secret is `JWT_SECRET_KEY` if set, else the persisted `<XDG_CONFIG_HOME>/symbrain/memory/jwt.secret` (created with mode `0600` in a `0700` directory the first time the module starts; `/data/state/config/symbrain/memory/jwt.secret` in the container). `server_token`, `worker_token` and the named-user tokens are **not** accepted on the memory paths, and a memory JWT is not accepted on any `/api/v1` route; both directions are covered by negative tests in `tests/serve_memory.rs`. This tree has no command that mints a memory token: sign one with the secret above (the claim shape is the one in `tests/support/memory_serve.rs`) and revoke one with `POST /api/token/revoke`. Only `GET /api/status` is public (as in `symbrain memory serve`); it reports `"server":"symaira-memory"`, the embedding backend and the version of the serving binary.
+
+**Loopback only (decision D6).** The first cut of this module is not a remote service. `symdesk serve` refuses to start with the module on unless the listener really is a loopback address (`127.0.0.1`, `::1`, `localhost`), and refuses it together with `--tls-cert/--tls-key`; the check names the address that was bound, so `0.0.0.0:8787`, `:8787` and `[::]:8787` are refused, whether the module was asked for by flag, environment or option. A refused start creates no database and no secret. There is no trusted-proxy setting in `symdesk serve` to relax this, so it is a hard rule for now. The memory handler additionally answers a request whose `Host` header is not loopback with `403 non-loopback Host header rejected`, so a reverse proxy on the same machine must forward a loopback `Host`, and a client reaches the module through an `ssh -L` tunnel or such a proxy (`symbrain memory sync --remote http://127.0.0.1:8787 --token …`). LAN, VPN and TLS access need their own reviewed step (TLS required, an allowed-host list, trusted proxies) and are not part of this release.
+
+Consequence for containers: inside a container the usual `0.0.0.0:8787` is refused. The `compose.yaml` service `symdesk-server-memory` (`docker compose --profile memory up -d symdesk-server-memory`, instead of `symdesk-server`) therefore uses `network_mode: host` and `SYMDESK_SERVER_LISTEN=127.0.0.1:8787` (Linux hosts); it is reachable from the host only. The Home Assistant app needs `listen: 127.0.0.1:8787` with `memory_enabled`, which also closes the LAN port of the document API; use it only if something on the same host fronts the app.
+
+**Data.** The module opens Desktop's embedded memory database (`SYMBRAIN_MEMORY_DB`, else Brain's memory path: `<XDG_DATA_HOME>/symbrain/memory/default.db`, `/data/state/symbrain/memory/default.db` in the container), the same file `symdesk` and `symbrain` use, and refuses a database written by a newer schema. It opens the store when the server starts, not on the first request, so a refused database or an unusable signing secret stops `serve --memory` before it listens. Back up the memory database and `jwt.secret` with the rest of `/data` (the Home Assistant app's cold backup covers both).
+
 ## Migrating to separate worker credentials
 
 Existing deployments that only set `SYMDESK_SERVER_TOKEN`/`server_token` keep working with no changes and no lockout risk: every route still accepts that credential, including the worker routes. To scope worker access down:
@@ -162,7 +182,7 @@ the server's reason. Background push refresh is not implemented yet.
 
 ## Security
 
-- Every `/api/v1` endpoint requires a bearer token; only `/healthz` is public and contains no vault details.
+- Every `/api/v1` endpoint requires a bearer token; only `/healthz` is public and contains no vault details. With the optional memory module on, its own `GET /api/status` is public as well (loopback listener only; see above).
 - Use a unique token with at least 32 random characters.
 - An optional, separate worker token can be scoped to only the worker lease/download/complete/fail routes, so a compromised worker credential cannot read or write arbitrary vault files or invoke remote commands. See "Migrating to separate worker credentials" above.
 - Vault-relative paths are canonicalized and checked against symlink/path traversal.

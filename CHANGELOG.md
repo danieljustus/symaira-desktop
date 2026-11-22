@@ -7,6 +7,16 @@ Notable changes to this repository. The format follows
 
 ### Added
 
+- `symdesk serve --memory` (also `SYMDESK_SERVE_MEMORY` and the Home Assistant option `memory_enabled`; default off,
+  plan P8) mounts Brain's memory HTTP API (the 13 `/api/status`, `/api/sync/*`, `/api/set`, ... paths) on the same
+  listener, using the handler `symbrain memory serve` runs. The memory API keeps its own JWT authentication: Desktop's
+  admin, worker and named-user tokens are not accepted on its paths and a memory JWT is not accepted on `/api/v1/*`.
+  It is served on a loopback listener only (decision D6): `serve` refuses to start with the module on when the listener
+  is not loopback or TLS is configured, before it creates a database or a signing secret. With the module off the
+  recorded HTTP surface is byte-identical. `compose.yaml` gains the `memory` profile (`symdesk-server-memory`, host
+  network, loopback). `symbrain-memory` exposes `http::Server::handle` generically over the request body and
+  `symbrain-cli` exposes `memory_http_server`; `symbrain memory serve` is unchanged. See `docs/SELF_HOSTING.md`.
+
 - `symdesk memory status [--json]` reports the memory backend in use (`embedded` Brain store, the
   `symmemory` program, or none), the resolved Brain memory database, whether it exists, its schema
   state and, when no backend is available, why. It predicts what the next memory command will do and performs no write and

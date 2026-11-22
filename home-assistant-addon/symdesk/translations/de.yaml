@@ -14,5 +14,8 @@ configuration:
   ollama_model:
     name: Ollama-Vision-Modell
     description: Zum Beispiel gemma3; bei Ollama erforderlich.
+  memory_enabled:
+    name: Brain-Memory-Sync-API
+    description: Standardmäßig aus. Stellt die Memory-Sync-API von Brain zusätzlich auf demselben Listener bereit. Sie wird nur auf einem Loopback-Listener bedient (Option listen auf 127.0.0.1:8787 setzen); auf jeder anderen Adresse startet die App nicht. Siehe die Dokumentation der App.
 network:
   8787/tcp: SymDesk-API-Port

@@ -14,5 +14,8 @@ configuration:
   ollama_model:
     name: Ollama vision model
     description: For example gemma3; required when the Ollama engine is selected.
+  memory_enabled:
+    name: Brain memory sync API
+    description: Off by default. Also serves Brain's memory sync API on the same listener. It is only served on a loopback listener (set the listen option to 127.0.0.1:8787); on any other address the app refuses to start. See the app documentation.
 network:
   8787/tcp: SymDesk API port

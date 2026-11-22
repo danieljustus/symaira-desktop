@@ -213,7 +213,7 @@ fn status_can_be_made_an_authenticated_route() {
     assert_eq!(status.json()["version"], "1.2.3");
     assert_eq!(status.json()["server"], "symaira-memory");
     // The route keeps answering every method once authenticated.
-    let post = send(
+    let posted = send(
         port,
         "POST",
         "/api/status",
@@ -223,7 +223,7 @@ fn status_can_be_made_an_authenticated_route() {
         ],
         "{}",
     );
-    assert_eq!(post.status, 200);
+    assert_eq!(posted.status, 200);
 }
 
 #[test]

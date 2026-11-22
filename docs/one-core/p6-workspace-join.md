@@ -101,3 +101,17 @@ has a stale lock on `main` already and was left alone).
 On macOS the Brain tests `symbrain-audit raw::tests::rejects_non_regular_targets_without_blocking` and the
 `setup_source_layout` path need `SYMAIRA_EXTERNAL_RUNTIME_ROOT` (`make` at the root and `make -C brain` set it; a bare
 `cargo test --workspace` does not).
+
+## Gate status at the end of the P6 run (HEAD of this commit's parent `559ffe636` for all gates)
+
+Red, both independent of the join:
+
+* `cargo test --workspace --locked --no-fail-fast`: 2 failing binaries of 522, 3175 tests passed.
+  `symbrain-policy --test desk_universe_drift_tests` (`import_paperless`, red on `main` 729ded778, see above) and
+  `symbrain-cli --test memory_sync_replay` (`url_08`, `url_09` only: `kiri` answers on `*:80` with 404 where the oracle
+  expects a refused connection; `curl http://127.0.0.1/` and `http://[::1]/` return 404 on this host; same two
+  differences in `p5/baseline/cargo-test.log` on `main`). `make -C brain rust-check` stops at the same binary.
+* Not run (disk floor, 12-16 GiB free, coordinator instruction): `rust-test` (nextest), `rust-version-contract`
+  (release `--workspace` build), `rust-features`, `rust-coverage`, the doc-test stage of `make -C brain rust-check`.
+  `release-build` (`cargo build --release --locked -p symdesk-cli -p symbrain-cli`) passed; the unset-version binaries
+  report `symdesk devel` and `symbrain dev`, as on `main`.

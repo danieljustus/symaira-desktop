@@ -8,12 +8,13 @@ set -euo pipefail
 
 image="$1"
 version="$2"
-data=$(mktemp -d "${TMPDIR:-/tmp}/symdesk-smoke.XXXXXX")
+data=$(mktemp -d "${TMPDIR:-/tmp}/symdesk-smoke.XXXXXX") # Owner-only, including after bootstrap chown.
 name="symdesk-smoke-$$"
 token="smoke-token-0123456789abcdef0123456789"
 ha_token="ha-token-abcdefghijklmnopqrstuvwxyz012345"
 port="${SMOKE_PORT:-18787}"
 base="http://127.0.0.1:$port"
+compose_file="$(dirname "$0")/../../compose.yaml"
 cleanup() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   # The entrypoint hands /data and everything below it to uid 10001. On a
@@ -26,12 +27,26 @@ trap cleanup EXIT
 
 fail() { echo "FAIL $*" >&2; docker logs "$name" >&2 2>/dev/null || true; exit 1; }
 
+# Exercise the production Compose restrictions with the locally built image and throwaway bind mount.
+compose_flags=$(SYMDESK_SERVER_TOKEN="$token" SYMDESK_WORKER_TOKEN='' SYMDESK_MEMORY_JWT_SECRET='' \
+  docker compose --env-file /dev/null -f "$compose_file" config --format json symdesk-server |
+  python3 -c '
+import json, sys
+server = json.load(sys.stdin)["services"]["symdesk-server"]
+for key in ("cap_drop", "cap_add", "security_opt"):
+    option = key.replace("_", "-")
+    for value in server[key]:
+        print(f"--{option}={value}")
+')
+while IFS= read -r flag; do runtime_flags+=("$flag"); done <<< "$compose_flags"
+
 got=$(docker run --rm "$image" version)
 [ "$got" = "symdesk $version" ] || fail "version: got '$got', want 'symdesk $version'"
 
 start() {
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker run -d --name "$name" -p "127.0.0.1:$port:8787" -v "$data:/data" "$@" "$image" >/dev/null
+  docker run -d --name "$name" -p "127.0.0.1:$port:8787" -v "$data:/data" \
+    "${runtime_flags[@]}" "$@" "$image" >/dev/null
   for _ in $(seq 1 60); do
     if curl -fsS "$base/healthz" >/dev/null 2>&1; then return 0; fi
     sleep 1
@@ -41,6 +56,14 @@ start() {
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 start -e SYMDESK_SERVER_TOKEN="$token"
+gid=$(docker exec "$name" id -g symdesk)
+docker exec "$name" awk -v gid="$gid" '
+  /^Uid:/ && $2 == 10001 && $3 == $2 && $4 == $2 && $5 == $2 { ids++ }
+  /^Gid:/ && gid > 0 && $2 == gid && $3 == $2 && $4 == $2 && $5 == $2 { ids++ }
+  /^Cap(Inh|Prm|Eff|Amb):/ && $2 ~ /^0+$/ { caps++ }
+  /^NoNewPrivs:/ && $2 == 1 { nnp = 1 }
+  END { exit !(ids == 2 && caps == 4 && nnp) }
+' /proc/1/status || fail "server PID 1 must run as symdesk with no usable capabilities and no-new-privileges"
 [ "$(status "$base/api/v1/status")" = 401 ] || fail "unauthenticated status is not 401"
 [ "$(status -H "Authorization: Bearer wrong-token-0123456789abcdefghijkl" "$base/api/v1/status")" = 401 ] || fail "wrong token is not 401"
 [ "$(status -H "Authorization: Bearer $token" "$base/api/v1/status")" = 200 ] || fail "authenticated status is not 200"
@@ -55,7 +78,7 @@ docker exec "$name" test -f /data/vault/smoke.md || fail "file is not below the 
 
 # Home Assistant: the token comes only from the add-on options file.
 docker run --rm -v "$data:/data" --entrypoint sh "$image" -c \
-  "printf '%s' '{\"server_token\":\"$ha_token\",\"listen\":\"0.0.0.0:8787\",\"vault\":\"/data/vault\"}' > /data/options.json"
+  "umask 077; printf '%s' '{\"server_token\":\"$ha_token\",\"listen\":\"0.0.0.0:8787\",\"vault\":\"/data/vault\"}' > /data/options.json && chown 10002:10002 /data/options.json"
 start
 [ "$(status -H "Authorization: Bearer $ha_token" "$base/api/v1/status")" = 200 ] || fail "options.json token is not accepted"
 # The first start migrated the legacy token into /data/vault/.symdesk/users.json

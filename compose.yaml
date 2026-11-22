@@ -17,6 +17,13 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    # Bootstrap prepares /data (including optional HA settings), then gosu drops to UID 10001.
+    cap_add: &server_bootstrap_caps
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
 
   # Optional, off by default (`docker compose --profile memory up -d
   # symdesk-server-memory`; use it instead of `symdesk-server`, both want port
@@ -48,6 +55,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add: *server_bootstrap_caps
 
   symdesk-local-worker:
     build: .
@@ -72,6 +80,8 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    # The worker uses the image-owned /data volume and needs no root bootstrap.
+    user: symdesk
     read_only: true
     tmpfs:
       - /tmp:size=512m,mode=1777

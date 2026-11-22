@@ -5,7 +5,9 @@
 //! process and no second store.
 
 use crate::{EmbeddingGenerator, Store, StoreError};
+pub use routes::is_memory_route;
 use std::sync::Arc;
+pub use wire::{Body as ReplyBody, Reply};
 
 mod auth;
 mod authority;
@@ -109,5 +111,14 @@ impl Server {
             listener_port: std::sync::atomic::AtomicU16::new(0),
             metrics: stats::Metrics::default(),
         })
+    }
+
+    /// Tells the `Origin` check which port the listener is bound to when the
+    /// caller owns the listener and calls [`Server::handle`] itself.
+    /// `serve_until` does this on its own; without it no same-origin `Origin`
+    /// is admitted.
+    pub fn set_listener_port(&self, port: u16) {
+        self.listener_port
+            .store(port, std::sync::atomic::Ordering::Relaxed);
     }
 }

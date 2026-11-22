@@ -53,7 +53,10 @@ pub(super) fn run(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Wr
         Ok(store) => store,
         Err(code) => return code,
     };
-    let server = match build(store) {
+    let server = match build(
+        Arc::new(store),
+        option_env!("SYMBRAIN_VERSION").unwrap_or("dev"),
+    ) {
         Ok(server) => server,
         Err(message) => {
             let _ = writeln!(stderr, "symbrain memory serve: {message}");
@@ -173,11 +176,16 @@ fn parse(args: &[OsString], stderr: &mut dyn Write) -> Result<(i64, Option<OsStr
 
 /// `buildMemoryHTTPServer` after the database is open: JWT provider and the
 /// MCP/HTTP server around the shared store.
-fn build(store: Store) -> Result<Arc<Server>, String> {
+///
+/// This is the one assembly of the memory HTTP owner: `symbrain memory serve`
+/// and an embedding server (`symdesk serve --memory`) both call it, so the JWT
+/// secret resolution, the profile/role rules and the configured options are the
+/// same in both. `version` is what the public status route reports.
+pub(crate) fn build(store: Arc<Store>, version: &str) -> Result<Arc<Server>, String> {
     let cfg = config::load();
     let secret = jwt_secret(cfg).map_err(|error| format!("init memory JWT provider: {error}"))?;
     let options = Options {
-        version: option_env!("SYMBRAIN_VERSION").unwrap_or("dev").to_owned(),
+        version: version.to_owned(),
         require_profile: cfg.require_profile,
         audit_enabled: cfg.audit_log_enabled,
         trusted_proxies: cfg.trusted_proxies.clone(),
@@ -189,7 +197,7 @@ fn build(store: Store) -> Result<Arc<Server>, String> {
             .unwrap_or(Duration::from_hours(24)),
     };
     let generator = EmbeddingGenerator::new(&cfg.ollama_url, &cfg.ollama_model);
-    Server::new(Arc::new(store), secret, generator, options)
+    Server::new(store, secret, generator, options)
         .map(Arc::new)
         .map_err(|error| error.to_string())
 }

@@ -12,7 +12,8 @@ use std::{
     task::{Context, Poll},
 };
 
-pub(super) struct Body {
+/// Response body of the memory HTTP owner: one buffered chunk, never streamed.
+pub struct Body {
     bytes: Option<Bytes>,
     exact: bool,
 }
@@ -38,7 +39,8 @@ impl HyperBody for Body {
     }
 }
 
-pub(super) type Reply = Response<Body>;
+/// The reply of [`super::Server::handle`].
+pub type Reply = Response<Body>;
 
 pub(super) fn bytes(
     status: u16,

@@ -4,7 +4,7 @@
 
 use super::{Server, auth::Claims, authority, log, middleware, read, wire};
 use http_body_util::BodyExt;
-use hyper::{Method, Request, body::Incoming};
+use hyper::{Method, Request};
 use std::{net::IpAddr, sync::Arc, time::Duration, time::Instant};
 
 const MAX_BODY: usize = 1 << 20;
@@ -39,12 +39,29 @@ const BODY_ROUTES: &[&str] = &[
     "/api/sync/relay",
 ];
 
+/// Whether `path` is one of the memory API's routes. The mount of an embedding
+/// server answers exactly these paths and nothing else, so its decision equals
+/// the one `Server::handle` makes before it answers its own not-found page.
+#[must_use]
+pub fn is_memory_route(path: &str) -> bool {
+    API_ROUTES.contains(&path)
+}
+
 impl Server {
-    pub(super) async fn handle(
-        self: Arc<Self>,
-        request: Request<Incoming>,
-        peer: IpAddr,
-    ) -> wire::Reply {
+    /// Runs one request through the full middleware and route chain (rate
+    /// limit, log, security headers, CSRF, Host guard, authentication, role,
+    /// handler). The body type is the caller's: `serve_until` passes hyper's
+    /// `Incoming`, an embedding server passes its own body.
+    ///
+    /// `peer` is the connection's remote address (the rate-limit key unless it
+    /// is a trusted proxy). The caller owns the listener: it must be loopback
+    /// (the Host guard answers a non-loopback `Host` with 403 either way) and
+    /// should tell the owner its port with [`Server::set_listener_port`].
+    pub async fn handle<B>(self: Arc<Self>, request: Request<B>, peer: IpAddr) -> wire::Reply
+    where
+        B: hyper::body::Body<Data = bytes::Bytes> + Send + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
         let started = Instant::now();
         let host = match authority::effective_host(&request) {
             Ok(host) => host,
@@ -136,11 +153,11 @@ impl Server {
         reply
     }
 
-    async fn authorized_route(
-        self: &Arc<Self>,
-        request: Request<Incoming>,
-        path: &str,
-    ) -> wire::Reply {
+    async fn authorized_route<B>(self: &Arc<Self>, request: Request<B>, path: &str) -> wire::Reply
+    where
+        B: hyper::body::Body<Data = bytes::Bytes> + Send + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
         if !API_ROUTES.contains(&path) {
             return not_found();
         }

@@ -41,6 +41,22 @@ mod vault_admin;
 mod vault_config;
 mod worker_cli;
 
+/// Assembles the memory HTTP owner exactly as `symbrain memory serve` does: JWT
+/// signing secret (configured reference, `JWT_SECRET_KEY`, the persisted
+/// `jwt.secret`, else a new one), profile and role rules, and the configured
+/// options, around the caller's already-open store. It binds nothing: the
+/// caller owns the listener (see `symbrain_memory::http::Server::handle`).
+///
+/// # Errors
+/// The shipped `init memory JWT provider: ...` wording when no secret can be
+/// resolved or created, or the owner's constructor error.
+pub fn memory_http_server(
+    store: std::sync::Arc<symbrain_memory::Store>,
+    version: &str,
+) -> Result<std::sync::Arc<symbrain_memory::http::Server>, String> {
+    memory_cli::build_http_server(store, version)
+}
+
 /// The Go recording of the top-level usage, byte for byte. Never edit it: new
 /// commands are declared in `assets/cli-additions.json` and printed through
 /// `cli_additions::usage()` (`migration/cli-additions.md`).

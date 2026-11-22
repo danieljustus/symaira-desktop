@@ -44,6 +44,7 @@ use rules::run_rules;
 mod query_log;
 mod serve;
 use query_log::run_query_log;
+pub(crate) use serve::build as build_http_server;
 
 /// Runs `symbrain memory`.
 pub fn run(

@@ -9,10 +9,13 @@ Notable changes to this repository. The format follows
 
 - `symdesk memory status [--json]` reports the memory backend in use (`embedded` Brain store, the
   `symmemory` program, or none), the resolved Brain memory database, whether it exists, its schema
-  state and, when no backend is available, why. It predicts what the next memory command will do and performs no write: it
-  migrates nothing, changes no file mode and creates, removes or changes no database, `-wal`, `-shm` or folder entry (the
-  schema is read through a read-only connection that never creates or updates the shared-memory file; where that is
-  impossible, such as a `-wal` without its `-shm`, it opens nothing and reports `unchecked`, conservatively). It runs the
+  state and, when no backend is available, why. It predicts what the next memory command will do and performs no write and
+  never opens the user's database with SQLite: it migrates nothing, changes no file mode and creates, removes, locks or
+  changes no database, `-wal`, `-shm` or folder entry (the schema is read from a private snapshot: the database and its
+  `-wal` are copied with plain reads into a `0700` directory under `TMPDIR`, at most 512 MiB, only the copy is opened and
+  the directory is removed again; where no snapshot can be had, because the files are too large, keep changing or the
+  copy cannot be made, the state is `unchecked`, conservatively, and the new `schema_check` field says why: `read`,
+  `too_large`, `changed_during_check`, `not_readable` or `copy_unreadable`). It runs the
   same selection as a memory command, stopped before the open, sharing its existence check, Brain's own folder rule and
   schema refusals, and adds a permission-based prediction of the write access Brain's open needs; `schema_action` (`none`,
   `migrate_on_first_use`, `refuse`) says what the command will do to the schema. The prediction can differ if the

@@ -228,9 +228,11 @@ Embedded memory is on by default: the `embedded-memory` cargo feature of `symdes
 release builds carry it. `SYMDESK_MEMORY` selects the backend: `auto` (default: the Brain memory database when it
 already exists, else the `symmemory` program when installed, else "memory unavailable" — never an error and never
 creates a database), `embedded` or `process`. `symdesk memory status [--json]` predicts the selection the next memory command
-will make, performing no write (it migrates nothing, changes no file mode and creates, removes or changes no database, `-wal`, `-shm`
-or folder entry; where the schema cannot be read without writing, such as a `-wal` without its `-shm`, it opens nothing and reports
-`unchecked`, conservatively). It shares the existence check, Brain's own folder rule (a symlinked folder is refused) and the schema
+will make, performing no write and never opening your database with SQLite (it migrates nothing, changes no file mode and creates,
+removes, locks or changes no database, `-wal`, `-shm` or folder entry: it copies the database and its `-wal` with plain reads into
+a private `0700` directory under `TMPDIR`, as much temporary space as the files take and at most 512 MiB, reads the schema from that
+copy and removes it again; where no copy can be had, because the files are too large or keep changing or the temp directory is
+unusable, it reports `unchecked` with a `schema_check` reason, conservatively). It shares the existence check, Brain's own folder rule (a symlinked folder is refused) and the schema
 refusals with the real selection and predicts, from permissions, the write access Brain's open needs (a read-only folder without
 existing `-wal`/`-shm` files, a read-only file that needs a migration); `schema_action` says when the first command will update an
 older database. It reports the resolved database path and its schema state. Build the process-only configuration with

@@ -328,21 +328,36 @@ start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same br
   state is the new additive command **`symdesk memory status [--json]`** (declared in `cli-additions.json`): the
   configured mode, the backend in use (`embedded`, `process`, `none`), the resolved database path, whether it exists,
   the schema state (`absent`, `current`, `older`, `newer`, `unreadable`, `unchecked`, `not_compiled`), the embedded
-  failure when one was met, `schema_action`, whether `symmemory` is on `PATH`, and the reason when unavailable.
-  **It performs no write** (data safety: the app calls it whenever Discover opens): no schema migration, no `chmod`,
-  and no database, `-wal`, `-shm` or directory entry is created, removed or changed, in any WAL state (the tests compare
-  bytes, mode, mtime and listing of the whole fixture tree across the call). The schema is read with a read-only
-  connection chosen by what exists (bundled SQLite 3.54.1; `memory_store::choose_probe` cites the source):
-  no `-wal` (the `-shm` may exist): `immutable=1`, which opens neither file and cannot miss log content that does not
-  exist; `-wal` present: `mode=ro&readonly_shm=1`, so the `-shm` is only ever opened read-only (never created, no read
-  mark updated), the connection does not checkpoint on close (`SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`; a read-only
-  connection could not take the lock anyway), and a schema held only in the log is seen. Where reading would have to
-  write, **nothing is opened** and `schema_state` is `unchecked` with the reason: a `-wal` without its `-shm`, an
-  empty database file with a `-wal` (SQLite deletes such a log), and a database that this same process holds open
-  through `memory_store::open` (SQLite shares one `-shm` mapping per process, so `readonly_shm` would not apply; the
-  CLI never meets this because `memory status` is a fresh process). For those states the prediction is conservative:
-  `schema_action` is `refuse` and `available` is false although the next command may well open the database (it
-  creates the missing `-shm`). It *predicts* the selection the next memory command will make: `select_inner` is the
+  failure when one was met, `schema_action`, `schema_check` (below), whether `symmemory` is on `PATH`, and the reason
+  when unavailable.
+  **It performs no write and never opens the user's database with SQLite** (data safety: the app calls it whenever
+  Discover opens): no schema migration, no `chmod`, no lock, and no database, `-wal`, `-shm` or directory entry is
+  created, removed or changed, in any WAL state, whatever else this process or another one has open (the tests compare
+  bytes, mode, mtime and listing of the whole fixture tree across the call; an earlier design that opened the original
+  read-only, even with `immutable`/`readonly_shm`, could still touch a shared-memory mapping that a store in the same
+  process held, or recreate a `-wal` that a writer removed at that moment, and was dropped for that reason). The schema
+  is read from a **private snapshot copy** (`memory_store::look`, `Inspect::WriteFree`):
+  1. the main file and, if present, the `-wal` are stat-ed (the `-shm` is never read, mapped or copied; SQLite rebuilds
+     the index from the log in the copy);
+  2. above **512 MiB** for both together (`SNAPSHOT_MAX_BYTES`) nothing is copied: `schema_check` is `too_large`;
+  3. both are copied with plain `O_RDONLY` reads (no lock taken, no mmap) into a new `0700` directory
+     `symdesk-memory-status-*` under the process temp directory (`TMPDIR`; as much temporary space as the files take,
+     removed again on every path, including errors; a process killed in between can leave one behind);
+  4. the originals are stat-ed again (size, identity, mtime, ctime, `-wal` present or not); if anything changed, the
+     copy is discarded and the look retried once, then `schema_check` is `changed_during_check` (a writer is busy);
+  5. only the copy is opened, with an ordinary connection (it is private, so SQLite may replay the log, create its own
+     `-shm` and checkpoint there), and the recorded migrations are read: a log that only holds an older schema is seen.
+
+  `schema_check` is the machine-readable reason behind `schema_state`: `read` (the snapshot was read, any state,
+  including "not a database"), `too_large`, `changed_during_check`, `copy_unreadable` (the temp directory could not be
+  created or filled, or SQLite could not open the copy) and `not_readable` (the original or its `-wal` cannot be read,
+  or its metadata failed: a real permission problem, state `unreadable` or `unchecked` as before). `too_large`,
+  `changed_during_check` and `copy_unreadable` make `schema_state` `unchecked` and the prediction conservative:
+  `schema_action` is `refuse` and `available` is false although the next command may well open the database. The
+  macOS card tells those from permission problems (it says the database could not be inspected without changing
+  anything and that a real memory command may still open it). The only thing a read changes on the originals is their
+  access time. Metadata and permission errors on the originals keep the earlier behaviour. It *predicts* the selection
+  the next memory command will make: `select_inner` is the
   single selection routine and `select_detailed` runs it with the real open (`Inspect::ForOpen`), `predict_detailed`
   without (`Inspect::WriteFree`). Both ask `memory_store::plan_open` for the same existence check, **Brain's own
   directory rule** (`symbrain_memory::check_database_directory`, the walk `Store::open` runs: Go-style path cleaning,
@@ -357,7 +372,13 @@ start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same br
   or `refuse` (the open is refused and the file is left as it is). An unavailable backend exits 0.
   `tests/memory_status.rs` proves, for each fixture state and mode, that the fixture tree (names, modes, mtimes, sizes,
   content hashes) is identical after status, for WAL-only, SHM-only and both-present fixtures, with a writer held open
-  in another process, and with the same process holding the store; that the real selection (`select_detailed`) on a
+  in another process, with a `symbrain_memory::Store` opened directly in the same process, with a store opened
+  through `memory_store::open` and probed through another spelling of its path, with a writer in another process that
+  repeatedly checkpoints and removes the `-wal` (acknowledged phases and free-running), and, through the seams
+  `memory_store::ProbeHooks`, with the `-wal` removed or checkpointed between the measuring and the copying, files
+  changing once and twice, the size limit at and one byte over, an unusable temp directory, an unopenable copy and
+  unreadable originals; that the private directory is `0700`, holds no `-shm` and is gone afterwards; that the real
+  selection (`select_detailed`) on a
   copy picks the same backend (with the same texts, except a predicted write failure) and changes the copy exactly as
   `schema_action` says, and that Brain's own `Store::open` on a second copy agrees with the prediction.
   `tests/memory_store_path_rule.rs` runs status, the real selection and `Store::open` in a child process with a chosen
@@ -372,9 +393,11 @@ start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same br
   migrates or upgrades it, its permissions change, it is removed or replaced), the command may choose differently. The
   directory rule is Brain's own code (`check_database_directory`), the write-permission prediction models Brain's
   WAL setup and migration and is kept honest by the consistency test above, a file owned by another user (where
-  Brain's `chmod` fails) is not modelled, and a database whose schema cannot be read without writing (`-wal` without
-  `-shm`, empty file with a `-wal`, held open by this process) is conservatively predicted as refused although the
-  next command may open it.
+  Brain's `chmod` fails) is not modelled, and a database that cannot be snapshotted (above 512 MiB, files changing
+  under two attempts in a row, no usable temp directory) is conservatively predicted as refused although the next
+  command may open it. The snapshot copies only the main file and the `-wal`: a rollback-journal database with a hot
+  `-journal` is read as it lies (Brain's store is WAL). The temp directory of a status that is killed mid-copy stays
+  behind.
 * The macOS app reads `symdesk memory status --json` (the Discover card); the `ManagedTool` entry and the card no
   longer point at the archived `symmemory` repository or tap.
 
@@ -459,8 +482,9 @@ project config file.
   The redaction test covers one pattern class.
 * **Provenance hash removed (I-3).** The store keeps `source` and `source_ref`. The note ledger's
   `symmeet_published_facts` hash is the only fact hash; it is unchanged.
-* **Schema probe (M-4).** The known-migrations set is computed once per process by creating a probe
-  store in a private in-memory database (shared-cache URI); nothing is written to disk.
+* **Schema probe (M-4).** The known-migrations set is Brain's own list (`symbrain_memory::known_migrations()`, the
+  set a fresh store records), returned on every call; no store is opened or created to compute it, and it does not
+  depend on the working directory.
 * **Permission window (M-5).** A new database is created by Brain's `Store::open` with the umask
   mode and chmod-ed to 0600 after migration; its schema is the only content in that window.
   Brain follow-up: restrict before the first write.

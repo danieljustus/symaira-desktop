@@ -187,11 +187,11 @@ fn unlock(root: &Path) {
             root,
             fs::Permissions::from_mode(mode | if metadata.is_dir() { 0o700 } else { 0o600 }),
         );
-        if metadata.is_dir() {
-            if let Ok(children) = fs::read_dir(root) {
-                for child in children.flatten() {
-                    unlock(&child.path());
-                }
+        if metadata.is_dir()
+            && let Ok(children) = fs::read_dir(root)
+        {
+            for child in children.flatten() {
+                unlock(&child.path());
             }
         }
     }

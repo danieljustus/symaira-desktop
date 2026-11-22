@@ -7,7 +7,8 @@ mod process_env;
 use process_env::IsolatedEnvironment;
 
 // The Go recording plus the additions declared after the oracle
-// (docs/rust-port/cli-additions.md): the root document is the only one touched.
+// (docs/rust-port/cli-additions.md): the root and `meeting` documents, plus the
+// `serve` document for the declared flag.
 #[path = "../src/cli_additions.rs"]
 #[allow(dead_code)]
 mod cli_additions;
@@ -146,6 +147,10 @@ fn load() -> (Fixture, Documents) {
         cli_additions::declared(),
     )
     .expect("declared additions apply to the recorded documents");
+    // Declared flags (`serve --memory`) add one line to the `Flags:` list of
+    // their command's document.
+    cli_additions::apply_flags(&mut documents.help, cli_additions::declared_flags())
+        .expect("declared flag additions apply to the recorded documents");
     (fixture, documents)
 }
 

@@ -8,7 +8,7 @@ use process_env::IsolatedEnvironment;
 #[path = "../src/cli_additions.rs"]
 #[allow(dead_code)]
 mod cli_additions;
-use cli_additions::{Addition, Help};
+use cli_additions::{Addition, FlagAddition, Help};
 
 use serde::Deserialize;
 use std::{
@@ -101,6 +101,14 @@ const DECLARED: &[(&str, &str, &str, &str)] = &[
         "Show the selected memory backend, database and schema state",
     ),
 ];
+
+/// Every flag the product adds to a recorded command (parent help key, long name,
+/// usage line). A new flag shows up here in the diff.
+const DECLARED_FLAGS: &[(&str, &str, &str)] = &[(
+    "serve",
+    "memory",
+    "also serve Brain's memory sync API (loopback listener only; or SYMDESK_SERVE_MEMORY; default off)",
+)];
 
 const COBRA_HELP: &str = include_str!("../../../testdata/port/cli/cobra-help.json");
 const COMMAND_TREE: &str = include_str!("../../../testdata/port/cli/symdesk-command-tree.json");
@@ -416,6 +424,40 @@ fn untouched_documents_are_byte_identical_and_touched_ones_differ_by_declared_li
     }
 }
 
+/// The flag list lines declared for the document `doc` of `parent`: Cobra's
+/// layout (`      --name` padded to the recorded name column, three spaces, usage).
+fn flag_lines_of(parent: &str, doc: &str) -> Vec<String> {
+    let width = name_column(doc);
+    DECLARED_FLAGS
+        .iter()
+        .filter(|(declared_parent, ..)| *declared_parent == parent)
+        .map(|(_, name, usage)| format!("      {:<width$}   {usage}", format!("--{name}")))
+        .collect()
+}
+
+/// The width of the name column of a document's `Flags:` list (the longest
+/// `--name [type]`, after the six-character indent and shorthand column).
+fn name_column(doc: &str) -> usize {
+    flags_block(doc)
+        .iter()
+        .map(|entry| entry[6..].split("   ").next().unwrap().len())
+        .max()
+        .unwrap()
+}
+
+/// The lines of the `Flags:` list of a Cobra document.
+fn flags_block(doc: &str) -> Vec<&str> {
+    let mut lines = doc.split('\n').skip_while(|line| *line != "Flags:").skip(1);
+    let mut block = Vec::new();
+    for line in lines.by_ref() {
+        if line.is_empty() {
+            break;
+        }
+        block.push(line);
+    }
+    block
+}
+
 fn scratch() -> PathBuf {
     // The clock alone can repeat within one process (macOS keeps microseconds),
     // and parallel tests sharing a root delete each other's files on cleanup.
@@ -468,6 +510,7 @@ fn product_help_is_the_recording_plus_the_declared_additions() {
     let root = scratch();
     let lines = lines_of("");
     let parents: BTreeSet<&str> = frozen_parents(&frozen);
+    let flag_parents: BTreeSet<&str> = DECLARED_FLAGS.iter().map(|flag| flag.0).collect();
     let mut checked = 0;
     for (key, doc) in &frozen.help {
         let words: Vec<&str> = key.split(' ').filter(|w| !w.is_empty()).collect();
@@ -486,6 +529,18 @@ fn product_help_is_the_recording_plus_the_declared_additions() {
                     .collect();
                 // The root document of `--help` carries the program's own `-h` and
                 // `-v` flag lines, which the recording has too: compare whole.
+                assert_eq!(kept.join("\n"), *doc, "{args:?}");
+                for declared in &lines {
+                    assert_eq!(stdout.matches(declared.as_str()).count(), 1, "{args:?}");
+                }
+            } else if flag_parents.contains(key.as_str()) {
+                // Only the declared flag lines may differ from the recording
+                // (the name column of the recorded document is not widened).
+                let lines = flag_lines_of(key, doc);
+                let kept: Vec<&str> = stdout
+                    .split('\n')
+                    .filter(|l| !lines.iter().any(|x| x == l))
+                    .collect();
                 assert_eq!(kept.join("\n"), *doc, "{args:?}");
                 for declared in &lines {
                     assert_eq!(stdout.matches(declared.as_str()).count(), 1, "{args:?}");
@@ -630,4 +685,169 @@ fn a_group_member_needs_a_declared_group_or_a_recorded_parent() {
     assert!(cli_additions::apply(&mut help, &mut usage, std::slice::from_ref(&member)).is_err());
     let group = add("meeting", "group", "Available Commands", "g");
     assert!(cli_additions::apply(&mut help, &mut usage, &[group, member]).is_ok());
+}
+
+fn flag(parent: &str, name: &str, usage: &str) -> FlagAddition {
+    FlagAddition {
+        parent: parent.to_owned(),
+        name: name.to_owned(),
+        usage: usage.to_owned(),
+    }
+}
+
+#[test]
+fn the_declared_flags_are_exactly_the_reviewed_list() {
+    let actual: Vec<(&str, &str, &str)> = cli_additions::declared_flags()
+        .iter()
+        .map(|f| (f.parent.as_str(), f.name.as_str(), f.usage.as_str()))
+        .collect();
+    assert_eq!(actual, DECLARED_FLAGS);
+}
+
+#[test]
+fn declared_flags_never_shadow_a_recorded_flag_and_are_not_offered_by_completion() {
+    let tree: serde_json::Value = serde_json::from_str(COMMAND_TREE).expect("Go-recorded tree");
+    let frozen = frozen();
+    for f in cli_additions::declared_flags() {
+        assert!(frozen.help.contains_key(&f.parent), "--{}: parent", f.name);
+        let node = tree["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["path"] == format!("symdesk {}", f.parent))
+            .unwrap_or_else(|| panic!("--{}: no recorded command {}", f.name, f.parent));
+        for list in ["local_flags", "persistent_flags"] {
+            let names = node[list].as_array().cloned().unwrap_or_default();
+            assert!(
+                !names.iter().any(|flag| flag["name"] == f.name),
+                "--{} shadows a recorded flag",
+                f.name
+            );
+        }
+        // Not in a completion script (they name no flag) and not offered by TAB:
+        // completion stays the recording.
+        let root = scratch();
+        let observed = run(&root, &["__complete", &f.parent, "--"]);
+        let stdout = String::from_utf8(observed.stdout).unwrap();
+        assert!(!stdout.contains(&format!("--{}", f.name)), "{stdout}");
+        assert!(stdout.contains("--listen"), "{stdout}");
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn flag_layout_round_trips_on_every_recorded_document() {
+    // Re-rendering a recorded `Flags:` list around a probe flag must reproduce
+    // the recording once the probe's line is dropped, so an insertion can only
+    // differ from the recording by its own line. The probe is shorter than every
+    // recorded name (the name column is not widened).
+    let frozen = frozen();
+    let mut rendered = 0;
+    for (key, doc) in &frozen.help {
+        if !doc.lines().any(|line| line == "Flags:") {
+            continue;
+        }
+        let reinserted =
+            cli_additions::augment_flags(key, doc, &[flag(key, "a", "probe")]).unwrap();
+        assert_ne!(reinserted, *doc, "{key}");
+        let removed: Vec<&str> = reinserted
+            .split('\n')
+            .filter(|line| !line.ends_with("   probe"))
+            .collect();
+        assert_eq!(removed.join("\n"), *doc, "{key}");
+        rendered += 1;
+    }
+    assert!(rendered > 100, "only {rendered} documents compared");
+}
+
+#[test]
+fn a_declared_flag_is_inserted_sorted_and_repads_a_short_column() {
+    let frozen = frozen();
+    let doc = &frozen.help["serve"];
+    let all = cli_additions::declared_flags();
+    let product = cli_additions::augment_flags("serve", doc, all).unwrap();
+    assert_ne!(*doc, product);
+    let names: Vec<&str> = flags_block(&product)
+        .iter()
+        .map(|entry| {
+            entry
+                .trim_start()
+                .trim_start_matches("-h, ")
+                .split(' ')
+                .next()
+                .unwrap()
+        })
+        .collect();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(names, sorted, "Cobra lists flags sorted by name");
+    assert!(names.contains(&"--memory"));
+    // Another document: a long new name widens every line of the list.
+    let help = &frozen.help["worker"];
+    let widened = cli_additions::augment_flags(
+        "worker",
+        help,
+        &[flag("worker", "a-much-longer-switch-name-than-any", "long")],
+    )
+    .unwrap();
+    let block = flags_block(&widened);
+    let width = name_column(&widened);
+    assert_eq!(width, "--a-much-longer-switch-name-than-any".len());
+    let usage_columns: BTreeSet<usize> = block
+        .iter()
+        .map(|entry| {
+            let rest = &entry[6..];
+            let name = rest.split("   ").next().unwrap();
+            // Padded to the column plus three spaces, then the usage starts.
+            assert!(
+                rest[name.len()..width + 3].chars().all(|c| c == ' '),
+                "{entry}"
+            );
+            assert!(!rest[width + 3..].starts_with(' '), "{entry}");
+            width + 3
+        })
+        .collect();
+    assert_eq!(usage_columns.len(), 1, "{widened}");
+}
+
+#[test]
+fn malformed_or_shadowing_flag_additions_are_rejected() {
+    let frozen = frozen();
+    let serve = &frozen.help["serve"];
+    for (parent, name, usage) in [
+        ("serve", "listen", "dup"),    // recorded flag
+        ("serve", "help", "dup"),      // recorded help
+        ("serve", "Bad", "x"),         // not lower case
+        ("serve", "-x", "x"),          // leading dash
+        ("serve", "", "x"),            // empty
+        ("serve", "ok", ""),           // no usage
+        ("serve", "ok", "two\nlines"), // control character
+        ("", "ok", "x"),               // no recorded command
+    ] {
+        let addition = flag(parent, name, usage);
+        let direct = cli_additions::augment_flags(parent, serve, std::slice::from_ref(&addition));
+        let document = format!(
+            r#"{{"schema_version":1,"additions":[],"flags":[{}]}}"#,
+            serde_json::to_string(&serde_json::json!({"parent":parent,"name":name,"usage":usage}))
+                .unwrap()
+        );
+        let parsed = cli_additions::parse_flags(&document);
+        assert!(
+            direct.is_err() || parsed.is_err(),
+            "{parent}/{name}/{usage:?} must be rejected"
+        );
+    }
+    // A parent that is not a recorded document, and a document without a list.
+    let mut help = frozen.help.clone();
+    assert!(cli_additions::apply_flags(&mut help, &[flag("no such node", "ok", "x")]).is_err());
+    assert!(cli_additions::augment_flags("x", "no flags here\n", &[flag("x", "ok", "x")]).is_err());
+    // Declared twice.
+    let twice = r#"{"schema_version":1,"additions":[],"flags":[{"parent":"serve","name":"ok","usage":"x"},{"parent":"serve","name":"ok","usage":"y"}]}"#;
+    assert!(cli_additions::parse_flags(twice).is_err());
+    // Unknown members are refused (typo guard), the empty list is fine.
+    assert!(cli_additions::parse_flags(r#"{"schema_version":1,"additions":[],"flags":[{"parent":"serve","name":"ok","usage":"x","kind":"string"}]}"#).is_err());
+    assert_eq!(
+        cli_additions::parse_flags(r#"{"schema_version":1,"additions":[]}"#),
+        Ok(Vec::new())
+    );
 }

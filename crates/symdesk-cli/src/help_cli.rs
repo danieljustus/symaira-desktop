@@ -27,6 +27,11 @@ fn documents() -> &'static Documents {
             crate::cli_additions::declared(),
         )
         .expect("declared CLI additions apply to the recorded documents");
+        crate::cli_additions::apply_flags(
+            &mut documents.help,
+            crate::cli_additions::declared_flags(),
+        )
+        .expect("declared CLI flag additions apply to the recorded documents");
         documents
     })
 }

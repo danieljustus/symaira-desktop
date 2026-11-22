@@ -221,9 +221,10 @@ fn clap_arguments(
             }
         } else if flag.kind == pflag::FlagKind::Bool {
             dropped.extend(occurrences.iter().flat_map(covered));
-            if name == "local-worker" && state.changed(name) {
-                // `serve` lets an explicit `--local-worker=false` beat the Home
-                // Assistant options, so the flag keeps its "changed" state.
+            if matches!(name, "local-worker" | "memory") && state.changed(name) {
+                // `serve` lets an explicit `--local-worker=false` (or
+                // `--memory=false`) beat the Home Assistant options and the
+                // environment, so the flag keeps its "changed" state.
                 bools.push(OsString::from(format!(
                     "--{name}={}",
                     state.bool_value(name)

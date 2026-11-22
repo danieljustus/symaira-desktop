@@ -226,6 +226,34 @@ impl Tree {
             }
         }
         let root = by_path["symdesk"];
+        // Flags that came after the Go oracle (`assets/cli-additions.json`,
+        // `flags`): parsed like the recorded ones of their command, hidden from
+        // `__complete` so the recorded completion cases stay byte-identical.
+        for addition in crate::cli_additions::declared_flags() {
+            let path = format!("symdesk {}", addition.parent);
+            let index = *by_path
+                .get(&path)
+                .unwrap_or_else(|| panic!("flag addition --{}: no command {path}", addition.name));
+            assert!(
+                !nodes[index]
+                    .local
+                    .iter()
+                    .any(|flag| flag.name == addition.name),
+                "flag addition --{} shadows a recorded flag of {path}",
+                addition.name
+            );
+            nodes[index].local.push(Flag {
+                name: addition.name.clone(),
+                shorthand: None,
+                usage: addition.usage.clone(),
+                kind: FlagKind::Bool,
+                default: "false".to_owned(),
+                no_opt_default: Some("true".to_owned()),
+                hidden: true,
+                one_required: false,
+                exclusive_groups: Vec::new(),
+            });
+        }
         // Hidden `__complete` is only registered when it is the command being
         // run; an always-present node resolves identically in `Find`.
         let complete = nodes.len();

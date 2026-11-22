@@ -9,6 +9,7 @@
 mod go_http;
 mod go_json;
 pub mod mcp_frame;
+mod memory_mount;
 #[cfg(unix)]
 mod mime;
 mod retrieval_embedding;
@@ -20,6 +21,7 @@ mod snapshot_cache;
 mod snapshot_cache_contracts;
 mod tls;
 
+pub use memory_mount::check_memory_listen;
 pub use retrieval_embedding::{
     LocalEmbeddingError, embed_local_ollama, local_ollama_embeddings_endpoint,
 };
@@ -361,6 +363,8 @@ pub struct PreparedServer {
     tls_cert: String,
     tls_key: String,
     app: Router,
+    /// The opt-in memory module (`memory_mount`); `None` serves `app` as it is.
+    memory: Option<Arc<symbrain_memory::http::Server>>,
 }
 
 /// Go `NewServer`: token validation, job store, permissions with the legacy
@@ -400,6 +404,7 @@ pub fn prepare(config: HttpConfig) -> Result<PreparedServer, String> {
         tls_cert: config.tls_cert,
         tls_key: config.tls_key,
         app: router(state),
+        memory: None,
     })
 }
 
@@ -469,9 +474,18 @@ impl PreparedServer {
         let actual = listener
             .local_addr()
             .map_err(|error| format!("read HTTP listener address: {error}"))?;
+        // The memory module is judged by the address the listener really
+        // bound, before anything is announced or accepted.
+        let app = match self.memory {
+            Some(memory) => {
+                memory_mount::check_bind(actual, acceptor.is_some())?;
+                memory_mount::mount(self.app, memory, actual.port())
+            }
+            None => self.app,
+        };
         let scheme = if acceptor.is_some() { "https" } else { "http" };
         eprintln!("LISTENING {scheme}://{actual}");
-        serve(listener, self.app, shutdown_signal(), acceptor).await
+        serve(listener, app, shutdown_signal(), acceptor).await
     }
 }
 

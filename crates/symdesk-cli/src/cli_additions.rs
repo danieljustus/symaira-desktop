@@ -35,11 +35,30 @@ pub enum Help {
     Text { text: String },
 }
 
+/// A flag the Go oracle never had, added to a recorded command (`serve --memory`).
+///
+/// Only a plain boolean switch is supported. The recorded document of `parent`
+/// gains one line in its `Flags:` list; the flag is parsed like any other of
+/// that command but is hidden from `__complete` (completion stays frozen, as for
+/// added commands).
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FlagAddition {
+    /// Help key of the recorded command: `serve` is `symdesk serve`.
+    pub parent: String,
+    /// Long name without the dashes.
+    pub name: String,
+    /// One line of help, as Cobra prints it after the name column.
+    pub usage: String,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     schema_version: u32,
     additions: Vec<Addition>,
+    #[serde(default)]
+    flags: Vec<FlagAddition>,
 }
 
 impl Addition {
@@ -72,7 +91,28 @@ impl Addition {
     }
 }
 
-pub fn parse(json: &str) -> Result<Vec<Addition>, String> {
+impl FlagAddition {
+    fn check(&self) -> Result<(), String> {
+        let name = &self.name;
+        if name.is_empty()
+            || name.starts_with('-')
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return Err(format!("invalid flag name {name:?}"));
+        }
+        if self.parent.is_empty() {
+            return Err(format!("--{name}: a flag needs a recorded command"));
+        }
+        if self.usage.is_empty() || self.usage.chars().any(char::is_control) {
+            return Err(format!("--{name}: usage must be one non-empty line"));
+        }
+        Ok(())
+    }
+}
+
+fn parse_file(json: &str) -> Result<File, String> {
     let file: File = serde_json::from_str(json).map_err(|error| error.to_string())?;
     if file.schema_version != 1 {
         return Err(format!(
@@ -89,7 +129,35 @@ pub fn parse(json: &str) -> Result<Vec<Addition>, String> {
             return Err(format!("{}: declared twice", addition.name));
         }
     }
-    Ok(file.additions)
+    for (index, flag) in file.flags.iter().enumerate() {
+        flag.check()?;
+        if file.flags[..index]
+            .iter()
+            .any(|other| other.parent == flag.parent && other.name == flag.name)
+        {
+            return Err(format!("--{}: declared twice", flag.name));
+        }
+    }
+    Ok(file)
+}
+
+pub fn parse(json: &str) -> Result<Vec<Addition>, String> {
+    parse_file(json).map(|file| file.additions)
+}
+
+/// The declared flag additions of a document in the format of
+/// `assets/cli-additions.json`.
+pub fn parse_flags(json: &str) -> Result<Vec<FlagAddition>, String> {
+    parse_file(json).map(|file| file.flags)
+}
+
+/// The flag additions this product declares, validated on first use.
+pub fn declared_flags() -> &'static [FlagAddition] {
+    static DECLARED: std::sync::OnceLock<Vec<FlagAddition>> = std::sync::OnceLock::new();
+    DECLARED.get_or_init(|| {
+        parse_flags(include_str!("../assets/cli-additions.json"))
+            .expect("assets/cli-additions.json")
+    })
 }
 
 /// The additions this product declares, validated on first use.
@@ -252,4 +320,123 @@ pub fn find_help<'a>(
             matches.then_some((addition, words.len()))
         })
         .max_by_key(|(_, consumed)| *consumed)
+}
+
+/// One line of a Cobra `Flags:` list: `  -h, --help   usage`.
+struct FlagLine<'a> {
+    /// `-h, ` or four spaces (the shorthand column).
+    shorthand: &'a str,
+    /// `--name` or `--name string`.
+    name: &'a str,
+    usage: &'a str,
+}
+
+fn flag_long_name(entry: &str) -> &str {
+    entry
+        .strip_prefix("--")
+        .and_then(|rest| rest.split(' ').next())
+        .unwrap_or(entry)
+}
+
+fn parse_flag_line(line: &str) -> Result<FlagLine<'_>, String> {
+    let rest = line
+        .strip_prefix("  ")
+        .filter(|rest| rest.is_char_boundary(4))
+        .ok_or_else(|| format!("not a flag list entry: {line:?}"))?;
+    let (shorthand, rest) = rest.split_at(4);
+    let well_formed = shorthand == "    "
+        || (shorthand.starts_with('-')
+            && shorthand.ends_with(", ")
+            && shorthand.len() == 4
+            && rest.starts_with("--"));
+    if !well_formed || !rest.starts_with("--") {
+        return Err(format!("not a flag list entry: {line:?}"));
+    }
+    // The name column is padded with at least three spaces before the usage.
+    let split = rest
+        .find("   ")
+        .ok_or_else(|| format!("flag entry without description: {line:?}"))?;
+    let (name, tail) = rest.split_at(split);
+    let usage = tail.trim_start_matches(' ');
+    if usage.is_empty() {
+        return Err(format!("flag entry without description: {line:?}"));
+    }
+    Ok(FlagLine {
+        shorthand,
+        name,
+        usage,
+    })
+}
+
+/// `doc` of the node `key` with every flag addition declared for that node
+/// inserted into its `Flags:` list: sorted by long name, the name column
+/// `max(longest)` wide plus three spaces (Cobra's own layout).
+pub fn augment_flags(key: &str, doc: &str, flags: &[FlagAddition]) -> Result<String, String> {
+    let mut text = doc.to_owned();
+    for flag in flags.iter().filter(|flag| flag.parent == key) {
+        text = insert_flag(&text, flag)?;
+    }
+    Ok(text)
+}
+
+fn insert_flag(doc: &str, flag: &FlagAddition) -> Result<String, String> {
+    let mut lines: Vec<String> = doc.split('\n').map(str::to_owned).collect();
+    let heading = lines
+        .iter()
+        .position(|line| line == "Flags:")
+        .ok_or_else(|| format!("--{}: no `Flags:` list in this document", flag.name))?;
+    let start = heading + 1;
+    let mut end = start;
+    while end < lines.len() && !lines[end].is_empty() {
+        end += 1;
+    }
+    let mut entries: Vec<(String, String, String)> = Vec::new();
+    for line in &lines[start..end] {
+        let parsed = parse_flag_line(line)?;
+        if flag_long_name(parsed.name) == flag.name {
+            return Err(format!("--{}: already a flag of this document", flag.name));
+        }
+        entries.push((
+            parsed.shorthand.to_owned(),
+            parsed.name.to_owned(),
+            parsed.usage.to_owned(),
+        ));
+    }
+    let new_name = format!("--{}", flag.name);
+    let position = entries
+        .iter()
+        .position(|(_, name, _)| flag_long_name(name) > flag.name.as_str())
+        .unwrap_or(entries.len());
+    entries.insert(position, ("    ".to_owned(), new_name, flag.usage.clone()));
+    let width = entries
+        .iter()
+        .map(|(_, name, _)| name.len())
+        .max()
+        .unwrap_or(0);
+    let rendered: Vec<String> = entries
+        .iter()
+        .map(|(shorthand, name, usage)| format!("  {shorthand}{name:<width$}   {usage}"))
+        .collect();
+    lines.splice(start..end, rendered);
+    Ok(lines.join("\n"))
+}
+
+/// Apply the flag additions to the recorded documents; every `parent` must be
+/// a recorded help key.
+pub fn apply_flags(
+    help: &mut BTreeMap<String, String>,
+    flags: &[FlagAddition],
+) -> Result<(), String> {
+    for flag in flags {
+        if !help.contains_key(&flag.parent) {
+            return Err(format!(
+                "--{}: parent {:?} is not a recorded command",
+                flag.name, flag.parent
+            ));
+        }
+    }
+    for (key, doc) in help.iter_mut() {
+        *doc = augment_flags(key, doc, flags)?;
+    }
+    Ok(())
 }

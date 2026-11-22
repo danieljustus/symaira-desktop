@@ -16,7 +16,7 @@ path = "src/main.rs"
 # `--no-default-features` for the process-only configuration.
 [features]
 default = ["embedded-memory"]
-embedded-memory = ["symdesk-service/embedded-memory"]
+embedded-memory = ["symdesk-service/embedded-memory", "dep:symbrain-cli"]
 
 [dependencies]
 cap-std.workspace = true
@@ -33,6 +33,9 @@ symdesk-ingest.workspace = true
 symdesk-protocol.workspace = true
 symdesk-render.workspace = true
 symdesk-service.workspace = true
+symbrain-memory.workspace = true
+# `symbrain memory serve`'s one assembly of the memory HTTP owner (P8).
+symbrain-cli = { path = "../../brain/rust/symbrain-cli", optional = true }
 symdesk-vault.workspace = true
 symroom-cli.workspace = true
 symaira-core-llm.workspace = true

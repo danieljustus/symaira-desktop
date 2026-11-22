@@ -50,10 +50,11 @@ fn every_command_help_and_completion_match_go_process() {
     assert_eq!(fixture.cases.len(), 424);
     // Expected text: the Go bytes, with the declared additions applied to the
     // documents that list commands of a parent node (the root and `meeting`)
-    // and to nothing else.
+    // and the `serve` document for the declared flag, and to nothing else.
     let frozen: Documents = serde_json::from_slice(fixture_bytes).expect("Go documents");
     let (mut help, mut usage) = (frozen.help.clone(), frozen.root_usage.clone());
     cli_additions::apply(&mut help, &mut usage, cli_additions::declared()).expect("additions");
+    cli_additions::apply_flags(&mut help, cli_additions::declared_flags()).expect("flag additions");
     let mut rewritten = 0;
     let mut expect = |recorded: &str| -> String {
         if recorded == frozen.help[""] {
@@ -62,6 +63,9 @@ fn every_command_help_and_completion_match_go_process() {
         } else if recorded == frozen.help["meeting"] {
             rewritten += 1;
             help["meeting"].clone()
+        } else if recorded == frozen.help["serve"] {
+            rewritten += 1;
+            help["serve"].clone()
         } else if let Some(prefix) = recorded.strip_suffix(frozen.root_usage.as_str()) {
             rewritten += 1;
             format!("{prefix}{usage}")
@@ -118,7 +122,8 @@ fn every_command_help_and_completion_match_go_process() {
     assert_eq!(executed, 424);
     // Every other case is still compared with the Go bytes unchanged.
     // Root: `--help`, `help`, no arguments (stdout) and `help not-a-command` (stderr);
-    // `meeting`: `meeting --help` and `help meeting`.
-    assert_eq!(rewritten, 6, "cases whose expectation carries additions");
+    // `meeting`: `meeting --help` and `help meeting`; `serve`: `serve --help` and
+    // `help serve` (the declared `--memory` flag).
+    assert_eq!(rewritten, 8, "cases whose expectation carries additions");
     fs::remove_dir_all(root).unwrap();
 }

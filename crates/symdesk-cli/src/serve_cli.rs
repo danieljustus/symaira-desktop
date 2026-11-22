@@ -12,6 +12,10 @@
 //!   (which therefore beats the environment default), then the environment,
 //!   then the built-in default.
 //! * vault: `--vault`, then the environment/config vault, then the options file.
+//! * `--memory` (not in the Go oracle, `assets/cli-additions.json`): an explicit
+//!   flag wins (`--memory=false` too), then `memory_enabled: true` of the options
+//!   file, then `SYMDESK_SERVE_MEMORY`; off otherwise. It mounts Brain's memory
+//!   API on the same listener (`symdesk_protocol` `memory_mount`, plan P8).
 //!
 //! The options path is `/data/options.json`. Tests inject another path with the
 //! internal argument [`take_internal_options_path`] strips before parsing.
@@ -78,6 +82,14 @@ pub(crate) fn command() -> Command {
         .arg(value("ollama-url"))
         .arg(value("ollama-model"))
         .arg(value("ocr-language"))
+        .arg(
+            Arg::new("memory")
+                .long("memory")
+                .num_args(0..=1)
+                .require_equals(true)
+                .default_missing_value("true")
+                .action(ArgAction::Append),
+        )
         // Go's `serve` has no `Args` validator: extra words are ignored.
         .arg(Arg::new("extra").num_args(0..).hide(true))
 }
@@ -93,6 +105,8 @@ pub(crate) struct HomeAssistantOptions {
     pub worker_engine: String,
     pub ollama_url: String,
     pub ollama_model: String,
+    /// `memory_enabled` (not in the Go oracle): mount the memory API.
+    pub memory_enabled: bool,
 }
 
 /// Go `readHomeAssistantOptionsFromFile`: an unreadable file or invalid JSON
@@ -124,6 +138,11 @@ fn parse_options(data: &[u8]) -> HomeAssistantOptions {
             "local_processing" => {
                 if let Value::Bool(flag) = value {
                     options.local_processing = flag;
+                }
+            }
+            "memory_enabled" => {
+                if let Value::Bool(flag) = value {
+                    options.memory_enabled = flag;
                 }
             }
             "worker_engine" => text(&mut options.worker_engine),
@@ -212,6 +231,7 @@ struct Settings {
     ollama_url: String,
     ollama_model: String,
     language: String,
+    memory: bool,
     vault: Option<String>,
 }
 
@@ -279,6 +299,26 @@ fn settings(
     } else {
         options.local_processing
     };
+    // A security-relevant switch: a malformed value is an error, never "off".
+    let memory = if changed(matches, "memory") {
+        let text = last(matches, "memory").unwrap_or_default();
+        parse_bool(&text).ok_or_else(|| {
+            format!(
+                "invalid argument {text:?} for \"--memory\" flag: strconv.ParseBool: parsing {text:?}: invalid syntax"
+            )
+        })?
+    } else if options.memory_enabled {
+        true
+    } else {
+        let text = environment("SYMDESK_SERVE_MEMORY")?;
+        if text.is_empty() {
+            false
+        } else {
+            parse_bool(&text).ok_or_else(|| {
+                format!("invalid SYMDESK_SERVE_MEMORY value {text:?}: want true or false")
+            })?
+        }
+    };
     Ok(Settings {
         listen,
         token,
@@ -290,6 +330,7 @@ fn settings(
         ollama_url,
         ollama_model,
         language: flag_or_env_or(matches, "ocr-language", "SYMDESK_OCR_LANGUAGE", "deu+eng")?,
+        memory,
         vault: vault_flag,
     })
 }
@@ -333,6 +374,14 @@ pub(crate) fn run(matches: &ArgMatches, vault_flag: Option<String>) -> ExitCode 
         Ok(path) => path,
         Err(error) => return fail(&error),
     };
+    // The memory module is judged before anything is created: a refused
+    // configuration leaves no database, secret or listener behind.
+    if settings.memory
+        && let Err(error) =
+            symdesk_protocol::check_memory_listen(&settings.listen, !settings.tls_cert.is_empty())
+    {
+        return fail(&error);
+    }
     let worker_token = (!settings.worker_token.is_empty()).then(|| settings.worker_token.clone());
     let prepared = match http::prepare(http::HttpConfig {
         listen_address: settings.listen.clone(),
@@ -345,6 +394,14 @@ pub(crate) fn run(matches: &ArgMatches, vault_flag: Option<String>) -> ExitCode 
     }) {
         Ok(prepared) => prepared,
         Err(error) => return fail(&error),
+    };
+    let prepared = if settings.memory {
+        match memory_server() {
+            Ok(server) => prepared.with_memory(server),
+            Err(error) => return fail(&error),
+        }
+    } else {
+        prepared
     };
     let local_worker = if settings.local_worker {
         let token = if settings.worker_token.is_empty() {
@@ -390,6 +447,24 @@ pub(crate) fn run(matches: &ArgMatches, vault_flag: Option<String>) -> ExitCode 
     }
 }
 
+/// Brain's memory HTTP owner around Desktop's embedded store: the same
+/// database file as every other embedded use and the same assembly (JWT secret,
+/// profile roles, options) as `symbrain memory serve`. Opened when the server
+/// starts, not on the first request, so a database this build refuses or a
+/// signing secret that cannot be created stops `serve --memory` before it
+/// listens.
+#[cfg(feature = "embedded-memory")]
+fn memory_server() -> Result<std::sync::Arc<symbrain_memory::http::Server>, String> {
+    use symdesk_service::memory_store;
+    let store = memory_store::open(&memory_store::default_database())?;
+    symbrain_cli::memory_http_server(store, crate::VERSION)
+}
+
+#[cfg(not(feature = "embedded-memory"))]
+fn memory_server() -> Result<std::sync::Arc<symbrain_memory::http::Server>, String> {
+    Err("this build has no embedded memory; --memory is not available".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,6 +480,11 @@ mod tests {
         assert_eq!(options.vault, "");
         assert_eq!(options.worker_engine, "");
         assert_eq!(options.ollama_url, "u");
+        assert!(!options.memory_enabled);
+        assert!(parse_options(br#"{"memory_enabled":true}"#).memory_enabled);
+        // A wrong type is skipped like every other option: never "on".
+        assert!(!parse_options(br#"{"memory_enabled":"true"}"#).memory_enabled);
+        assert!(!parse_options(br#"{"memory_enabled":1}"#).memory_enabled);
         assert_eq!(parse_options(b"{not json"), HomeAssistantOptions::default());
         assert_eq!(parse_options(b"[1]"), HomeAssistantOptions::default());
         assert_eq!(parse_options(b"null"), HomeAssistantOptions::default());

@@ -13,7 +13,10 @@ use std::{
     net::TcpStream,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -125,6 +128,9 @@ pub fn install_seed(root: &Path) {
 pub struct Running {
     pub child: Child,
     pub port: u16,
+    /// Everything the server wrote to stderr so far (its request log).
+    pub log: Arc<Mutex<String>>,
+    drain: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Running {
@@ -166,12 +172,23 @@ impl Running {
                 break address.rsplit(':').next().unwrap().parse().unwrap();
             }
         };
-        // Keep draining so a chatty server never blocks on a full pipe.
-        std::thread::spawn(move || {
-            let mut sink = Vec::new();
-            let _ = log.read_to_end(&mut sink);
+        // Keep draining so a chatty server never blocks on a full pipe; the text
+        // stays available to the test.
+        let captured = Arc::new(Mutex::new(String::new()));
+        let sink = Arc::clone(&captured);
+        let drain = std::thread::spawn(move || {
+            let mut line = String::new();
+            while log.read_line(&mut line).is_ok_and(|read| read > 0) {
+                sink.lock().unwrap().push_str(&line);
+                line.clear();
+            }
         });
-        Self { child, port }
+        Self {
+            child,
+            port,
+            log: captured,
+            drain: Some(drain),
+        }
     }
 
     /// SIGTERM, then the exit code.
@@ -189,6 +206,18 @@ impl Running {
             assert!(Instant::now() < deadline, "server ignored SIGTERM");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// [`Running::terminate`], and everything the server logged to stderr.
+    pub fn terminate_with_log(mut self) -> (Option<i32>, String) {
+        let log = Arc::clone(&self.log);
+        let drain = self.drain.take();
+        let code = self.terminate();
+        if let Some(drain) = drain {
+            drain.join().unwrap();
+        }
+        let text = log.lock().unwrap().clone();
+        (code, text)
     }
 
     pub fn request(
@@ -394,4 +423,64 @@ impl Reply {
             .cloned()
             .collect()
     }
+}
+
+fn newest_source(dir: &Path) -> SystemTime {
+    let mut newest = SystemTime::UNIX_EPOCH;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return newest;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let candidate = if path.is_dir() {
+            newest_source(&path)
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(newest)
+        } else {
+            newest
+        };
+        newest = newest.max(candidate);
+    }
+    newest
+}
+
+/// `symbrain`, built from the current Brain sources: `target/<profile>/symbrain`
+/// next to the test's `symdesk` (the joined workspace builds both); it is
+/// rebuilt first when missing or older than the Brain sources.
+pub fn symbrain() -> PathBuf {
+    let desktop = PathBuf::from(env!("CARGO_BIN_EXE_symdesk"));
+    let directory = desktop.parent().expect("target profile directory");
+    let binary = directory.join("symbrain");
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let sources = ["symbrain-memory", "symbrain-cli", "symbrain-core"]
+        .map(|name| newest_source(&repository.join("brain/rust").join(name).join("src")));
+    let stale = binary
+        .metadata()
+        .and_then(|m| m.modified())
+        .map_or(true, |built| sources.iter().any(|source| *source > built));
+    if stale {
+        let release = directory.file_name().is_some_and(|name| name == "release");
+        let mut build = Command::new(env!("CARGO"));
+        build.args([
+            "build",
+            "--locked",
+            "-p",
+            "symbrain-cli",
+            "--bin",
+            "symbrain",
+        ]);
+        if release {
+            build.arg("--release");
+        }
+        let status = build
+            .current_dir(&repository)
+            .status()
+            .expect("cargo build");
+        assert!(status.success(), "building symbrain failed");
+    }
+    assert!(binary.exists(), "{} was not built", binary.display());
+    binary
 }

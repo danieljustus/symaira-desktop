@@ -19,12 +19,20 @@
 //! * generated memory ids (per process UUIDs, mapped to `<NEWn>` in order of
 //!   first appearance), `server_time` and latency values, and instants after the
 //!   seed was written (wall clock, mapped to `<WALL>`);
+//! * **`GET /api/status` without a valid credential** (review I1): Brain's
+//!   route is public (200), the mount's is not, because the self-host server
+//!   adds no unauthenticated endpoint. Such a step (`gated_like`) must be 200 on
+//!   Brain and, on the mount, exactly the answer the mount gives the same
+//!   credential on `/api/stats` (the owner's own 401). With a valid JWT the
+//!   route is byte-identical on both. This is the only behavioural difference;
 //! * a path that is none of the 13 routes is each server's own not-found page
-//!   (the mount forwards it to Desktop's router): not in the corpus.
+//!   (the mount forwards it to Desktop's router): not in the corpus (the
+//!   routing negatives are in `serve_memory.rs`).
 //!
 //! The Brain binary is `target/<profile>/symbrain` next to the test's `symdesk`
-//! (the joined workspace builds both); it is rebuilt first when missing or older
-//! than the Brain sources.
+//! (see `support/memory_serve.rs::symbrain`). The seed is copied to a scratch
+//! directory before anything opens it: SQLite writes `-shm`/`-wal` sidecars next
+//! to a database it opens, and none may appear in the source tree.
 #[path = "support/memory_serve.rs"]
 mod harness;
 use harness::*;
@@ -34,7 +42,7 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::TcpStream,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Child, Command, Stdio},
     time::{Duration, Instant, SystemTime},
 };
@@ -42,64 +50,6 @@ use std::{
 const FIXED_TIME: &str = "2030-01-02T03:04:05Z";
 /// Headers that are framing of the two servers, not application data.
 const FRAMING: &[&str] = &["date", "connection", "transfer-encoding", "content-length"];
-
-fn newest_source(dir: &Path) -> SystemTime {
-    let mut newest = SystemTime::UNIX_EPOCH;
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return newest;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let candidate = if path.is_dir() {
-            newest_source(&path)
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            entry
-                .metadata()
-                .and_then(|m| m.modified())
-                .unwrap_or(newest)
-        } else {
-            newest
-        };
-        newest = newest.max(candidate);
-    }
-    newest
-}
-
-/// `symbrain`, built from the current Brain sources.
-fn symbrain() -> PathBuf {
-    let desktop = PathBuf::from(env!("CARGO_BIN_EXE_symdesk"));
-    let directory = desktop.parent().expect("target profile directory");
-    let binary = directory.join("symbrain");
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let sources = ["symbrain-memory", "symbrain-cli", "symbrain-core"]
-        .map(|name| newest_source(&repository.join("brain/rust").join(name).join("src")));
-    let stale = binary
-        .metadata()
-        .and_then(|m| m.modified())
-        .map_or(true, |built| sources.iter().any(|source| *source > built));
-    if stale {
-        let release = directory.file_name().is_some_and(|name| name == "release");
-        let mut build = Command::new(env!("CARGO"));
-        build.args([
-            "build",
-            "--locked",
-            "-p",
-            "symbrain-cli",
-            "--bin",
-            "symbrain",
-        ]);
-        if release {
-            build.arg("--release");
-        }
-        let status = build
-            .current_dir(&repository)
-            .status()
-            .expect("cargo build");
-        assert!(status.success(), "building symbrain failed");
-    }
-    assert!(binary.exists(), "{} was not built", binary.display());
-    binary
-}
 
 fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0")
@@ -175,6 +125,9 @@ struct Step {
     body: Option<String>,
     /// Remember `field` of the JSON reply as `{key}` for later steps.
     capture: Option<(&'static str, &'static str)>,
+    /// The documented difference (module docs): Brain answers 200, the mount
+    /// answers like this earlier step of its own.
+    gated_like: Option<&'static str>,
 }
 
 fn step(
@@ -192,6 +145,7 @@ fn step(
         headers: Vec::new(),
         body: body.map(str::to_owned),
         capture: None,
+        gated_like: None,
     }
 }
 
@@ -205,6 +159,11 @@ impl Step {
         self.capture = Some((key, field));
         self
     }
+
+    fn gated_like(mut self, reference: &'static str) -> Self {
+        self.gated_like = Some(reference);
+        self
+    }
 }
 
 /// The corpus. `{m1}`..`{m3}` are seeded ids, `{s0}`/`{s1}`/`{cursor}` come from
@@ -216,18 +175,36 @@ fn corpus() -> Vec<Step> {
     );
     let relay = r#"{"blobs":[{"id":"b1","updated_at":"2030-01-02T03:04:05.123456789Z","blob":"aGVsbG8="},{"id":"b2","updated_at":"2030-01-02T03:04:06Z","blob":"d29ybGQ="},{"id":"","blob":"eA=="},{"id":"b3","updated_at":"2030-01-02T03:04:07Z","blob":""}]}"#;
     vec![
-        // public status and the method matrix on it
-        step("status", "GET", "/api/status", Anon, None),
-        step("status-head", "HEAD", "/api/status", Anon, None),
-        step("status-post", "POST", "/api/status", Anon, Some("{}"))
-            .header("X-Requested-With", "XMLHttpRequest"),
-        // authentication failures
+        // authentication failures (the references of the status steps below)
         step("stats-no-auth", "GET", "/api/stats", Anon, None),
+        step("stats-head-no-auth", "HEAD", "/api/stats", Anon, None),
         step("stats-basic", "GET", "/api/stats", Anon, None).header("Authorization", "Basic abc"),
         step("stats-garbage", "GET", "/api/stats", Anon, None)
             .header("Authorization", "Bearer abc"),
         step("stats-wrong-key", "GET", "/api/stats", Anon, None)
             .header("Authorization", "Bearer {wrong_key}"),
+        // status and the method matrix on it: Brain's is public, the mount's is
+        // authenticated (the documented difference); with a JWT they are equal
+        step("status", "GET", "/api/status", Anon, None).gated_like("stats-no-auth"),
+        step("status-head", "HEAD", "/api/status", Anon, None).gated_like("stats-head-no-auth"),
+        step("status-post", "POST", "/api/status", Anon, Some("{}"))
+            .header("X-Requested-With", "XMLHttpRequest")
+            .gated_like("stats-no-auth"),
+        step("status-basic", "GET", "/api/status", Anon, None)
+            .header("Authorization", "Basic abc")
+            .gated_like("stats-basic"),
+        step("status-garbage", "GET", "/api/status", Anon, None)
+            .header("Authorization", "Bearer abc")
+            .gated_like("stats-garbage"),
+        step("status-wrong-key", "GET", "/api/status", Anon, None)
+            .header("Authorization", "Bearer {wrong_key}")
+            .gated_like("stats-wrong-key"),
+        step("status-reader", "GET", "/api/status", Reader, None),
+        step("status-writer", "GET", "/api/status", Writer, None),
+        step("status-nobody", "GET", "/api/status", Nobody, None),
+        step("status-reader-head", "HEAD", "/api/status", Reader, None),
+        step("status-reader-post", "POST", "/api/status", Reader, Some("{}"))
+            .header("X-Requested-With", "XMLHttpRequest"),
         step("stats-expired", "GET", "/api/stats", Anon, None)
             .header("Authorization", "Bearer {expired}"),
         step("stats-wrong-issuer", "GET", "/api/stats", Anon, None)
@@ -360,7 +337,11 @@ fn corpus() -> Vec<Step> {
         step("csrf-blocked", "POST", "/api/search", Anon, Some("{}")),
         step("csrf-xhr", "POST", "/api/search", Anon, Some("{}")).header("X-Requested-With", "XMLHttpRequest"),
         step("host-evil", "GET", "/api/status", Anon, None).header("Host", "evil.example"),
-        step("host-localhost", "GET", "/api/status", Anon, None).header("Host", "localhost:1"),
+        step("host-localhost", "GET", "/api/status", Anon, None)
+            .header("Host", "localhost:1")
+            .gated_like("stats-no-auth"),
+        step("host-localhost-reader", "GET", "/api/status", Reader, None)
+            .header("Host", "localhost:1"),
         step("body-too-large", "POST", "/api/search", Reader, Some(&format!(r#"{{"query":"{}"}}"#, "a".repeat(1 << 20)))),
     ]
 }
@@ -372,6 +353,7 @@ struct Observation {
     headers: BTreeMap<String, String>,
     body: String,
     length: Option<String>,
+    gated_like: Option<&'static str>,
 }
 
 struct Context {
@@ -553,6 +535,7 @@ fn run(port: u16, seed: &Path) -> Vec<Observation> {
             } else {
                 reply.header("content-length").map(str::to_owned)
             },
+            gated_like: step.gated_like,
         });
     }
     observations
@@ -599,11 +582,14 @@ fn database(path: &Path) -> Vec<String> {
 
 #[test]
 fn desktop_mounts_the_memory_api_with_the_responses_of_symbrain_memory_serve() {
-    let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join(SEED_DB);
     let brain_root = scratch("diff-brain");
     let desktop_root = scratch("diff-desktop");
     install_seed(&brain_root);
     install_seed(&desktop_root);
+    // The corpus reads the seed's ids: from a private copy, never from the
+    // recorded fixture itself (opening a WAL database writes sidecars next to it).
+    let seed = scratch("diff-seed").join("seed.db");
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join(SEED_DB), &seed).unwrap();
     let brain = Brain::start(&brain_root);
     let desktop = Running::start(&desktop_root, &["--memory"], &[]);
     let (brain_port, desktop_port) = (brain.port, desktop.port);
@@ -618,7 +604,32 @@ fn desktop_mounts_the_memory_api_with_the_responses_of_symbrain_memory_serve() {
     assert_eq!(expected.len(), actual.len());
     assert!(expected.len() > 60, "corpus shrank to {}", expected.len());
     let mut differences = Vec::new();
+    let mut gated = 0;
     for (brain, desktop) in expected.iter().zip(&actual) {
+        if let Some(reference) = brain.gated_like {
+            // The documented difference: Brain's public 200 against the mount's
+            // own authentication answer, which must be the reference's.
+            gated += 1;
+            let expected_answer = actual
+                .iter()
+                .find(|observation| observation.name == reference)
+                .unwrap_or_else(|| panic!("{}: no step {reference}", brain.name));
+            if brain.status != 200
+                || desktop.status != 401
+                || (desktop.status, &desktop.headers, &desktop.body)
+                    != (
+                        expected_answer.status,
+                        &expected_answer.headers,
+                        &expected_answer.body,
+                    )
+            {
+                differences.push(format!(
+                    "{} (documented difference, like {reference}):\n  symbrain: {brain:?}\n  symdesk:  {desktop:?}\n  reference: {expected_answer:?}",
+                    brain.name
+                ));
+            }
+            continue;
+        }
         if brain.status != desktop.status
             || brain.headers != desktop.headers
             || brain.body != desktop.body
@@ -639,6 +650,10 @@ fn desktop_mounts_the_memory_api_with_the_responses_of_symbrain_memory_serve() {
         expected.len(),
         differences.join("\n")
     );
+    assert_eq!(
+        gated, 7,
+        "the documented difference covers these steps only"
+    );
     // The corpus must have exercised both outcomes of the interesting routes.
     let statuses: BTreeSet<u16> = expected.iter().map(|o| o.status).collect();
     for status in [200, 400, 401, 403, 404, 405, 413] {
@@ -652,6 +667,7 @@ fn desktop_mounts_the_memory_api_with_the_responses_of_symbrain_memory_serve() {
         database(&desktop_root.join("data/symbrain/memory/default.db")),
         "the databases the two servers wrote differ"
     );
+    let _ = std::fs::remove_dir_all(seed.parent().unwrap());
     let _ = std::fs::remove_dir_all(&brain_root);
     let _ = std::fs::remove_dir_all(&desktop_root);
 }

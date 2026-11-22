@@ -8,8 +8,18 @@
 //!   its own JWT layer; Desktop's admin, worker and named-user bearer tokens
 //!   are refused there (401 *by the memory owner*) and a valid memory JWT is
 //!   refused on every `/api/v1` route (401 *by Desktop's authenticator*);
-//! * decision D6: a non-loopback or TLS listener is refused before anything is
-//!   created, whichever of flag, environment or Home Assistant option asked.
+//! * decision D6: a non-loopback or TLS listener (a single TLS field included)
+//!   is refused before anything is created, whichever of flag, environment or
+//!   Home Assistant option asked;
+//! * review I1: `GET /api/status` is no public endpoint of the mount (the one
+//!   documented difference to `symbrain memory serve`): it answers the memory
+//!   owner's own authentication, and Brain's sync client, which never calls it,
+//!   syncs against the mount;
+//! * review I3/M3: an explicit Home Assistant `memory_enabled: false` beats the
+//!   environment; a wrong-typed value is skipped (K4) and never turns it on;
+//! * review M4: lookalike, case, encoded and dot-segment paths, `HEAD`,
+//!   `OPTIONS` and method-override headers reach neither the other side nor
+//!   the data.
 //!
 //! The wire differential against `symbrain memory serve` is
 //! `memory_serve_differential.rs`.
@@ -98,6 +108,83 @@ fn explicit_false_beats_the_environment_and_the_options_file() {
     assert_eq!(server.terminate(), Some(0));
 }
 
+/// Starts with an options file holding `options` and returns the server.
+fn start_with_options(
+    label: &str,
+    options: &str,
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> (std::path::PathBuf, Running) {
+    let root = scratch(label);
+    let file = root.join("options.json");
+    std::fs::write(&file, options).unwrap();
+    let option_argument = format!("--internal-ha-options={}", file.display());
+    let mut all = args.to_vec();
+    all.push(&option_argument);
+    let server = Running::start(&root, &all, envs);
+    (root, server)
+}
+
+#[test]
+fn an_explicit_false_in_the_options_file_beats_the_environment() {
+    // Review I3. The environment asks for the module, the options file says no;
+    // `0.0.0.0` would be refused if the module were on.
+    let (root, server) = start_with_options(
+        "ha-false",
+        r#"{"memory_enabled":false}"#,
+        &["--listen", "0.0.0.0:0"],
+        &[("SYMDESK_SERVE_MEMORY", "true")],
+    );
+    assert_eq!(server.request("GET", "/api/status", &[], None).status, 404);
+    assert!(!memory_db(&root).exists(), "no database was opened");
+    assert!(!jwt_secret_file(&root).exists(), "no secret was created");
+    assert_eq!(server.terminate(), Some(0));
+    // The key's case does not matter (Go's decoder), the last duplicate wins.
+    let (root, server) = start_with_options(
+        "ha-false-case",
+        r#"{"memory_enabled":true,"Memory_Enabled":false}"#,
+        &["--listen", "0.0.0.0:0"],
+        &[("SYMDESK_SERVE_MEMORY", "1")],
+    );
+    assert_eq!(server.request("GET", "/api/status", &[], None).status, 404);
+    assert!(!memory_db(&root).exists());
+    assert_eq!(server.terminate(), Some(0));
+}
+
+#[test]
+fn a_wrong_typed_memory_option_is_skipped_and_never_turns_the_module_on() {
+    // Review M3 / K4: Go's decoder skips a field of the wrong type. The
+    // module therefore stays off (fails closed) unless something else asks.
+    for value in [r#""true""#, "1", "null", "[true]", r#""false""#] {
+        let options = format!(r#"{{"memory_enabled":{value}}}"#);
+        let (root, server) =
+            start_with_options("ha-wrong", &options, &["--listen", "0.0.0.0:0"], &[]);
+        assert_eq!(
+            server.request("GET", "/api/status", &[], None).status,
+            404,
+            "{value}"
+        );
+        assert!(!memory_db(&root).exists(), "{value}");
+        assert_eq!(server.terminate(), Some(0));
+    }
+    // The skipped value leaves the decision to the environment, as an absent
+    // key would: here the module is on (so a non-loopback listener is refused).
+    let root = scratch("ha-wrong-env");
+    let options = root.join("options.json");
+    std::fs::write(
+        &options,
+        r#"{"memory_enabled":"false","listen":"0.0.0.0:0"}"#,
+    )
+    .unwrap();
+    let option_argument = format!("--internal-ha-options={}", options.display());
+    refused(
+        &root,
+        &[&option_argument],
+        &[("SYMDESK_SERVE_MEMORY", "true")],
+        "needs a loopback listener",
+    );
+}
+
 // ---------------------------------------------------------------------------
 // module on
 // ---------------------------------------------------------------------------
@@ -107,9 +194,26 @@ fn module_on_answers_the_memory_routes_with_the_memory_owners_own_authentication
     let root = scratch("on");
     install_seed(&root);
     let server = Running::start(&root, &["--memory"], &[]);
-    // Public status: Brain's own, not Desktop's.
-    let status = server.request("GET", "/api/status", &[], None);
-    assert_eq!(status.status, 200);
+    // Status is no public route of the mount (review I1): the memory owner's
+    // own refusals, then its answer for a valid memory JWT.
+    let anonymous_status = server.request("GET", "/api/status", &[], None);
+    assert_eq!(anonymous_status.status, 401, "{}", anonymous_status.body);
+    assert_eq!(
+        anonymous_status.body.trim(),
+        r#"{"code":"FORBIDDEN","error":"missing or invalid Authorization header"}"#
+    );
+    assert!(anonymous_status.header("www-authenticate").is_none());
+    let reader_token = jwt(SECRET, "reader");
+    memory_refusal(
+        &server.bearer("GET", "/api/status", ADMIN),
+        "the Desktop admin token on status",
+    );
+    memory_refusal(
+        &server.bearer("GET", "/api/status", &jwt("another-secret", "reader")),
+        "a token signed with another secret on status",
+    );
+    let status = server.bearer("GET", "/api/status", &reader_token);
+    assert_eq!(status.status, 200, "{}", status.body);
     let status_json: serde_json::Value = serde_json::from_str(status.body.trim()).unwrap();
     assert_eq!(status_json["server"], "symaira-memory");
     assert_eq!(status_json["status"], "healthy");
@@ -236,10 +340,8 @@ fn desktop_credentials_are_refused_by_the_memory_owner() {
             ),
             _ => assert_eq!(server.bearer("GET", "/api/v1/status", token).status, 200),
         }
-        for route in MEMORY_ROUTES
-            .iter()
-            .filter(|route| **route != "/api/status")
-        {
+        // `/api/status` included: it is no public route of the mount.
+        for route in MEMORY_ROUTES {
             let reply = server.bearer("GET", route, token);
             memory_refusal(&reply, &format!("{name} token, GET {route}"));
         }
@@ -308,6 +410,354 @@ fn the_memory_owner_keeps_its_loopback_host_guard() {
         reply.body
     );
     assert_eq!(server.terminate(), Some(0));
+}
+
+// ---------------------------------------------------------------------------
+// review I1: Brain's sync client against the mount
+// ---------------------------------------------------------------------------
+
+/// `symbrain memory sync --remote <mount> --token <JWT>` in a fresh root;
+/// (exit code, stdout, stderr).
+fn sync_from(
+    client_root: &Path,
+    port: u16,
+    token: &str,
+    extra: &[&str],
+) -> (Option<i32>, String, String) {
+    let remote = format!("http://127.0.0.1:{port}");
+    let mut args = vec!["memory", "sync", "--remote", &remote, "--token", token];
+    args.extend_from_slice(extra);
+    let output = std::process::Command::new(symbrain())
+        .env_clear()
+        .env("HOME", client_root.join("home"))
+        .env("XDG_CONFIG_HOME", client_root.join("cfg"))
+        .env("XDG_DATA_HOME", client_root.join("data"))
+        .env("XDG_CACHE_HOME", client_root.join("cache"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("TZ", "UTC")
+        .env("SYMMEMORY_OLLAMA_URL", "http://127.0.0.1:1/api/embeddings")
+        .current_dir(client_root)
+        .args(&args)
+        .output()
+        .unwrap();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn counter(report: &str, label: &str) -> u32 {
+    report
+        .lines()
+        .find_map(|line| line.strip_prefix(label))
+        .unwrap_or_else(|| panic!("no {label:?} in {report}"))
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn brains_sync_client_syncs_against_the_mount_which_has_no_public_status() {
+    // Review I1: the sync client calls the three authenticated sync routes only
+    // (never `/api/status`), so requiring authentication on status leaves
+    // `symbrain memory sync --remote <symdesk serve --memory>` working.
+    let writer = jwt(SECRET, "writer");
+    // Pull: a seeded server into an empty client.
+    let server_root = scratch("sync-pull-server");
+    install_seed(&server_root);
+    let server = Running::start(&server_root, &["--memory"], &[]);
+    let client_root = scratch("sync-pull-client");
+    let (code, stdout, stderr) = sync_from(&client_root, server.port, &writer, &["--pull"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(counter(&stdout, "Pulled memories:") > 0, "{stdout}");
+    assert!(memory_db(&client_root).exists());
+    // Push: a seeded client into an empty server.
+    let push_server_root = scratch("sync-push-server");
+    let push_server = Running::start(&push_server_root, &["--memory"], &[]);
+    let push_client_root = scratch("sync-push-client");
+    install_seed(&push_client_root);
+    let (code, stdout, stderr) =
+        sync_from(&push_client_root, push_server.port, &writer, &["--push"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(counter(&stdout, "Pushed memories:") > 0, "{stdout}");
+    // The default run (pull and push) is the same client again.
+    let (code, stdout, stderr) = sync_from(&client_root, server.port, &writer, &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    // Which routes the servers answered: the sync ones, all 200, no status.
+    for (running, label) in [(server, "pull"), (push_server, "push")] {
+        let (code, log) = running.terminate_with_log();
+        assert_eq!(code, Some(0), "{label}");
+        let requests: Vec<&str> = log.lines().filter(|l| l.contains("HTTP request")).collect();
+        assert!(!requests.is_empty(), "{label}: {log}");
+        for line in &requests {
+            assert!(line.contains("path=/api/sync/"), "{label}: {line}");
+            assert!(line.contains("status=200"), "{label}: {line}");
+        }
+        assert!(!log.contains("/api/status"), "{label}: {log}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// review M4: routing is exact; no confusion reaches the other side
+// ---------------------------------------------------------------------------
+
+/// Paths that are none of the 13 memory routes but look like one: prefix
+/// extensions and subpaths, case variants, percent-encoding, separators.
+const LOOKALIKES: &[&str] = &[
+    "/api/statusx",
+    "/api/status/",
+    "/api/status;x",
+    "/api/statu",
+    "/API/STATUS",
+    "/api/STATUS",
+    "/Api/Stats",
+    "/api/%73tatus",
+    "/api/status%2F",
+    "/api/status%00",
+    "/api/sync%2Fchanges",
+    "/api/stats/x",
+    "/api/list/",
+    "/api/get.json",
+    "/api/memory",
+    "/api/memory/stats",
+    "/api/sync",
+    "/api/sync/",
+    "/api/sync/changesx",
+    "/api/token/revoke/",
+    "/api/%2e%2e/api/stats",
+    "/api/v1/%2e%2e/stats",
+    "/memory/api/stats",
+];
+
+/// Dot-segment and double-slash spellings of a memory route. The server's
+/// router cleans them with a redirect (recorded behaviour) and sends nothing
+/// else; the cleaned path then enters through the gate like any request.
+const CLEANED: &[(&str, &str)] = &[
+    ("/api/./status", "/api/status"),
+    ("/api/v1/../status", "/api/status"),
+    ("/api/sync/../stats", "/api/stats"),
+    ("//api/stats", "/api/stats"),
+    ("/api//stats", "/api/stats"),
+];
+
+/// What only the memory owner says.
+fn is_memory_answer(reply: &Reply) -> bool {
+    reply.body.contains(r#""code":"#) || reply.body.contains("symaira-memory")
+}
+
+fn comparable(reply: &Reply) -> (u16, String, Vec<(String, String)>) {
+    (
+        reply.status,
+        reply.body.clone(),
+        reply.headers_without_date(),
+    )
+}
+
+#[test]
+fn lookalike_paths_never_reach_the_memory_owner() {
+    let root = scratch("routing-lookalike");
+    install_seed(&root);
+    let server = Running::start(&root, &["--memory"], &[]);
+    let reader = format!("Bearer {}", jwt(SECRET, "reader"));
+    let writer = format!("Bearer {}", jwt(SECRET, "writer"));
+    let admin = format!("Bearer {ADMIN}");
+    let credentials: [(&str, Vec<(&str, &str)>); 4] = [
+        ("anonymous", vec![]),
+        ("memory reader", vec![("Authorization", &reader)]),
+        ("memory writer", vec![("Authorization", &writer)]),
+        ("desktop admin", vec![("Authorization", &admin)]),
+    ];
+    for (who, headers) in &credentials {
+        // The control: the server's own answer for a path no module owns.
+        let control = server.request("GET", "/api/not-a-memory-route", headers, None);
+        assert_eq!(control.status, 404);
+        for path in LOOKALIKES {
+            for method in ["GET", "POST", "DELETE"] {
+                let body = (method == "POST").then_some("{}");
+                let reply = server.request(method, path, headers, body);
+                assert!(
+                    !is_memory_answer(&reply),
+                    "{who}: {method} {path} reached the memory owner: {} {}",
+                    reply.status,
+                    reply.body
+                );
+                if method == "GET" {
+                    assert_eq!(
+                        comparable(&reply),
+                        comparable(&control),
+                        "{who}: GET {path} is not the ordinary not-found"
+                    );
+                }
+            }
+        }
+        for (spelling, cleaned) in CLEANED {
+            let reply = server.request("GET", spelling, headers, None);
+            assert_eq!(reply.status, 307, "{who}: {spelling}: {}", reply.body);
+            assert_eq!(
+                reply.header("location"),
+                Some(*cleaned),
+                "{who}: {spelling}"
+            );
+            assert!(
+                !is_memory_answer(&reply),
+                "{who}: {spelling}: {}",
+                reply.body
+            );
+        }
+    }
+    // The cleaned path is an ordinary request again: still authenticated.
+    for (_, cleaned) in CLEANED {
+        let anonymous = server.request("GET", cleaned, &[], None);
+        assert_eq!(anonymous.status, 401, "{cleaned}: {}", anonymous.body);
+        assert!(is_memory_answer(&anonymous));
+    }
+    // Only the exact path is the module's; a query string does not change that.
+    let status = server.request("GET", "/api/status?x=1&y=/api/stats", &[], None);
+    assert_eq!(status.status, 401);
+    assert_eq!(server.terminate(), Some(0));
+}
+
+#[test]
+fn head_never_returns_data_or_skips_authentication() {
+    let root = scratch("routing-head");
+    install_seed(&root);
+    let server = Running::start(&root, &["--memory"], &[]);
+    let admin = format!("Bearer {ADMIN}");
+    // Anonymous HEAD on every route: the owner's 401, no body (and so no data).
+    for route in MEMORY_ROUTES {
+        let reply = server.request("HEAD", route, &[], None);
+        assert_eq!(reply.status, 401, "HEAD {route}");
+        assert!(reply.body.is_empty(), "HEAD {route}: {}", reply.body);
+        assert!(reply.header("www-authenticate").is_none(), "HEAD {route}");
+    }
+    // A Desktop credential is no memory credential on HEAD either.
+    for route in ["/api/list", "/api/set", "/api/status"] {
+        let reply = server.request("HEAD", route, &[("Authorization", &admin)], None);
+        assert_eq!(reply.status, 401, "HEAD {route} with the admin token");
+        assert!(reply.body.is_empty());
+        assert!(reply.header("www-authenticate").is_none());
+    }
+    // And HEAD on Desktop's routes stays Desktop's.
+    let desktop = server.request("HEAD", "/api/v1/status", &[], None);
+    assert_eq!(desktop.status, 401);
+    assert_eq!(desktop.header("www-authenticate"), Some("Bearer"));
+    assert_eq!(server.terminate(), Some(0));
+}
+
+/// The rows of the memory database (ids and contents), for "nothing written".
+fn memory_rows(root: &Path) -> Vec<String> {
+    let connection = rusqlite::Connection::open_with_flags(
+        memory_db(root),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let mut statement = connection
+        .prepare("SELECT id || ' ' || content FROM memories ORDER BY id")
+        .unwrap();
+    statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn a_method_never_becomes_another_through_head_options_or_override_headers() {
+    let root = scratch("routing-methods");
+    install_seed(&root);
+    let before = {
+        let reference = scratch("routing-methods-reference");
+        install_seed(&reference);
+        memory_rows(&reference)
+    };
+    assert!(!before.is_empty());
+    let server = Running::start(&root, &["--memory"], &[]);
+    let reader = format!("Bearer {}", jwt(SECRET, "reader"));
+    let writer = format!("Bearer {}", jwt(SECRET, "writer"));
+    let id = {
+        let listed = server.request("GET", "/api/list", &[("Authorization", &reader)], None);
+        assert_eq!(listed.status, 200, "{}", listed.body);
+        let pattern =
+            regex::Regex::new("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                .unwrap();
+        pattern
+            .find(&listed.body)
+            .expect("a seeded id")
+            .as_str()
+            .to_owned()
+    };
+    // HEAD on the write routes: the role check and the method check still run.
+    let reply = server.request("HEAD", "/api/set", &[("Authorization", &reader)], None);
+    assert_eq!(reply.status, 403, "a reader's HEAD on /api/set");
+    let reply = server.request("HEAD", "/api/set", &[("Authorization", &writer)], None);
+    assert_eq!(reply.status, 405, "a writer's HEAD on /api/set");
+    let delete = format!("/api/delete?id={id}");
+    let reply = server.request("HEAD", &delete, &[("Authorization", &writer)], None);
+    assert_eq!(reply.status, 405, "a writer's HEAD on /api/delete");
+    // OPTIONS: Brain's preflight answer, nothing in the body, no credential
+    // honoured as a method; a foreign origin is refused.
+    let reply = server.request("OPTIONS", &delete, &[("Authorization", &writer)], None);
+    assert_eq!((reply.status, reply.body.as_str()), (200, ""));
+    let reply = server.request(
+        "OPTIONS",
+        "/api/list",
+        &[("Origin", "https://evil.example")],
+        None,
+    );
+    assert_eq!(reply.status, 403);
+    // Override headers are never read: the request is what its method line
+    // says (the owner's own method table decides, never the header).
+    for header in [
+        "X-HTTP-Method-Override",
+        "X-HTTP-Method",
+        "X-Method-Override",
+    ] {
+        for (method, target, wanted, body, status) in [
+            ("GET", delete.as_str(), "DELETE", None, 405),
+            (
+                "GET",
+                "/api/set",
+                "POST",
+                Some(r#"{"content":"x","scope":"global"}"#),
+                405,
+            ),
+            (
+                "GET",
+                "/api/search",
+                "POST",
+                Some(r#"{"query":"alice"}"#),
+                405,
+            ),
+            ("POST", "/api/list", "DELETE", Some("{}"), 200),
+        ] {
+            let reply = server.request(
+                method,
+                target,
+                &[("Authorization", &writer), (header, wanted)],
+                body,
+            );
+            assert_eq!(
+                reply.status, status,
+                "{header}: {wanted} on {method} {target}: {}",
+                reply.body
+            );
+        }
+    }
+    // Desktop's side: a GET with a PUT override writes nothing to the vault.
+    let reply = server.request(
+        "GET",
+        "/api/v1/files?path=override.md",
+        &[
+            ("Authorization", &format!("Bearer {ADMIN}")),
+            ("X-HTTP-Method-Override", "PUT"),
+        ],
+        Some("# written?"),
+    );
+    assert_ne!(reply.status, 200, "{}", reply.body);
+    assert!(!root.join("vault/override.md").exists());
+    assert_eq!(server.terminate(), Some(0));
+    assert_eq!(memory_rows(&root), before, "nothing was written or deleted");
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +873,32 @@ fn tls_is_refused_with_the_memory_module() {
 }
 
 #[test]
+fn a_single_tls_field_is_refused_before_anything_is_created() {
+    // Review M1: either field alone means TLS, so the memory module refuses it
+    // before the store and the signing secret exist (not only at the bind).
+    for (label, args) in [
+        ("tls-key-only", ["--tls-key", "/nonexistent/key.pem"]),
+        ("tls-cert-only", ["--tls-cert", "/nonexistent/cert.pem"]),
+    ] {
+        let root = scratch(label);
+        refused(
+            &root,
+            &["--memory", args[0], args[1]],
+            &[],
+            "not served over TLS",
+        );
+        // The same through the environment, which asks for the module too.
+        let root = scratch(label);
+        refused(
+            &root,
+            &[args[0], args[1]],
+            &[("SYMDESK_SERVE_MEMORY", "true")],
+            "not served over TLS",
+        );
+    }
+}
+
+#[test]
 fn a_non_loopback_listener_without_the_module_is_unchanged() {
     // The control of the refusal above: the same address without the module
     // starts as before, and the memory paths are the ordinary not-found.
@@ -444,8 +920,9 @@ fn a_loopback_name_and_an_ipv6_loopback_are_accepted() {
         stream
             .write_all(
                 format!(
-                    "GET /api/status HTTP/1.1\r\nHost: {name}:{}\r\nConnection: close\r\n\r\n",
-                    server.port
+                    "GET /api/status HTTP/1.1\r\nHost: {name}:{}\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+                    server.port,
+                    jwt(SECRET, "reader")
                 )
                 .as_bytes(),
             )

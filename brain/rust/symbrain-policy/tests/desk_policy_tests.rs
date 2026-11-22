@@ -92,6 +92,21 @@ fn disabled_desk_exposes_nothing() {
 }
 
 #[test]
+fn paperless_import_requires_explicit_write_exposure() {
+    let tool = "import_paperless";
+    let live = [tool.to_string()];
+    for (cfg, exposed) in [
+        (desk_cfg(&[], &[]), false),
+        (desk_cfg(&[tool], &[]), true),
+        (desk_cfg(&[tool], &[tool]), false),
+    ] {
+        let report = evaluate(SERVER_DESK, &cfg, &live).expect("desk evaluates");
+        assert_eq!(desk_requires_write(&cfg), exposed, "worker write mode");
+        assert_eq!(report.exposed.contains(&live[0]), exposed, "tool exposure");
+    }
+}
+
+#[test]
 fn allowlist_exposes_only_named_tools_by_exposed_name() {
     let cfg = desk_cfg(&["desk_status", "desk_search", "desk_docs"], &[]);
     let report = evaluate(SERVER_DESK, &cfg, &live_child_tools()).expect("desk evaluates");
@@ -130,12 +145,13 @@ fn tools_deny_removes_an_allowlisted_tool_by_exposed_name() {
 
 #[test]
 fn names_outside_the_universe_are_default_denied_and_reported_unknown() {
-    let cfg = desk_cfg(&["desk_status", "import_paperless"], &[]);
+    let cfg = desk_cfg(&["desk_status", "unknown_allowed_tool"], &[]);
     let mut live = live_child_tools();
+    live.push("unknown_allowed_tool".to_string());
     live.push("mystery_tool".to_string());
     let report = evaluate(SERVER_DESK, &cfg, &live).expect("evaluates");
     assert_eq!(report.exposed, vec!["desk_status".to_string()]);
-    assert_eq!(report.verdict("import_paperless"), Verdict::Unknown);
+    assert_eq!(report.verdict("unknown_allowed_tool"), Verdict::Unknown);
     assert_eq!(report.verdict("mystery_tool"), Verdict::Unknown);
     assert!(report.unknown.contains(&"mystery_tool".to_string()));
 }
@@ -162,7 +178,7 @@ fn every_live_tool_lands_in_exactly_one_bucket() {
 
 #[test]
 fn write_class_classification_comes_from_the_universe() {
-    assert_eq!(DESK_TOOLS.len(), 65, "33 read + 32 write");
+    assert_eq!(DESK_TOOLS.len(), 66, "33 read + 33 write");
     assert_eq!(DESK_TOOLS_READ.len(), 33);
     for name in [
         "desk_status",
@@ -221,7 +237,10 @@ fn a_write_tool_removed_by_deny_does_not_require_allow_write() {
 
 #[test]
 fn write_tool_names_outside_the_universe_do_not_count() {
-    assert!(!desk_requires_write(&desk_cfg(&["import_paperless"], &[])));
+    assert!(!desk_requires_write(&desk_cfg(
+        &["unknown_allowed_tool"],
+        &[]
+    )));
 }
 
 #[test]
@@ -234,7 +253,7 @@ fn exposed_name_maps_only_the_vault_health_collision() {
 #[test]
 fn known_tools_reports_the_desk_universe_as_exposed_names() {
     let names = known_tools(SERVER_DESK);
-    assert_eq!(names.len(), 65);
+    assert_eq!(names.len(), 66);
     assert!(names.iter().any(|n| n == "desk_vault_health"));
     assert!(!names.iter().any(|n| n == "vault_health"));
 }

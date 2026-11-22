@@ -3,8 +3,8 @@
 //! catalogs, the declared additions, the recorded port fixture and the sealed
 //! desk universe fixture); it never builds Desktop.
 //!
-//! A Desktop catalog change fails here by design. The sealed fixture of group
-//! `desk-universe-oracle` is never edited (oracle-freeze rule: new behaviour gets a
+//! A Desktop catalog change fails here by design. A sealed desk universe
+//! fixture is never edited (oracle-freeze rule: new behaviour gets a
 //! new group). The fix is: (1) add a NEW oracle group with its own fixture file
 //! (copy the new universe into it, then seal it with `scripts/oracle-freeze`);
 //! (2) update `DESK_TOOLS`/`DESK_TOOLS_READ` in `symbrain-policy`; (3) point
@@ -24,9 +24,9 @@ use serde_json::Value;
 use symbrain_policy::{DESK_TOOLS, DESK_TOOLS_READ};
 
 /// Oracle-freeze group that seals the desk universe fixture read below.
-const DESK_UNIVERSE_GROUP: &str = "desk-universe-oracle";
+const DESK_UNIVERSE_GROUP: &str = "desk-universe-oracle-v2";
 /// The sealed fixture of `DESK_UNIVERSE_GROUP`, relative to `brain/`.
-const DESK_UNIVERSE_FIXTURE: &str = "rust/symbrain-policy/tests/fixtures/desk_universe.json";
+const DESK_UNIVERSE_FIXTURE: &str = "rust/symbrain-policy/tests/fixtures/desk_universe_v2.json";
 
 /// `brain/rust/symbrain-policy` -> repository root (the Desktop checkout).
 fn repo_root() -> PathBuf {

@@ -1,6 +1,6 @@
 # P8 — `symdesk serve --memory`
 
-Status: implemented on branch `umbau/p8-serve-memory` (local commits). Spec: `plan.md` P8, `k4-server.md`, `k1-memory.md`.
+Status: implemented on branch `umbau/p8-serve-memory` (local commits); security review findings I1-I3, M1-M4 closed by the `P8-fix` commits (section "Review fixes" below). Spec: `plan.md` P8, `k4-server.md`, `k1-memory.md`.
 Gate evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p8/`.
 
 ## What changed
@@ -16,7 +16,7 @@ Gate evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p8/`
   the peer for the owner's rate limiter) and forwards everything else untouched. Without `with_memory` the router is the
   recorded one: no gate, no route.
 * **`symdesk serve`:** `--memory` (declared as a flag addition in `cli-additions.json`, see `docs/rust-port/cli-additions.md`),
-  `SYMDESK_SERVE_MEMORY`, HA option `memory_enabled`; explicit flag > `memory_enabled: true` > environment > off. The module
+  `SYMDESK_SERVE_MEMORY`, HA option `memory_enabled`; explicit flag > boolean `memory_enabled` (`false` too) > environment > off. The module
   opens Desktop's embedded memory store (`symdesk_service::memory_store`, the file every embedded use shares) and builds the
   owner when the server starts.
 
@@ -36,14 +36,14 @@ Gate evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p8/`
 * **Eager open (deviation from `k4-server.md` §3 "lazily").** The store and the signing secret are created at start, only
   when the module is on. A newer-schema database or an unusable secret then fails `serve --memory` loudly before it listens
   instead of failing the first request, and with the module off nothing is opened or created at all (tested).
-* **Version.** The public status route reports the serving binary's version (`symdesk`'s), not `dev`; the differential
+* **Version.** The status route reports the serving binary's version (`symdesk`'s), not `dev`; the differential
   normalises it.
-* **Not added:** no new binary, no unauthenticated Desktop route (the memory owner's `GET /api/status` is the one public
-  memory route, as in `symbrain memory serve`), no CORS change, no TLS/LAN mode.
+* **Not added:** no new binary, no unauthenticated route (the mount's `GET /api/status` is authenticated, see I1), no CORS
+  change, no TLS/LAN mode.
 
 ## Tests
 
-* `crates/symdesk-cli/tests/serve_memory.rs` (13): module off (13 routes x GET/POST x three credentials equal the ordinary
+* `crates/symdesk-cli/tests/serve_memory.rs` (20 after the review fixes; the list below is the original 13 plus the fixes' tests in "Review fixes"): module off (13 routes x GET/POST x three credentials equal the ordinary
   404, nothing created), explicit `--memory=false` beats environment and options file, module on (status, auth failures,
   role matrix, write and read back), persisted secret (`0600`/`0700`, reused on restart), Desktop admin/worker/named-user
   tokens refused by the memory owner on all 12 protected routes, memory JWTs (reader, writer, one signed with the admin token
@@ -55,6 +55,21 @@ Gate evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/p8/`
   body modulo generated ids, wall-clock values and the version) and the rows both wrote equal.
 * `crates/symdesk-protocol` unit tests of the bind rule; `serve_cli` unit tests of `memory_enabled`; `tests/cli_additions.rs`
   for the flag additions.
+
+## Review fixes (P8-fix)
+
+Findings of `p8-review/review.md`, with the decision taken and the test that pins it (red before, green after; logs in
+`.../p8/fix-red/` and `fix-green/`).
+
+| Finding | Decision | Test |
+|---|---|---|
+| **I1** public `GET /api/status` in the mount | The mount requires memory authentication on it (repo rule: no unauthenticated self-host endpoint). Done in the mount gate: `memory_mount` calls `Server::require_status_authentication()` (a default-off switch in `symbrain-memory`; `symbrain memory serve` never calls it and keeps its public route, its oracle is unchanged). Without a valid JWT the owner's own `401` answers (any method, `HEAD` included); with one, the same body as the public route. Brain's sync client (`memory sync --remote`) calls only `/api/sync/changes|apply|relay`, so it is unaffected. This is the **one** declared difference to Brain. | `serve_memory`: `module_on_answers_...`, `desktop_credentials_are_refused_...` (status included), `head_never_returns_data_...`, `brains_sync_client_syncs_against_the_mount_...` (real `symbrain memory sync` pull, push, default run against `symdesk serve --memory`; the server log shows only `/api/sync/*` with 200). Differential: 7 `gated_like` steps (no/basic/garbage/wrong-key credential, POST, HEAD, `localhost` Host) must be 200 on Brain and exactly the mount's `/api/stats` answer for the same credential; `status-reader/-writer/-nobody/-head/-post` with a JWT must be byte-identical. `symbrain-memory` unit test `status_can_be_made_an_authenticated_route`. |
+| **I2** lost 128 bound | `memory_mount::MAX_CONCURRENT_REQUESTS = 128` permits (a semaphore); a memory request that finds none is answered with a `DropConnection` marker, which the front door (`serve`) turns into a connection closed without a byte, as `serve_until` drops a stream at 128 tasks. Desktop routes take no permit. The unit is the request, not the accept: the mount sees requests, and a connection serves one at a time, so a held request is a held connection. A connection that has sent no complete request head holds no permit; that case is the header-read timeout's. **Documented exception: the header-read timeout stays Desktop's shared 10 s** (Brain: 5 s). Reason: the timer runs while the request head is read, before the path is known, so it cannot differ per route on a shared listener (a different value needs a second listener), and the 10 s is the recorded setting of the document API (`HTTP_HEADER_READ_TIMEOUT`, which the HTTP-surface differential covers). D6 limits the module to loopback, so the wider slow-header window is open to processes on this machine only. The body-read timeout (30 s), the 1 MiB body limit and the rate limiter are Brain's and unchanged. | `symdesk-protocol` `memory_mount::tests::a_memory_request_over_the_bound_is_dropped_without_a_byte` (bound of one held by an authenticated body that never arrives: next memory request gets no byte, `/healthz` is served, the permit returns when the holder ends) and `the_bound_is_brains` (128). A process test at 129 is not possible from one loopback peer: the owner's rate limiter (burst 20 per peer) answers first. |
+| **I3** HA `false` lost to the environment | `HomeAssistantOptions.memory_enabled` is `Option<bool>`: `Some(false)` ends the chain, as `--memory=false` does. | `an_explicit_false_in_the_options_file_beats_the_environment` (red before: the server refused the `0.0.0.0` listener, i.e. started the module); unit `options_follow_go_json_decoding`. |
+| **M1** TLS preflight | Either `--tls-cert` or `--tls-key` counts as TLS in the pre-creation check, so a refused start leaves no database or secret. **Residual:** the preflight resolves a host name and the bind resolves it again; if the DNS answer changes in between, the memory store and secret are created before the post-bind `check_bind` refuses (nothing is accepted or announced). Not closed: it needs the listener bound before the store is opened, which reorders the shared startup. | `a_single_tls_field_is_refused_before_anything_is_created` (key only, cert only; flag and environment). |
+| **M2** committed SQLite sidecars | `seed.db-shm`/`seed.db-wal` removed (runtime residue of a read-only open; not in the sealed registry). The differential reads ids from a private copy of the seed, so the source tree is never opened. | `make -C brain oracle-freeze-check`; the tree has no sidecars after the process tests. |
+| **M3** HA wrong type | Kept (K4): a string/number/`null`/array `memory_enabled` is skipped like every other HA option, so it never turns the module on (fails closed); the decision then falls to the environment. | `a_wrong_typed_memory_option_is_skipped_...`, unit test. |
+| **M4** routing negatives | Exactness is pinned through the process: 23 lookalikes (prefix extension, subpaths, case, percent-encoding incl. `%2F`/`%00`, `;`) are Desktop's ordinary 404 for four credentials and three methods; dot-segment and double-slash spellings get Desktop's recorded 307 to the cleaned path and the cleaned path is authenticated again; `HEAD` on all 13 routes is 401 without a body, a Desktop bearer is refused on `HEAD`; `HEAD` on write routes is 403/405; `OPTIONS` is Brain's preflight; `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` change nothing and no row is written or deleted. | `lookalike_paths_never_reach_the_memory_owner`, `head_never_returns_data_or_skips_authentication`, `a_method_never_becomes_another_through_head_options_or_override_headers`. These pass before and after the fixes: they pin the reviewed source conclusion, not a bug. |
 
 ## Follow-ups
 

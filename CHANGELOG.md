@@ -11,7 +11,7 @@ Notable changes to this repository. The format follows
   plan P8) mounts Brain's memory HTTP API (the 13 `/api/status`, `/api/sync/*`, `/api/set`, ... paths) on the same
   listener, using the handler `symbrain memory serve` runs. The memory API keeps its own JWT authentication: Desktop's
   admin, worker and named-user tokens are not accepted on its paths and a memory JWT is not accepted on `/api/v1/*`.
-  It is served on a loopback listener only (decision D6): `serve` refuses to start with the module on when the listener
+  No memory route is public: `GET /api/status`, which `symbrain memory serve` answers without credentials, needs a memory JWT here. At most 128 memory requests are handled at once (Brain's bound). An explicit `memory_enabled: false` in the options file beats `SYMDESK_SERVE_MEMORY`, and a single `--tls-cert`/`--tls-key` is refused with the module on before anything is created. It is served on a loopback listener only (decision D6): `serve` refuses to start with the module on when the listener
   is not loopback or TLS is configured, before it creates a database or a signing secret. With the module off the
   recorded HTTP surface is byte-identical. `compose.yaml` gains the `memory` profile (`symdesk-server-memory`, host
   network, loopback). `symbrain-memory` exposes `http::Server::handle` generically over the request body and

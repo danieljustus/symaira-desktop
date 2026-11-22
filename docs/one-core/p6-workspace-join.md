@@ -53,6 +53,19 @@ Status: implemented on branch `umbau/p6-workspace-join` (local commits). Spec: `
   `[workspace.package]`, the 19 internal pins (`path = "brain/rust/..."`) and the Brain entries of the root
   `Cargo.lock`; the group `brain`/`desktop` split is kept.
 
+## Feature unification found by the join: `ureq/gzip`
+
+`symdesk-ingest` enables `ureq`'s `gzip` feature; Brain's crates do not. Under the root workspace
+(`cargo test --workspace`), Cargo unifies it into the one `ureq` that `symbrain-cli` links, so `ureq` inflates a gzip body
+itself and strips `Content-Encoding`. Brain's sync client (`memory_cli/sync_net.rs`) expects the raw body and maps flate2's
+errors; the frozen replay case `net_gzip_invalid` then saw `gzip decompression failed: invalid gzip header` instead of the
+recorded `gzip: invalid header` (third difference in `memory_sync_replay`, next to the two kiri cases).
+The client now maps ureq's decoder text to the feature-off text (`decoder_failure`), so the bytes are the same with the
+feature on or off. Both modes are replayed by existing gates: `cargo test --workspace` (feature on) and
+`make -C brain rust-check` (`-p <Brain crates>`, feature off; `cargo tree -p symbrain-cli -e features -i ureq` shows no
+`gzip`). The shipped `symbrain` (`cargo build -p symbrain-cli`) is built feature-off, as before. `ureq` with the `gzip`
+feature is not a Desktop behaviour change.
+
 ## Not touched
 
 `testdata/port/**`, `crates/*/tests/data`, `brain/scripts/oracle-freeze/**`, `brain/migration/**`, every sealed

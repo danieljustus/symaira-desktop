@@ -451,7 +451,7 @@ impl Reply {
                             },
                             std::io::ErrorKind::UnexpectedEof => "unexpected EOF".to_owned(),
                             _ if Instant::now() >= deadline => "context deadline exceeded".to_owned(),
-                            _ => error.to_string(),
+                            _ => decoder_failure(&error.to_string()),
                         });
                         break;
                     }
@@ -475,6 +475,24 @@ impl Reply {
     }
 }
 
+/// ureq's own `gzip` feature is enabled by other workspace members (`symdesk-ingest`), and
+/// Cargo unifies it into every build that contains both. The body is then inflated inside
+/// `ureq` (the `Content-Encoding` header is stripped, so [`inflate`] never runs) and a bad
+/// stream surfaces as `gzip decompression failed: <flate2 text>` from the body reader. Map
+/// that to the text the feature-off path produces, so the bytes do not depend on the mode.
+fn decoder_failure(text: &str) -> String {
+    text.strip_prefix("gzip decompression failed: ")
+        .map_or_else(|| text.to_owned(), gzip_failure)
+}
+
+fn gzip_failure(text: &str) -> String {
+    if text.contains("invalid gzip header") {
+        "gzip: invalid header".to_owned()
+    } else {
+        text.to_owned()
+    }
+}
+
 /// Go's transparent gzip body: the inflated bytes read before a failure.
 fn inflate(raw: &[u8]) -> (Vec<u8>, Option<String>) {
     let mut out = Vec::new();
@@ -485,14 +503,7 @@ fn inflate(raw: &[u8]) -> (Vec<u8>, Option<String>) {
             let message = match error.kind() {
                 std::io::ErrorKind::UnexpectedEof => "unexpected EOF".to_owned(),
                 _ if out.is_empty() && raw.len() < 2 => "EOF".to_owned(),
-                _ => {
-                    let text = error.to_string();
-                    if text.contains("invalid gzip header") {
-                        "gzip: invalid header".to_owned()
-                    } else {
-                        text
-                    }
-                }
+                _ => gzip_failure(&error.to_string()),
             };
             (out, Some(message))
         }

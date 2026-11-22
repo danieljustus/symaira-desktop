@@ -8,7 +8,7 @@ use symdesk_service::memory_port::EMBEDDED_COMPILED;
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -30,6 +30,7 @@ impl Sandbox {
             std::process::id()
         ));
         fs::create_dir_all(root.join("bin")).expect("empty PATH dir");
+        fs::create_dir_all(root.join("tmp")).expect("temp dir");
         Self { root }
     }
 
@@ -39,6 +40,12 @@ impl Sandbox {
     }
 
     fn run(&self, memory: Option<&str>, args: &[&str]) -> Output {
+        self.run_with_tmp(memory, args, &self.root.join("tmp"))
+    }
+
+    /// `run` with `TMPDIR` pointing at `tmp`: where the status puts its private
+    /// snapshot of an existing database.
+    fn run_with_tmp(&self, memory: Option<&str>, args: &[&str], tmp: &Path) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_symdesk"));
         command
             .current_dir(&self.root)
@@ -51,6 +58,7 @@ impl Sandbox {
             .env("TZ", "UTC")
             .env("LANG", "C")
             .env("LC_ALL", "C")
+            .env("TMPDIR", tmp)
             .env("PATH", self.root.join("bin"));
         // `isolated_env` pins `process`; `None` is the product default.
         match memory {
@@ -394,4 +402,59 @@ fn the_root_help_lists_memory_between_meeting_and_recipe() {
         .expect("memory is listed");
     assert!(lines[at - 1].starts_with("  meeting "), "{text}");
     assert!(lines[at + 1].starts_with("  recipe "), "{text}");
+}
+
+/// The status reads an existing database through a private copy under
+/// `TMPDIR`: the JSON says so (`schema_check`), the copy is gone afterwards,
+/// and the user's files are as they were (names, bytes).
+#[test]
+fn the_status_copy_lives_under_tmpdir_and_is_removed() {
+    if !EMBEDDED_COMPILED {
+        return;
+    }
+    let sandbox = Sandbox::new("tmpdir");
+    seed_store(&sandbox);
+    let before = database_fingerprint(&sandbox);
+    let json = sandbox.json(None);
+    assert_eq!(json["schema_state"], "current");
+    assert_eq!(json["schema_check"], "read");
+    assert_eq!(
+        fs::read_dir(sandbox.root.join("tmp")).expect("tmp").count(),
+        0,
+        "the private copy is removed"
+    );
+    assert_eq!(database_fingerprint(&sandbox), before);
+    // Without a database nothing was looked at.
+    let empty = Sandbox::new("tmpdir-absent");
+    assert_eq!(empty.json(None)["schema_check"], Value::Null);
+}
+
+/// `TMPDIR` is honoured: pointing it where no private directory can be made
+/// gives the conservative `copy_unreadable`, naming that directory, with exit
+/// 0 and the database untouched.
+#[test]
+fn an_unusable_tmpdir_is_a_conservative_unchecked_naming_it() {
+    if !EMBEDDED_COMPILED {
+        return;
+    }
+    let sandbox = Sandbox::new("tmpdir-bad");
+    seed_store(&sandbox);
+    let before = database_fingerprint(&sandbox);
+    let nowhere = sandbox.root.join("no-such-temp-dir");
+    let output = sandbox.run_with_tmp(None, &["memory", "status", "--json"], &nowhere);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let json: Value = serde_json::from_slice(&output.stdout).expect("one JSON document");
+    assert_eq!(json["schema_state"], "unchecked");
+    assert_eq!(json["schema_check"], "copy_unreadable");
+    assert_eq!(json["schema_action"], "refuse");
+    let error = json["embedded_error"].as_str().expect("reason");
+    assert!(
+        error.contains("no-such-temp-dir") && error.contains("may still open it"),
+        "{error}"
+    );
+    assert!(!nowhere.exists(), "status creates no temp directory tree");
+    assert_eq!(database_fingerprint(&sandbox), before);
+    let text = stdout(&sandbox.run_with_tmp(None, &["memory", "status"], &nowhere));
+    assert!(text.contains("schema: unchecked\n"), "{text}");
+    assert!(text.contains("schema check: copy_unreadable\n"), "{text}");
 }

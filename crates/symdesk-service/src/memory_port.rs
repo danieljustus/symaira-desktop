@@ -321,6 +321,10 @@ pub struct DatabaseView {
     /// Why the file itself is unusable (newer schema, unreadable file,
     /// metadata failure).
     pub error: Option<String>,
+    /// How the write-free look got on (`read`, `too_large`,
+    /// `changed_during_check`, `not_readable`, `copy_unreadable`); `None` when
+    /// no look was taken or the file does not exist.
+    pub check: Option<&'static str>,
 }
 
 impl DatabaseView {
@@ -336,6 +340,7 @@ impl DatabaseView {
                 "not_compiled"
             },
             error: None,
+            check: None,
         }
     }
 }
@@ -348,6 +353,7 @@ impl From<&crate::memory_store::OpenPlan> for DatabaseView {
             exists: plan.exists,
             state: plan.state,
             error: plan.state_error.clone(),
+            check: plan.check.map(crate::memory_store::SchemaCheck::as_str),
         }
     }
 }
@@ -600,11 +606,23 @@ pub struct MemoryStatus {
     pub database_path: Option<String>,
     /// Whether that file exists; `null` when it could not be inspected.
     pub database_exists: Option<bool>,
-    /// `not_compiled`, `unchecked` (the file could not be inspected, or not
-    /// without writing; see [`status_at`]), `absent`,
+    /// `not_compiled`, `unchecked` (the file could not be inspected; see
+    /// `schema_check` and [`status_at`]), `absent`,
     /// `current`, `older` (the first memory command migrates it forward),
     /// `newer` (written by a newer Brain; refused) or `unreadable`.
     pub schema_state: &'static str,
+    /// How the look at the file got on, the reason behind `schema_state`:
+    /// `read` (a private snapshot was taken and its schema read), `too_large`
+    /// (database plus `-wal` above the size limit, nothing was copied),
+    /// `changed_during_check` (the files kept changing, a writer is busy),
+    /// `not_readable` (permissions or metadata of the original),
+    /// `copy_unreadable` (the private copy could not be made or opened).
+    /// `too_large`, `changed_during_check` and `copy_unreadable` mean the look
+    /// could not be done without changing something, not that the database is
+    /// broken: a real memory command may still open it. `null` when no file
+    /// was looked at (absent, `process` mode's real selection, no embedded
+    /// backend).
+    pub schema_check: Option<&'static str>,
     /// What the next command does to the database schema: `none`,
     /// `migrate_on_first_use` (an older database is updated by the first
     /// command that opens it) or `refuse` (the open is refused and the file is
@@ -633,15 +651,20 @@ pub struct MemoryStatus {
 /// reports that open's own error, so the *text* of such a failure differs
 /// while the outcome is the same.
 ///
-/// It performs no write of any kind: no database, directory, `-wal` or `-shm`
-/// file is created, changed, removed or `chmod`ed, whatever WAL files exist
-/// (`memory_store::choose_probe` gives the per-state proof). Where the schema
-/// cannot be read without writing (a `-wal` without its `-shm`, an empty
-/// database file with a `-wal`) nothing is opened: `schema_state` is
-/// `unchecked` with the reason, and the prediction is conservative (`refuse`),
-/// although the next command may open that database. The only other work is the
-/// existing `symmemory version --json` probe when the process backend is
-/// considered or `process_tool` is looked up.
+/// It performs no write of any kind and never opens the user's database with
+/// SQLite: no database, directory, `-wal` or `-shm` file is created, changed,
+/// removed, locked or `chmod`ed, whatever WAL files exist and whatever else
+/// this process or another has open. The schema is read from a private
+/// snapshot: the database and its `-wal` are copied with plain reads into a
+/// `0700` directory under the process temp directory (`TMPDIR`; as much space
+/// as the files take, at most `memory_store::SNAPSHOT_MAX_BYTES`), only that
+/// copy is opened, and the directory is removed again (`memory_store::look`).
+/// Where no consistent snapshot can be had (too large, a writer keeps changing
+/// the files, the copy cannot be made) `schema_state` is `unchecked` with
+/// `schema_check` naming the reason, and the prediction is conservative
+/// (`refuse`), although the next command may open that database. The only other
+/// work is the existing `symmemory version --json` probe when the process
+/// backend is considered or `process_tool` is looked up.
 ///
 /// Residual: this is a prediction. If the database changes between this call
 /// and the next command (an update from Brain, a permission change), the
@@ -676,6 +699,7 @@ pub fn status_at(mode: Mode, resolver: &Resolver, database: Option<PathBuf>) -> 
         database_path: selection.database.path,
         database_exists: selection.database.exists,
         schema_state: selection.database.state,
+        schema_check: selection.database.check,
         schema_action: selection.schema_action.as_str(),
         embedded_error,
         process_tool,

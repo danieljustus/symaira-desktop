@@ -12,10 +12,13 @@
 //! same selection routine, stopped before the open
 //! (`memory_port::predict_detailed`). The command performs no write (no schema
 //! migration, no `chmod`, no file created, removed or changed: database, `-wal`,
-//! `-shm` or directory), so the app can call it whenever Discover opens; where
-//! the schema cannot be read without writing it opens nothing and reports
-//! `unchecked`. The prediction shares the existence check, Brain's own
-//! directory rule and the schema refusals with the real selection and adds a
+//! `-shm` or directory) and never opens the user's database with SQLite, so the
+//! app can call it whenever Discover opens: it reads the schema from a private
+//! snapshot copy of the database and its `-wal` (plain reads, a `0700` directory
+//! under `TMPDIR`, removed afterwards, at most 512 MiB), and where no snapshot
+//! can be had it reports `unchecked` with a `schema_check` reason. The
+//! prediction shares the existence check, Brain's own directory rule and the
+//! schema refusals with the real selection and adds a
 //! permission-based prediction of the write access Brain's open needs
 //! (`memory_store::plan_open`); `schema_action` says what the first command
 //! will do to the schema. If the database changes before that command, the
@@ -247,6 +250,9 @@ fn render_text(status: &MemoryStatus) -> String {
         (None, _) => out.push_str("database: none (no embedded backend in this build)\n"),
     }
     out.push_str(&format!("schema: {}\n", status.schema_state));
+    if let Some(check) = status.schema_check {
+        out.push_str(&format!("schema check: {check}\n"));
+    }
     if status.schema_action != "none" {
         out.push_str(&format!("schema action: {}\n", status.schema_action));
     }

@@ -84,7 +84,7 @@ fn with_tool(bin: &Path) {
 }
 
 /// One entry of [`fingerprint`].
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Entry {
     path: String,
     kind: &'static str,
@@ -349,14 +349,16 @@ fn brain_open_succeeds(root: &Path, database: &Path) -> bool {
     opened
 }
 
-/// `unchecked` because the look would have had to write (not because the file's
-/// metadata failed): see `memory_store::choose_probe`.
+/// `unchecked` because no consistent private snapshot could be had (too large,
+/// a busy writer, no copy), not because the file's metadata or permissions
+/// failed: see `memory_store::look`. A command may open such a database.
 fn is_conservative_unchecked(status: &MemoryStatus) -> bool {
     status.schema_state == "unchecked"
         && status.database_exists == Some(true)
-        && status.embedded_error.as_deref().is_some_and(|error| {
-            error.contains("without writing") || error.contains("could delete")
-        })
+        && matches!(
+            status.schema_check,
+            Some("too_large" | "changed_during_check" | "copy_unreadable")
+        )
 }
 
 /// One mode's status: write-free on the fixture, then checked against the real
@@ -473,9 +475,11 @@ fn the_report_names_its_fields_in_snake_case() {
             "process_tool",
             "reason",
             "schema_action",
+            "schema_check",
             "schema_state"
         ]
     );
+    assert_eq!(value["schema_check"], serde_json::Value::Null);
     assert_eq!(value["mode"], "auto");
     assert_eq!(value["schema_action"], "none");
     let _ = fs::remove_dir_all(&root);
@@ -634,6 +638,11 @@ fn a_file_that_is_not_a_database_is_unreadable() {
     assert_eq!(status.schema_state, "unreadable");
     assert_eq!(status.schema_action, "refuse");
     assert_eq!(status.database_exists, Some(true));
+    assert_eq!(
+        status.schema_check,
+        Some("read"),
+        "the copy was read: {status:?}"
+    );
     assert_eq!(status.backend, "none");
     assert!(
         status
@@ -679,6 +688,7 @@ fn a_metadata_error_is_reported_as_unchecked_not_as_absent() {
     let none = status_and_select(Mode::Auto, &root.join("none"), &database);
     assert_eq!(none.database_exists, None, "unknown, not false");
     assert_eq!(none.schema_state, "unchecked");
+    assert_eq!(none.schema_check, Some("not_readable"), "{none:?}");
     assert_eq!(none.schema_action, "refuse");
     assert_eq!(none.backend, "none");
     let reason = none.reason.expect("reason");
@@ -951,13 +961,11 @@ fn real_selection_on_copy(
 /// the previous probe (a plain read-only connection whenever one sibling
 /// existed): it created the missing `-shm`/`-wal` and touched shared memory.
 ///
-/// * `-wal` only: SQLite cannot read it without creating `-shm`, so status
-///   does not open it and reports `unchecked` (conservative: Brain's open
-///   would succeed).
-/// * `-shm` only: read as `immutable` (no log exists to miss); no `-wal` is
-///   created, which a plain read-only connection would do.
-/// * both: read with `readonly_shm=1`; an older schema that only the log holds
-///   is seen.
+/// * `-wal` only: the snapshot copy holds the log and SQLite rebuilds the index
+///   there, so the state a command would find is read exactly (the change only
+///   the log holds is seen), not guessed.
+/// * `-shm` only: only the main file is copied (the `-shm` never is).
+/// * both: as `-wal` only; the `-shm` is neither read nor mapped.
 #[cfg(feature = "embedded-memory")]
 #[test]
 fn every_wal_sibling_state_is_inspected_without_a_single_write() {
@@ -970,33 +978,19 @@ fn every_wal_sibling_state_is_inspected_without_a_single_write() {
                 let status = status_and_select(mode, &root.join("none"), &database);
                 let label = format!("{siblings:?} older={older} {mode:?}: {status:?}");
                 assert_eq!(status.database_exists, Some(true), "{label}");
-                match siblings {
-                    Siblings::WalOnly => {
-                        assert_eq!(status.schema_state, "unchecked", "{label}");
-                        assert_eq!(status.schema_action, "refuse", "{label}");
-                        assert!(
-                            status
-                                .embedded_error
-                                .as_deref()
-                                .is_some_and(|error| error.contains("without writing")),
-                            "{label}"
-                        );
-                    }
-                    Siblings::ShmOnly | Siblings::Both => {
-                        let expected = if older { "older" } else { "current" };
-                        assert_eq!(status.schema_state, expected, "{label}");
-                        assert_eq!(status.backend, "embedded", "{label}");
-                        assert_eq!(
-                            status.schema_action,
-                            if older {
-                                "migrate_on_first_use"
-                            } else {
-                                "none"
-                            },
-                            "{label}"
-                        );
-                    }
-                }
+                assert_eq!(status.schema_check, Some("read"), "{label}");
+                let expected = if older { "older" } else { "current" };
+                assert_eq!(status.schema_state, expected, "{label}");
+                assert_eq!(status.backend, "embedded", "{label}");
+                assert_eq!(
+                    status.schema_action,
+                    if older {
+                        "migrate_on_first_use"
+                    } else {
+                        "none"
+                    },
+                    "{label}"
+                );
             }
             assert_eq!(
                 listing(&root),
@@ -1004,11 +998,6 @@ fn every_wal_sibling_state_is_inspected_without_a_single_write() {
                 "{siblings:?}: no file added or removed"
             );
             assert_eq!(fingerprint(&root), before, "{siblings:?} older={older}");
-            if siblings == Siblings::WalOnly {
-                // The conservative answer: the real open proceeds (it creates -shm).
-                let (backend, error) = real_selection_on_copy(&root, &database, Mode::Auto);
-                assert_eq!((backend, error), ("embedded", None), "{older}");
-            }
             cleanup(&root);
         }
     }
@@ -1036,6 +1025,7 @@ fn a_database_held_open_by_a_live_writer_is_inspected_without_a_write() {
                 ("embedded", if older { "older" } else { "current" }),
                 "{status:?}"
             );
+            assert_eq!(status.schema_check, Some("read"), "{status:?}");
             assert_eq!(
                 status.schema_action,
                 if older {
@@ -1117,59 +1107,261 @@ fn spawn_live_writer(database: &Path, older: bool) -> std::process::Child {
     child
 }
 
-/// The same process holding the database through the store cache: a probe
-/// would share that handle's `-shm` mapping, so status does not open it.
+/// P4-fix5 R3-I-1 (a): a `symbrain_memory::Store` that this very process opened
+/// directly (not through `memory_store::open`, so no registry knows it) is live:
+/// `-wal` and `-shm` exist, and SQLite keeps one shared-memory mapping per
+/// process and file. Status must not touch any of it, whatever the schema state
+/// the live store has left in the log.
 #[cfg(feature = "embedded-memory")]
 #[test]
-fn a_database_this_process_holds_open_is_not_probed() {
-    let root = scratch("held-here");
-    let database = root.join("memory.db");
-    create_database_uncached(&database);
-    let held = symdesk_service::memory_store::open(&database).expect("cached open");
-    assert!(with_suffix(&database, "-shm").exists());
-    let before = fingerprint(&root);
-    let status = status_at(
-        Mode::Auto,
-        &resolver(&root.join("none")),
-        Some(database.clone()),
-    );
-    assert_eq!(status.schema_state, "unchecked", "{status:?}");
-    assert!(
-        status
-            .embedded_error
-            .as_deref()
-            .is_some_and(|error| error.contains("holds it open")),
-        "{status:?}"
-    );
-    assert_eq!(fingerprint(&root), before, "not a byte of -shm changed");
-    drop(held);
-    cleanup(&root);
+fn a_store_this_process_opened_directly_is_inspected_without_a_write() {
+    for older in [false, true] {
+        let root = scratch("direct-store");
+        let database = root.join("memory.db");
+        let store = symbrain_memory::Store::open(&database).expect("direct open");
+        store
+            .ensure_entity("Ada", "person", "test")
+            .expect("a write, so the log holds frames");
+        if older {
+            make_older(&database);
+        }
+        assert!(with_suffix(&database, "-wal").exists() && with_suffix(&database, "-shm").exists());
+        let names = listing(&root);
+        let before = fingerprint(&root);
+        let status = status_and_select(Mode::Auto, &root.join("none"), &database);
+        assert_eq!(
+            (status.backend, status.schema_state),
+            ("embedded", if older { "older" } else { "current" }),
+            "{status:?}"
+        );
+        assert_eq!(listing(&root), names);
+        assert_eq!(fingerprint(&root), before, "older={older}");
+        drop(store);
+        cleanup(&root);
+    }
 }
 
-/// An empty main file with a `-wal` is not opened: SQLite deletes such a log
-/// (`pagerOpenWalIfPresent`), so the status reports `unchecked`.
+/// P4-fix5 R3-I-1 (b): the store this process holds through
+/// `memory_store::open`, probed through a spelling of the same file that is not
+/// literally the path it was opened with (`dir/sub/../memory.db`, and a
+/// relative one). The status must not depend on recognising the file.
 #[cfg(feature = "embedded-memory")]
 #[test]
-fn an_empty_database_file_with_a_log_is_not_opened() {
+fn a_store_opened_through_memory_store_is_inspected_without_a_write_through_any_spelling() {
+    for older in [false, true] {
+        let root = scratch("alias-store");
+        fs::create_dir(root.join("sub")).expect("sub");
+        let database = root.join("memory.db");
+        let held = symdesk_service::memory_store::open(&database).expect("cached open");
+        held.ensure_entity("Ada", "person", "test")
+            .expect("a write, so the log holds frames");
+        if older {
+            make_older(&database);
+        }
+        let names = listing(&root);
+        let before = fingerprint(&root);
+        let lexical = root.join("sub").join("..").join("memory.db");
+        assert_ne!(lexical, database, "a different spelling of the same file");
+        for spelling in [lexical.clone(), database.clone()] {
+            let status = status_at(
+                Mode::Auto,
+                &resolver(&root.join("none")),
+                Some(spelling.clone()),
+            );
+            assert_eq!(
+                status.schema_state,
+                if older { "older" } else { "current" },
+                "{spelling:?}: {status:?}"
+            );
+            assert_eq!(listing(&root), names, "{spelling:?}");
+            assert_eq!(fingerprint(&root), before, "{spelling:?} older={older}");
+        }
+        drop(held);
+        cleanup(&root);
+    }
+}
+
+/// An empty main file with a `-wal` (SQLite deletes such a log when it opens the
+/// pair): status leaves the pair as it is, and reads what a command would find.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn an_empty_database_file_with_a_log_is_inspected_without_touching_the_log() {
     let root = scratch("empty-with-log");
     let database = root.join("memory.db");
     fs::write(&database, b"").expect("empty file");
     fs::write(with_suffix(&database, "-wal"), b"log bytes").expect("log");
     let before = fingerprint(&root);
     let status = status_and_select(Mode::Auto, &root.join("none"), &database);
-    assert_eq!(status.schema_state, "unchecked", "{status:?}");
-    assert!(
-        status
-            .embedded_error
-            .as_deref()
-            .is_some_and(|error| error.contains("could delete")),
-        "{status:?}"
-    );
+    assert_eq!(status.schema_state, "older", "nothing recorded: {status:?}");
+    assert_eq!(status.schema_check, Some("read"), "{status:?}");
     assert_eq!(
         fingerprint(&root),
         before,
         "the -wal is still there, unchanged"
     );
+    cleanup(&root);
+}
+
+/// The writer half of the removal loops: a separate process that, on every `go`
+/// line, opens the store, writes and closes it again (the close checkpoints and
+/// removes `-wal` and `-shm`), or, with `free`, does that without waiting.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn cycling_writer_child() {
+    use std::io::{BufRead, Write};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let Ok(spec) = std::env::var("SYMDESK_STATUS_CYCLER") else {
+        return;
+    };
+    let (kind, database) = spec.split_once(':').expect("spec");
+    let database = PathBuf::from(database);
+    let cycle = |round: usize| {
+        let store = symbrain_memory::Store::open(&database).expect("writer open");
+        store
+            .ensure_entity(&format!("Ada {round}"), "person", "test")
+            .expect("write");
+    };
+    if kind == "free" {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        std::thread::spawn(move || {
+            let mut sink = String::new();
+            let _ = std::io::stdin().lock().read_line(&mut sink);
+            flag.store(true, Ordering::SeqCst);
+        });
+        println!("CYCLER-READY");
+        std::io::stdout().flush().expect("flush");
+        let mut round = 0;
+        while !stop.load(Ordering::SeqCst) {
+            cycle(round);
+            round += 1;
+        }
+        return;
+    }
+    println!("CYCLER-READY");
+    std::io::stdout().flush().expect("flush");
+    for (round, line) in std::io::stdin().lock().lines().enumerate() {
+        if line.expect("line") != "go" {
+            break;
+        }
+        cycle(round);
+        println!("CYCLER-REMOVED");
+        std::io::stdout().flush().expect("flush");
+    }
+}
+
+#[cfg(feature = "embedded-memory")]
+fn spawn_cycling_writer(database: &Path, kind: &str) -> std::process::Child {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "cycling_writer_child",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(
+            "SYMDESK_STATUS_CYCLER",
+            format!("{kind}:{}", database.display()),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn writer");
+    let mut lines = BufReader::new(child.stdout.as_mut().expect("stdout")).lines();
+    loop {
+        let line = lines.next().expect("writer output").expect("line");
+        if line.contains("CYCLER-READY") {
+            break;
+        }
+    }
+    drop(lines);
+    child
+}
+
+/// P4-fix5 R3-I-2, as far as it can be driven without a seam: a writer in
+/// another process opens, writes and closes the store over and over (each close
+/// checkpoints and removes `-wal`/`-shm`). Whenever the writer is in its removed
+/// phase, status must find exactly the files the writer left and create none of
+/// them again, and must report what is recorded.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn status_in_the_removed_phase_of_a_cycling_writer_creates_no_log() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let root = scratch("cycler-acked");
+    let database = root.join("memory.db");
+    create_database_uncached(&database);
+    let mut child = spawn_cycling_writer(&database, "acked");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut lines = BufReader::new(child.stdout.as_mut().expect("stdout")).lines();
+    for round in 0..25 {
+        writeln!(stdin, "go").expect("go");
+        stdin.flush().expect("flush");
+        loop {
+            let line = lines.next().expect("writer output").expect("line");
+            if line.contains("CYCLER-REMOVED") {
+                break;
+            }
+        }
+        let names = listing(&root);
+        assert_eq!(
+            names,
+            ["memory.db"],
+            "round {round}: the writer's close removed both"
+        );
+        let before = fingerprint(&root);
+        let status = status_at(
+            Mode::Auto,
+            &resolver(&root.join("none")),
+            Some(database.clone()),
+        );
+        assert_eq!(status.schema_state, "current", "round {round}: {status:?}");
+        assert_eq!(listing(&root), names, "round {round}: no -wal/-shm created");
+        assert_eq!(fingerprint(&root), before, "round {round}");
+    }
+    drop(stdin);
+    drop(lines);
+    assert!(child.wait().expect("writer exit").success());
+    cleanup(&root);
+}
+
+/// The same writer without any handshake, so status runs while the files are
+/// being created and removed under it. Whatever it reports, the files it leaves
+/// behind are the writer's alone: after the writer's clean close nothing but the
+/// database remains (a probe that had created a `-wal` would have left it).
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn status_next_to_a_free_running_cycling_writer_leaves_no_file_behind() {
+    use std::io::Write;
+
+    let root = scratch("cycler-free");
+    let database = root.join("memory.db");
+    create_database_uncached(&database);
+    let mut child = spawn_cycling_writer(&database, "free");
+    for _ in 0..150 {
+        let status = status_at(
+            Mode::Auto,
+            &resolver(&root.join("none")),
+            Some(database.clone()),
+        );
+        let allowed = matches!(
+            (status.schema_state, status.schema_check),
+            ("current", Some("read")) | ("unchecked", Some("changed_during_check"))
+        );
+        assert!(allowed, "{status:?}");
+    }
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(stdin, "stop").expect("stop");
+    drop(stdin);
+    assert!(child.wait().expect("writer exit").success());
+    assert_eq!(listing(&root), ["memory.db"], "only the writer's database");
     cleanup(&root);
 }
 
@@ -1282,6 +1474,374 @@ fn a_read_only_directory_without_writable_wal_files_is_predicted_as_refused() {
             "{status:?}"
         );
         drop(restore);
+        cleanup(&root);
+    }
+}
+
+/// Status under the test seams of the write-free look (`memory_store::ProbeHooks`).
+#[cfg(feature = "embedded-memory")]
+fn status_with(
+    hooks: symdesk_service::memory_store::ProbeHooks,
+    root: &Path,
+    database: &Path,
+) -> MemoryStatus {
+    symdesk_service::memory_store::with_probe_hooks(hooks, || {
+        status_at(
+            Mode::Auto,
+            &resolver(&root.join("none")),
+            Some(database.to_path_buf()),
+        )
+    })
+}
+
+/// A hook that records every stage it sees: `(attempt, "measured" | "copied")`,
+/// and for each copy the private directory, its mode and what it holds.
+#[cfg(feature = "embedded-memory")]
+type Seen = std::rc::Rc<std::cell::RefCell<Vec<(u8, &'static str)>>>;
+
+#[cfg(feature = "embedded-memory")]
+#[derive(Clone, Debug)]
+struct SnapshotDir {
+    path: PathBuf,
+    mode: u32,
+    names: Vec<String>,
+}
+
+/// P4-fix5 R3-I-2, deterministic: the writer closes (checkpoint, then the close
+/// removes `-wal` and `-shm`) in the window between the status measuring the
+/// files and reading them, either as a crash-like removal or as a real
+/// checkpoint. The status must not create any file in the user's directory (the
+/// old probe had SQLite open the log with `CREATE` right there), must find the
+/// files as the writer left them, and must still report what is recorded.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_log_that_disappears_while_status_runs_is_not_recreated() {
+    use std::{cell::RefCell, rc::Rc};
+    use symdesk_service::memory_store::{ProbeHooks, Stage};
+
+    for how in ["removed", "checkpointed"] {
+        let (root, database) = if how == "removed" {
+            sibling_fixture("log-race", Siblings::Both, false)
+        } else {
+            let root = scratch("log-race-live");
+            let database = root.join("memory.db");
+            create_database_uncached(&database);
+            (root, database)
+        };
+        let writer = RefCell::new((how == "checkpointed").then(|| live_writer(&database, false)));
+        assert!(with_suffix(&database, "-wal").exists(), "{how}");
+        let after_hook: Rc<RefCell<Option<Vec<Entry>>>> = Rc::default();
+        let (hook_root, hook_database, captured) =
+            (root.clone(), database.clone(), Rc::clone(&after_hook));
+        let hooks = ProbeHooks {
+            on_stage: Some(Box::new(move |stage| {
+                if let Stage::Measured { attempt: 0 } = stage {
+                    if let Some(writer) = writer.borrow_mut().take() {
+                        writer
+                            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                            .expect("checkpoint");
+                        drop(writer);
+                    } else {
+                        fs::remove_file(with_suffix(&hook_database, "-wal")).expect("rm -wal");
+                        fs::remove_file(with_suffix(&hook_database, "-shm")).expect("rm -shm");
+                    }
+                    *captured.borrow_mut() = Some(fingerprint(&hook_root));
+                }
+            })),
+            ..ProbeHooks::default()
+        };
+        let status = status_with(hooks, &root, &database);
+        let expected = after_hook.borrow().clone().expect("the hook ran");
+        assert_eq!(
+            fingerprint(&root),
+            expected,
+            "{how}: status left the directory as the writer's close left it"
+        );
+        let names = listing(&root);
+        assert!(
+            !names.iter().any(|name| name.ends_with("-wal")),
+            "{how}: no -wal was created: {names:?}"
+        );
+        assert_eq!(status.schema_check, Some("read"), "{how}: {status:?}");
+        assert_eq!(status.schema_state, "current", "{how}: {status:?}");
+        cleanup(&root);
+    }
+}
+
+/// The private snapshot directory: `0700`, directly under the chosen parent,
+/// holding the database and the `-wal` but never the `-shm`, and gone when the
+/// look is over, on success and on every failure path.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn the_snapshot_directory_is_private_holds_no_shm_and_is_removed() {
+    use std::{cell::RefCell, rc::Rc};
+    use symdesk_service::memory_store::{ProbeHooks, Stage};
+
+    let (root, database) = sibling_fixture("snapshot-dir", Siblings::Both, false);
+    let parent = scratch("snapshot-parent");
+    let seen: Rc<RefCell<Vec<SnapshotDir>>> = Rc::default();
+    let recorder = Rc::clone(&seen);
+    let hooks = ProbeHooks {
+        temp_parent: Some(parent.clone()),
+        on_stage: Some(Box::new(move |stage| {
+            if let Stage::Copied { directory, .. } = stage {
+                recorder.borrow_mut().push(SnapshotDir {
+                    path: directory.to_path_buf(),
+                    mode: fs::metadata(directory).expect("stat").mode() & 0o7777,
+                    names: listing(directory),
+                });
+            }
+        })),
+        ..ProbeHooks::default()
+    };
+    let before = fingerprint(&root);
+    let status = status_with(hooks, &root, &database);
+    assert_eq!(status.schema_check, Some("read"), "{status:?}");
+    assert_eq!(fingerprint(&root), before);
+    let seen = seen.borrow();
+    assert_eq!(seen.len(), 1, "one attempt: {seen:?}");
+    let dir = &seen[0];
+    assert_eq!(dir.mode, 0o700, "{dir:?}");
+    assert_eq!(dir.path.parent(), Some(parent.as_path()), "{dir:?}");
+    assert_eq!(dir.names, ["memory.db", "memory.db-wal"], "{dir:?}");
+    assert!(!dir.path.exists(), "removed afterwards");
+    assert_eq!(
+        listing(&parent),
+        Vec::<String>::new(),
+        "nothing left behind"
+    );
+    cleanup(&parent);
+    cleanup(&root);
+}
+
+/// Files that change under the look: one change is retried and read cleanly;
+/// a change on both attempts is `changed_during_check`, a conservative
+/// `unchecked`, with both private directories removed.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_change_while_copying_is_retried_once_then_reported() {
+    use std::{cell::RefCell, rc::Rc};
+    use symdesk_service::memory_store::{ProbeHooks, Stage};
+
+    for changing_attempts in [vec![0_u8], vec![0, 1]] {
+        let (root, database) = sibling_fixture("changing", Siblings::Both, true);
+        let parent = scratch("changing-parent");
+        let stages: Seen = Rc::default();
+        let dirs: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
+        let last: Rc<RefCell<Option<Vec<Entry>>>> = Rc::default();
+        let (recorder, kept_dirs, kept_last) =
+            (Rc::clone(&stages), Rc::clone(&dirs), Rc::clone(&last));
+        let (hook_root, hook_database, attempts) =
+            (root.clone(), database.clone(), changing_attempts.clone());
+        let hooks = ProbeHooks {
+            temp_parent: Some(parent.clone()),
+            on_stage: Some(Box::new(move |stage| match stage {
+                Stage::Measured { attempt } => recorder.borrow_mut().push((attempt, "measured")),
+                Stage::Copied { attempt, directory } => {
+                    recorder.borrow_mut().push((attempt, "copied"));
+                    kept_dirs.borrow_mut().push(directory.to_path_buf());
+                    if attempts.contains(&attempt) {
+                        // A writer commits: the log's mtime moves.
+                        let wal = fs::OpenOptions::new()
+                            .write(true)
+                            .open(with_suffix(&hook_database, "-wal"))
+                            .expect("open -wal");
+                        wal.set_modified(
+                            SystemTime::now()
+                                + std::time::Duration::from_secs(60 + u64::from(attempt)),
+                        )
+                        .expect("touch");
+                        *kept_last.borrow_mut() = Some(fingerprint(&hook_root));
+                    }
+                }
+            })),
+            ..ProbeHooks::default()
+        };
+        let status = status_with(hooks, &root, &database);
+        let label = format!("{changing_attempts:?}: {status:?}");
+        // Two attempts in both cases: the second is the retry after the change
+        // of the first (and, when it changes too, the last).
+        let expected_stages = [
+            (0, "measured"),
+            (0, "copied"),
+            (1, "measured"),
+            (1, "copied"),
+        ];
+        assert_eq!(stages.borrow().as_slice(), expected_stages, "{label}");
+        assert_eq!(
+            fingerprint(&root),
+            last.borrow().clone().expect("a change was made"),
+            "{label}: only the test's own touch differs"
+        );
+        if changing_attempts.len() == 2 {
+            assert_eq!(status.schema_state, "unchecked", "{label}");
+            assert_eq!(status.schema_check, Some("changed_during_check"), "{label}");
+            assert_eq!(status.schema_action, "refuse", "{label}");
+            assert_eq!(status.backend, "none", "{label}");
+            assert!(
+                status
+                    .embedded_error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("may still open it")),
+                "{label}"
+            );
+        } else {
+            assert_eq!(status.schema_state, "older", "{label}");
+            assert_eq!(status.schema_check, Some("read"), "{label}");
+        }
+        for dir in dirs.borrow().iter() {
+            assert!(!dir.exists(), "{label}: {dir:?} removed");
+        }
+        assert_eq!(listing(&parent), Vec::<String>::new(), "{label}");
+        cleanup(&parent);
+        cleanup(&root);
+    }
+}
+
+/// The size limit covers database plus log together: exactly at the limit is
+/// read, one byte over reports `too_large` before anything is copied (no
+/// private directory is created, no stage runs).
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn the_size_limit_is_checked_before_anything_is_copied() {
+    use std::{cell::RefCell, rc::Rc};
+    use symdesk_service::memory_store::{ProbeHooks, SNAPSHOT_MAX_BYTES};
+
+    assert_eq!(SNAPSHOT_MAX_BYTES, 512 * 1024 * 1024);
+    let (root, database) = sibling_fixture("limit", Siblings::Both, false);
+    let total = fs::metadata(&database).expect("stat").len()
+        + fs::metadata(with_suffix(&database, "-wal"))
+            .expect("stat")
+            .len();
+    let before = fingerprint(&root);
+    for (limit, expect_read) in [(total, true), (total - 1, false)] {
+        let parent = scratch("limit-parent");
+        let stages: Rc<RefCell<usize>> = Rc::default();
+        let counter = Rc::clone(&stages);
+        let hooks = ProbeHooks {
+            max_bytes: Some(limit),
+            temp_parent: Some(parent.clone()),
+            on_stage: Some(Box::new(move |_| *counter.borrow_mut() += 1)),
+        };
+        let status = status_with(hooks, &root, &database);
+        let label = format!("limit {limit} of {total}: {status:?}");
+        if expect_read {
+            assert_eq!(status.schema_check, Some("read"), "{label}");
+            assert_eq!(status.schema_state, "current", "{label}");
+        } else {
+            assert_eq!(status.schema_state, "unchecked", "{label}");
+            assert_eq!(status.schema_check, Some("too_large"), "{label}");
+            assert_eq!(status.schema_action, "refuse", "{label}");
+            assert_eq!(*stages.borrow(), 0, "nothing was copied: {label}");
+            assert!(
+                status
+                    .embedded_error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("may still open it")),
+                "{label}"
+            );
+        }
+        assert_eq!(listing(&parent), Vec::<String>::new(), "{label}");
+        assert_eq!(fingerprint(&root), before, "{label}");
+        cleanup(&parent);
+    }
+    cleanup(&root);
+}
+
+/// A temp directory that cannot hold the copy, and a copy that SQLite cannot
+/// open, are `copy_unreadable`: conservative, and nothing is left behind.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_copy_that_cannot_be_made_or_opened_is_reported_as_copy_unreadable() {
+    use std::{cell::RefCell, rc::Rc};
+    use symdesk_service::memory_store::{ProbeHooks, Stage};
+
+    let (root, database) = sibling_fixture("copy-fails", Siblings::Both, false);
+    let before = fingerprint(&root);
+    // No temp directory to put the copy in.
+    let missing = root.join("no-such-dir");
+    let hooks = ProbeHooks {
+        temp_parent: Some(missing.clone()),
+        ..ProbeHooks::default()
+    };
+    let status = status_with(hooks, &root, &database);
+    assert_eq!(status.schema_state, "unchecked", "{status:?}");
+    assert_eq!(status.schema_check, Some("copy_unreadable"), "{status:?}");
+    assert_eq!(status.schema_action, "refuse", "{status:?}");
+    let error = status.embedded_error.expect("reason");
+    assert!(
+        error.contains("no-such-dir") && error.contains("may still open it"),
+        "{error}"
+    );
+    assert_eq!(fingerprint(&root), before, "nothing was created next to it");
+    // A copy SQLite cannot open (its mode is taken away before it is opened).
+    let parent = scratch("copy-fails-parent");
+    let dirs: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
+    let recorder = Rc::clone(&dirs);
+    let hooks = ProbeHooks {
+        temp_parent: Some(parent.clone()),
+        on_stage: Some(Box::new(move |stage| {
+            if let Stage::Copied { directory, .. } = stage {
+                recorder.borrow_mut().push(directory.to_path_buf());
+                fs::set_permissions(
+                    directory.join("memory.db"),
+                    fs::Permissions::from_mode(0o000),
+                )
+                .expect("chmod 000");
+            }
+        })),
+        ..ProbeHooks::default()
+    };
+    let status = status_with(hooks, &root, &database);
+    if fs::File::open(dirs.borrow()[0].join("memory.db")).is_ok() {
+        // Running as root: permissions do not apply, the case cannot occur.
+        cleanup(&parent);
+        cleanup(&root);
+        return;
+    }
+    assert_eq!(status.schema_state, "unchecked", "{status:?}");
+    assert_eq!(status.schema_check, Some("copy_unreadable"), "{status:?}");
+    assert!(!dirs.borrow()[0].exists(), "the private copy is removed");
+    assert_eq!(fingerprint(&root), before);
+    cleanup(&parent);
+    cleanup(&root);
+}
+
+/// Real permission problems stay what they were: an original that cannot be
+/// read (the database, or its log) is `unreadable` with `schema_check`
+/// `not_readable`, never one of the conservative reasons.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn an_original_that_cannot_be_read_is_not_readable() {
+    for target in ["memory.db", "memory.db-wal"] {
+        let (root, database) = sibling_fixture("not-readable", Siblings::Both, false);
+        let victim = root.join(target);
+        fs::set_permissions(&victim, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+        if fs::File::open(&victim).is_ok() {
+            // Running as root: permissions do not apply, the case cannot occur.
+            cleanup(&root);
+            return;
+        }
+        let parent = scratch("not-readable-parent");
+        let hooks = symdesk_service::memory_store::ProbeHooks {
+            temp_parent: Some(parent.clone()),
+            ..symdesk_service::memory_store::ProbeHooks::default()
+        };
+        let before = fingerprint(&root);
+        let status = status_with(hooks, &root, &database);
+        assert_eq!(status.schema_state, "unreadable", "{target}: {status:?}");
+        assert_eq!(status.schema_check, Some("not_readable"), "{target}");
+        assert_eq!(status.schema_action, "refuse", "{target}");
+        assert!(
+            status
+                .embedded_error
+                .as_deref()
+                .is_some_and(|error| error.contains("failed to inspect memory database")),
+            "{target}: {status:?}"
+        );
+        assert_eq!(fingerprint(&root), before, "{target}");
+        assert_eq!(listing(&parent), Vec::<String>::new(), "{target}");
+        cleanup(&parent);
         cleanup(&root);
     }
 }

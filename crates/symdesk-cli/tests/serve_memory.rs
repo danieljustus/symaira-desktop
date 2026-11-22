@@ -22,6 +22,7 @@ use std::{
     net::TcpStream,
     path::Path,
     process::Stdio,
+    time::Duration,
 };
 
 // ---------------------------------------------------------------------------
@@ -313,8 +314,10 @@ fn the_memory_owner_keeps_its_loopback_host_guard() {
 // decision D6: loopback only
 // ---------------------------------------------------------------------------
 
-/// A refused start: exit 1, the refusal on stderr, and no state created.
-fn refused(root: &Path, args: &[&str], envs: &[(&str, &str)], needle: &str) {
+/// Runs `symdesk serve ...` that must exit by itself within a bounded time:
+/// (exit code, stderr). A server that started instead of refusing is killed and
+/// reported as such, so a missing refusal fails instead of hanging the suite.
+fn exits(root: &Path, args: &[&str], envs: &[(&str, &str)]) -> (Option<i32>, String) {
     let vault = root.join("vault");
     let mut all = vec![
         "serve",
@@ -328,9 +331,38 @@ fn refused(root: &Path, args: &[&str], envs: &[(&str, &str)], needle: &str) {
     for (key, value) in envs {
         command.env(key, value);
     }
-    let output = command.stdin(Stdio::null()).output().unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{args:?} {envs:?}: {stderr}");
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let code = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status.code();
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let text = reader.join().unwrap();
+            panic!("{args:?} {envs:?}: the server started instead of refusing: {text}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    (code, reader.join().unwrap())
+}
+
+/// A refused start: exit 1, the refusal on stderr, and no state created.
+fn refused(root: &Path, args: &[&str], envs: &[(&str, &str)], needle: &str) {
+    let (code, stderr) = exits(root, args, envs);
+    assert_eq!(code, Some(1), "{args:?} {envs:?}: {stderr}");
     assert!(stderr.contains(needle), "{args:?} {envs:?}: {stderr}");
     assert!(!stderr.contains("LISTENING"), "{args:?}: {stderr}");
     assert!(
@@ -429,7 +461,6 @@ fn a_loopback_name_and_an_ipv6_loopback_are_accepted() {
 #[test]
 fn a_malformed_switch_is_an_error_never_off() {
     let root = scratch("bad-switch");
-    let vault = root.join("vault");
     for (args, envs, needle) in [
         (vec!["--memory=maybe"], vec![], "strconv.ParseBool"),
         (
@@ -438,21 +469,8 @@ fn a_malformed_switch_is_an_error_never_off() {
             "invalid SYMDESK_SERVE_MEMORY",
         ),
     ] {
-        let mut all = vec![
-            "serve",
-            "--vault",
-            vault.to_str().unwrap(),
-            "--token",
-            ADMIN,
-        ];
-        all.extend(args.iter().copied());
-        let mut command = command(&root, &all);
-        for (key, value) in &envs {
-            command.env(key, value);
-        }
-        let output = command.stdin(Stdio::null()).output().unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
+        let (code, stderr) = exits(&root, &args, &envs);
+        assert_eq!(code, Some(1), "{args:?}: {stderr}");
         assert!(stderr.contains(needle), "{args:?}: {stderr}");
     }
 }

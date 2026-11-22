@@ -112,6 +112,16 @@ fn module_on_answers_the_memory_routes_with_the_memory_owners_own_authentication
     let status_json: serde_json::Value = serde_json::from_str(status.body.trim()).unwrap();
     assert_eq!(status_json["server"], "symaira-memory");
     assert_eq!(status_json["status"], "healthy");
+    // The status route reports the serving binary: Desktop's version.
+    let version = command(&root, &["--version"]).output().unwrap();
+    let version = String::from_utf8(version.stdout).unwrap();
+    assert_eq!(
+        format!(
+            "symdesk version {}",
+            status_json["version"].as_str().unwrap()
+        ),
+        version.trim()
+    );
     // Anonymous and malformed credentials: the memory owner's refusals.
     let anonymous = server.request("GET", "/api/stats", &[], None);
     assert_eq!(anonymous.status, 401);

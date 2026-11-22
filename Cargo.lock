@@ -3646,6 +3646,7 @@ name = "symdesk-protocol"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "cap-std",
  "flate2",
  "futures-core",
@@ -3661,6 +3662,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
+ "sha2",
  "symaira-core-sqlite",
  "symbrain-memory",
  "symdesk-core",

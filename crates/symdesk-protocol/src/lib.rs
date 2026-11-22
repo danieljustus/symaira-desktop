@@ -608,6 +608,16 @@ async fn serve(
                         .await
                         .unwrap_or_else(|error| match error {}),
                 };
+                if response
+                    .extensions()
+                    .get::<memory_mount::DropConnection>()
+                    .is_some()
+                {
+                    // The memory module is over its bound: close without a
+                    // byte (Brain drops the stream of a connection over its cap).
+                    raw_answered.store(true, Ordering::SeqCst);
+                    return Err(RawAnswered);
+                }
                 if let Some(wire) = go_http::close_delimited_wire(&response) {
                     // Go writes these itself and closes after a bounded
                     // linger; the hyper response is never sent.

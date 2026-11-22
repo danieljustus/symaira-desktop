@@ -10,6 +10,9 @@ the [Unreleased] section is moved into a dated version section.
 ## [Unreleased]
 
 ### Added
+- `symbrain-memory`: `http::Server::require_status_authentication` lets an embedding server make `GET /api/status`
+  an authenticated route (the owner's own 401 without a valid bearer). Off by default: `symbrain memory serve`
+  keeps its public status route, as recorded.
 - `symbrain-memory`: `Store::entity_by_name`, `Store::ensure_entity` (idempotent, writes the
   `entity_create` audit row) and `Store::relate_named`, which resolves the ids already stored
   (CLI UUIDs, sync ids, aliases) instead of deriving hash ids. `Store::relate` is unchanged.

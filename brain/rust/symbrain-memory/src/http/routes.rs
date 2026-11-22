@@ -161,11 +161,12 @@ impl Server {
         if !API_ROUTES.contains(&path) {
             return not_found();
         }
-        if path == "/api/status" {
-            return wire::raw_json(
-                200,
-                serde_json::json!({"embedding_backend":self.metrics.backend(),"server":"symaira-memory","status":"healthy","version":self.options.version}).to_string(),
-            );
+        if path == "/api/status"
+            && !self
+                .status_requires_auth
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return self.status();
         }
         let authorization = middleware::header(request.headers(), "authorization");
         if !authorization.starts_with("Bearer ") {
@@ -226,6 +227,13 @@ impl Server {
         }
     }
 
+    fn status(&self) -> wire::Reply {
+        wire::raw_json(
+            200,
+            serde_json::json!({"embedding_backend":self.metrics.backend(),"server":"symaira-memory","status":"healthy","version":self.options.version}).to_string(),
+        )
+    }
+
     fn dispatch(
         &self,
         path: &str,
@@ -255,6 +263,8 @@ impl Server {
             "/api/set" => self.set(body, claims),
             "/api/delete" => self.delete(params),
             "/api/token/revoke" => self.token_revoke(body),
+            // Only reached once authenticated: the public route answers above.
+            "/api/status" => self.status(),
             "/api/sync/changes" => self.sync_changes(method, params),
             "/api/sync/apply" => self.sync_apply(method, body, claims),
             "/api/sync/relay" => self.sync_relay(method, params, body),

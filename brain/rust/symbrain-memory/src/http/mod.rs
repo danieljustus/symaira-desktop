@@ -76,6 +76,9 @@ pub struct Server {
     options: Options,
     limiter: middleware::Limiter,
     listener_port: std::sync::atomic::AtomicU16,
+    /// Off in `symbrain memory serve` (the shipped public status route); an
+    /// embedding server turns it on ([`Server::require_status_authentication`]).
+    status_requires_auth: std::sync::atomic::AtomicBool,
     metrics: stats::Metrics,
 }
 
@@ -109,6 +112,7 @@ impl Server {
             ),
             options,
             listener_port: std::sync::atomic::AtomicU16::new(0),
+            status_requires_auth: std::sync::atomic::AtomicBool::new(false),
             metrics: stats::Metrics::default(),
         })
     }
@@ -120,5 +124,15 @@ impl Server {
     pub fn set_listener_port(&self, port: u16) {
         self.listener_port
             .store(port, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Makes `GET /api/status` an authenticated route like the other twelve:
+    /// without a valid bearer it answers the owner's own 401, and with one the
+    /// same body as the public route. `symbrain memory serve` never calls this
+    /// (its status route stays public, as recorded); an embedding server that
+    /// must not add an unauthenticated endpoint does.
+    pub fn require_status_authentication(&self) {
+        self.status_requires_auth
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }

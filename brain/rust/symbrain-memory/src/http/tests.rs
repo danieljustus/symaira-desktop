@@ -33,12 +33,19 @@ impl Drop for Owner {
 }
 
 fn owner(options: Options) -> Owner {
+    owner_with(options, |_| {})
+}
+
+/// An owner configured by `configure` before it serves (an embedding server's
+/// setters).
+fn owner_with(options: Options, configure: impl FnOnce(&Server)) -> Owner {
     let store = Arc::new(Store::open_in_memory().expect("store"));
     // A refused loopback endpoint selects the deterministic hash embedding.
     let generator = EmbeddingGenerator::new("http://127.0.0.1:1", "test-model");
     let server = Arc::new(
         Server::new(Arc::clone(&store), SECRET.to_vec(), generator, options).expect("server"),
     );
+    configure(&server);
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -165,6 +172,58 @@ fn public_status_security_headers_and_retired_console() {
         assert_eq!(reply.body, "404 page not found\n", "{path}");
         assert!(!reply.body.contains("Memory Console"), "{path}");
     }
+}
+
+/// An embedding server can make status an authenticated route; the shipped
+/// `memory serve` never does (`public_status_...` above).
+#[test]
+fn status_can_be_made_an_authenticated_route() {
+    let owner = owner_with(
+        Options {
+            version: "1.2.3".into(),
+            ..Options::default()
+        },
+        Server::require_status_authentication,
+    );
+    let port = owner.port;
+    let anonymous = send(port, "GET", "/api/status", &[], "");
+    assert_eq!(anonymous.status, 401);
+    assert_eq!(
+        anonymous.json()["error"],
+        "missing or invalid Authorization header"
+    );
+    let invalid = send(
+        port,
+        "GET",
+        "/api/status",
+        &[("Authorization", "Bearer abc")],
+        "",
+    );
+    assert_eq!(invalid.status, 401);
+    assert_eq!(invalid.json()["error"], "invalid or expired token");
+    let reader = bearer(&token("reader", "jti-status", 3600));
+    let status = send(
+        port,
+        "GET",
+        "/api/status",
+        &[("Authorization", &reader)],
+        "",
+    );
+    assert_eq!(status.status, 200);
+    assert_eq!(status.json()["version"], "1.2.3");
+    assert_eq!(status.json()["server"], "symaira-memory");
+    // The route keeps answering every method once authenticated.
+    let post = send(
+        port,
+        "POST",
+        "/api/status",
+        &[
+            ("Authorization", &reader),
+            ("X-Requested-With", "XMLHttpRequest"),
+        ],
+        "{}",
+    );
+    assert_eq!(post.status, 200);
 }
 
 #[test]

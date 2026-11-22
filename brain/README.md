@@ -728,9 +728,9 @@ repository.
 
 ```bash
 make build        # release symbrain binary
-make test         # cargo test --workspace
+make test         # cargo test -p <every Brain crate> (joined root workspace)
 make lint         # rustfmt check + clippy -D warnings
-make fmt          # cargo fmt --all
+make fmt          # cargo fmt -p <every Brain crate>
 make rust-check   # complete gate: fmt, check, clippy, tests, doc tests,
                   # cargo-audit, cargo-deny and the sealed oracle fixtures
 make parity-smoke # replay the frozen Go CLI transcripts against the Rust binary

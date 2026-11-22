@@ -291,7 +291,7 @@ def replay_revision(args, repo, rust, revision, families):
             records.extend(sync_relay_cases.run(go, rust, output, snapshot, isolated_env))
         # The Brain workflows live in the git top level (`:(top)` pathspec).
         candidate_files = set(run(["git", "ls-files", "--cached", "--others", "--exclude-standard",
-                                   "rust/symbrain-cli", "rust/symbrain-memory", "Cargo.toml", "Cargo.lock",
+                                   "rust/symbrain-cli", "rust/symbrain-memory", ":(top)Cargo.toml", ":(top)Cargo.lock",
                                    "scripts/memory-cli-oracle", ":(top).github/workflows/brain-*.yml"], repo)
                               .stdout.decode().splitlines())
         report = dict(
@@ -319,7 +319,7 @@ def main():
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
-    target = Path(os.environ.get("CARGO_TARGET_DIR", str(repo / "target")))
+    target = Path(os.environ.get("CARGO_TARGET_DIR", str(repo.parent / "target")))
     rust = (args.rust or target / "debug" / ("symbrain.exe" if os.name == "nt" else "symbrain")).resolve()
     sync_families = {"sync_preflight", "sync_relay"}
     other_families = {"arguments", "configuration", "seeded_reads", "configured_search",

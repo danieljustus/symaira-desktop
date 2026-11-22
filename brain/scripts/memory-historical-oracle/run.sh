@@ -32,7 +32,7 @@ if [[ ${OS:-} == Windows_NT ]]; then suffix=.exe; fi
   cd "$work/source"
   go build -o "$work/symbrain-go$suffix" ./cmd/symbrain
 )
-native_target=${CARGO_TARGET_DIR:-$repo/target}
+native_target=${CARGO_TARGET_DIR:-$git_top/target}
 checker_python "$repo/scripts/memory-historical-oracle/replay.py" \
   --go "$work/symbrain-go$suffix" --go-source "$work/source" \
   --native "$native_target/debug/symbrain$suffix" --output "$report"

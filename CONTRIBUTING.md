@@ -37,21 +37,24 @@ Use a focused branch and describe the change, verification performed, and any co
 ## Working on Brain (`brain/`)
 
 Symaira Brain (`symbrain`, merged from the former `symaira-brain` repository)
-lives in `brain/` with its own Cargo workspaces, Makefile and XcodeGen project.
-Run its targets with `make -C brain <target>`. The conventions, crate layout
+lives in `brain/`. Its Rust crates (`brain/rust/*`) are members of the repository's root Cargo
+workspace (one `Cargo.toml`, one `Cargo.lock`, one target directory with Desktop; see
+[docs/one-core/p6-workspace-join.md](docs/one-core/p6-workspace-join.md)). `brain/browse`
+and `brain/fuzz` keep their own workspaces. Run its targets with `make -C brain <target>`;
+they select the Brain packages with `-p` and never build Desktop. The conventions, crate layout
 and boundary rules are in [brain/AGENTS.md](brain/AGENTS.md); this file only
 covers setup and process.
 
-- [rustup](https://rustup.rs); the toolchain pinned in `brain/rust-toolchain.toml`
+- [rustup](https://rustup.rs); the toolchain pinned in the root `rust-toolchain.toml`
   is installed automatically.
 - For `make -C brain rust-check`: `cargo install cargo-audit --version 0.22.2 --locked`
   and `cargo install cargo-deny --version 0.20.2 --locked`.
 
 ```sh
 make -C brain build       # release symbrain binary
-make -C brain test        # cargo test --workspace
+make -C brain test        # cargo test -p <every Brain crate>
 make -C brain lint        # rustfmt check + clippy -D warnings
-make -C brain fmt         # cargo fmt --all
+make -C brain fmt         # cargo fmt -p <every Brain crate>
 make -C brain fmt-check   # fail if rustfmt would change any file
 make -C brain rust-check  # complete gate, as in CI
 make -C brain parity-smoke init-differential   # frozen Go-transcript replays

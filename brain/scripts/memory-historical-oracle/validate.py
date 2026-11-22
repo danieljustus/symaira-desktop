@@ -65,7 +65,7 @@ def main():
         "git", "ls-files", "rust", "scripts/memory-historical-oracle",
         "scripts/memory-cli-oracle", "scripts/memory-evidence-oracle",
         ".github/workflows", ":(top).github/workflows/brain-*.yml",
-        "Cargo.toml", "Cargo.lock", ".cargo"], cwd=repo,
+        ":(top)Cargo.toml", ":(top)Cargo.lock", ":(top).cargo"], cwd=repo,
         text=True).splitlines()
     source_hashes = {name: digest(repo / name) for name in source_paths}
     migration_tests = []

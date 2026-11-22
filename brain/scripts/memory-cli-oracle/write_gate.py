@@ -19,7 +19,7 @@ import write_failures
 def main():
     parser=argparse.ArgumentParser(); parser.add_argument('--go',type=Path); parser.add_argument('--rust',type=Path); parser.add_argument('--report-dir',type=Path,required=True)
     args=parser.parse_args(); repo=Path(__file__).resolve().parents[2]
-    rust=(args.rust or repo/'target/debug'/('symbrain.exe' if os.name=='nt' else 'symbrain')).resolve()
+    rust=(args.rust or Path(os.environ.get('CARGO_TARGET_DIR', str(repo.parent/'target')))/'debug'/('symbrain.exe' if os.name=='nt' else 'symbrain')).resolve()
     reports=args.report_dir.resolve(); reports.mkdir(parents=True,exist_ok=True)
     archive=replay.run(['git','archive',replay.ORACLE],repo).stdout
     caches=replay.run(['go','env','GOMODCACHE','GOCACHE'],repo).stdout.decode().splitlines()
@@ -55,7 +55,7 @@ def main():
             detected=result.returncode!=0 and expected[mode].encode() in result.stderr and receipt.is_file()
             controls.append(dict(mode=mode,exit=result.returncode,detected=detected,stdout_sha256=replay.digest(result.stdout),stderr_sha256=replay.digest(result.stderr),report_sha256=replay.digest(receipt.read_bytes()) if receipt.is_file() else None))
             assert detected, (mode,result.returncode,result.stderr)
-        files=replay.run(['git','ls-files','--cached','--others','--exclude-standard','rust/symbrain-cli','rust/symbrain-memory','scripts/memory-cli-oracle',':(top).github/workflows/brain-*.yml','Cargo.toml','Cargo.lock'],repo).stdout.decode().splitlines()
+        files=replay.run(['git','ls-files','--cached','--others','--exclude-standard','rust/symbrain-cli','rust/symbrain-memory','scripts/memory-cli-oracle',':(top).github/workflows/brain-*.yml',':(top)Cargo.toml',':(top)Cargo.lock'],repo).stdout.decode().splitlines()
         receipt=dict(candidate_revision=replay.run(['git','rev-parse','HEAD'],repo).stdout.decode().strip(),candidate_dirty=bool(replay.run(['git','status','--porcelain'],repo).stdout),go_revision=replay.ORACLE,
                      go_binary_sha256=replay.digest(go.read_bytes()),rust_binary_sha256=replay.digest(rust.read_bytes()),control_binary_sha256=replay.digest(wrapper.read_bytes()),fallback_binary_sha256=replay.digest(fallback.read_bytes()),go_version=replay.run(['go','version'],repo).stdout.decode().strip(),
                      candidate_source_sha256={name:replay.digest((repo/name).read_bytes()) for name in sorted(set(files))},

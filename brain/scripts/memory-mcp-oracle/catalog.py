@@ -137,7 +137,7 @@ def main():
     tracked = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard",
         "rust/symbrain-gateway", "rust/symbrain-mcp", "rust/symbrain-policy", "rust/symbrain-cli",
         "rust/symbrain-memory", "rust/symbrain-activity", "scripts/memory-mcp-oracle",
-        "scripts/mcp-differential.py", ":(top).github/workflows/brain-*.yml", "Cargo.toml", "Cargo.lock"],
+        "scripts/mcp-differential.py", ":(top).github/workflows/brain-*.yml", ":(top)Cargo.toml", ":(top)Cargo.lock"],
         cwd=REPO, text=True).splitlines()
     source = {name: digest((REPO / name).read_bytes()) for name in tracked if (REPO / name).is_file()}
     report = {"frozen_go": ORACLE,

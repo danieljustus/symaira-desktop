@@ -34,7 +34,7 @@ def main():
         print(json.dumps({"creation_controls_skipped": "posix only"}))
         return
     repo = Path(__file__).resolve().parents[2]
-    rust = (args.rust or repo / "target/debug/symbrain").resolve()
+    rust = (args.rust or Path(os.environ.get("CARGO_TARGET_DIR", str(repo.parent / "target"))) / "debug" / "symbrain").resolve()
     results = []
     with tempfile.TemporaryDirectory(prefix="memory-cli-creation-control-") as temporary:
         root = Path(temporary)

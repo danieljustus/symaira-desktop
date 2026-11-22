@@ -6,6 +6,7 @@
 """Frozen Go CLI versus the actual bounded native owner, not full serve admission."""
 import argparse
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -39,7 +40,7 @@ def run(args):
         literal=subprocess.check_output(['git','show',frozen_head+':'+name],cwd=repo)
         import hashlib
         assert hashlib.sha256(literal).hexdigest()==sha,name
-    receipt=dict(frozen_go_revision=frozen_head,frozen_go_source_sha256=frozen_manifest,candidate_dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=repo)),control=args.control,go=str(GO),go_sha256=digest(GO),native=str(args.native),native_sha256=digest(args.native),head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip(),source_manifest={p.relative_to(repo).as_posix():digest(p) for p in [repo/'Cargo.lock',repo/'rust/symbrain-memory/Cargo.toml',*sorted((repo/'rust/symbrain-memory/src').rglob('*.rs')),*sorted((repo/'rust/symbrain-memory/assets').rglob('*'))] if p.is_file()},records=records,limits=limits,shutdown=shutdown)
+    receipt=dict(frozen_go_revision=frozen_head,frozen_go_source_sha256=frozen_manifest,candidate_dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=repo)),control=args.control,go=str(GO),go_sha256=digest(GO),native=str(args.native),native_sha256=digest(args.native),head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip(),source_manifest={os.path.relpath(p,repo).replace(os.sep,'/'):digest(p) for p in [repo.parent/'Cargo.lock',repo/'rust/symbrain-memory/Cargo.toml',*sorted((repo/'rust/symbrain-memory/src').rglob('*.rs')),*sorted((repo/'rust/symbrain-memory/assets').rglob('*'))] if p.is_file()},records=records,limits=limits,shutdown=shutdown)
     try:
         seedroot=root/'seed';seedenv=owned_env(seedroot,embedding.url);database,receipt['actual_go_seed']=seed(seedroot,seedenv)
         for native,label,binary in [(False,'go',GO),(True,'rust',args.native)]:

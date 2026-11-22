@@ -21,7 +21,7 @@ def main():
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
-    rust = (args.rust or repo / "target/debug" / ("symbrain.exe" if os.name == "nt" else "symbrain")).resolve()
+    rust = (args.rust or Path(os.environ.get("CARGO_TARGET_DIR", str(repo.parent / "target"))) / "debug" / ("symbrain.exe" if os.name == "nt" else "symbrain")).resolve()
     go_cache = subprocess.run(["go", "env", "GOMODCACHE", "GOCACHE"], cwd=repo,
                               check=True, capture_output=True).stdout.decode().splitlines()
     with tempfile.TemporaryDirectory(prefix="memory-cli-control-") as temporary:

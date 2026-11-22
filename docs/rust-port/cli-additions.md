@@ -43,8 +43,10 @@ other `meeting` word still goes to Cobra.
 Also declared: `memory` (root group, `Maintenance Commands`, between `meeting` and `recipe`) with `memory status`
 (parent `memory`; plan P4). `memory_cli::intercept` runs before `cobra::front`, answers `memory`, `memory --help`,
 `memory status [--json|--output ...]` and `memory status --help` itself, and predicts the memory backend the next
-memory command will use by running the same selection stopped before the open (write-free: nothing is migrated,
-`chmod`ed or created; `schema_action` reports `none`, `migrate_on_first_use` or `refuse`), without touching the vault or
+memory command will use by running the same selection stopped before the open (no write of any kind: nothing is
+migrated, `chmod`ed, created, removed or changed, WAL files included; where the schema cannot be read without
+writing it reports `unchecked`, conservatively; `schema_action` reports `none`, `migrate_on_first_use` or `refuse`),
+without touching the vault or
 running the pre-Rust backup gate. `symdesk doctor` keeps its recorded `symmemory` line and hint
 (decision D3).
 

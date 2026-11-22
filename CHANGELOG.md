@@ -9,10 +9,14 @@ Notable changes to this repository. The format follows
 
 - `symdesk memory status [--json]` reports the memory backend in use (`embedded` Brain store, the
   `symmemory` program, or none), the resolved Brain memory database, whether it exists, its schema
-  state and, when no backend is available, why. It predicts what the next memory command will do, without side effects: it migrates nothing, changes no
-  file mode and creates no database or WAL file. It runs the same selection, stopped before the open, and checks the
-  same preconditions the real open meets; `schema_action` (`none`, `migrate_on_first_use`, `refuse`) says what the
-  command will do to the schema. The prediction can differ if the database changes before that command.
+  state and, when no backend is available, why. It predicts what the next memory command will do and performs no write: it
+  migrates nothing, changes no file mode and creates, removes or changes no database, `-wal`, `-shm` or folder entry (the
+  schema is read through a read-only connection that never creates or updates the shared-memory file; where that is
+  impossible, such as a `-wal` without its `-shm`, it opens nothing and reports `unchecked`, conservatively). It runs the
+  same selection as a memory command, stopped before the open, sharing its existence check, Brain's own folder rule and
+  schema refusals, and adds a permission-based prediction of the write access Brain's open needs; `schema_action` (`none`,
+  `migrate_on_first_use`, `refuse`) says what the command will do to the schema. The prediction can differ if the
+  database changes before that command. The real selection refuses nothing that Brain's own open does not refuse.
   It exits 0 when memory is unavailable. The macOS Discover card reads it. `symdesk doctor` is unchanged.
 
 - `symdesk mcp` serves the symingest PDF tools under their legacy names: `split_pdf`,

@@ -10,13 +10,16 @@
 //!
 //! It reports what the next memory command would do, without doing it: the
 //! same selection routine, stopped before the open
-//! (`memory_port::predict_detailed`). The command is write-free (no schema
-//! migration, no `chmod`, no database or WAL file created), so the app can call
-//! it whenever Discover opens. The prediction uses the preconditions the real
-//! open meets (symlinked or read-only directory, read-only file, older or newer
-//! schema, see `memory_store::plan_open`); `schema_action` says what the first
-//! command will do to the schema. If the database changes before that command,
-//! the command may choose differently. The selection may run `symmemory version
+//! (`memory_port::predict_detailed`). The command performs no write (no schema
+//! migration, no `chmod`, no file created, removed or changed: database, `-wal`,
+//! `-shm` or directory), so the app can call it whenever Discover opens; where
+//! the schema cannot be read without writing it opens nothing and reports
+//! `unchecked`. The prediction shares the existence check, Brain's own
+//! directory rule and the schema refusals with the real selection and adds a
+//! permission-based prediction of the write access Brain's open needs
+//! (`memory_store::plan_open`); `schema_action` says what the first command
+//! will do to the schema. If the database changes before that command, the
+//! command may choose differently. The selection may run `symmemory version
 //! --json` once to see whether the process backend is usable. No vault is
 //! touched, so the command neither runs the pre-Rust backup gate nor needs a
 //! vault. An unavailable backend is a normal answer (exit 0); only an invalid

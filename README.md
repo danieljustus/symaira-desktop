@@ -228,9 +228,12 @@ Embedded memory is on by default: the `embedded-memory` cargo feature of `symdes
 release builds carry it. `SYMDESK_MEMORY` selects the backend: `auto` (default: the Brain memory database when it
 already exists, else the `symmemory` program when installed, else "memory unavailable" — never an error and never
 creates a database), `embedded` or `process`. `symdesk memory status [--json]` predicts the selection the next memory command
-will make, without side effects (it migrates nothing, changes no file mode and creates no database or WAL file; it checks the
-same preconditions the real open meets, so a read-only file that needs a migration or a symlinked folder is reported as the fallback
-a command takes, and `schema_action` says when the first command will update an older database), with the resolved database path and its schema state. Build the process-only configuration with
+will make, performing no write (it migrates nothing, changes no file mode and creates, removes or changes no database, `-wal`, `-shm`
+or folder entry; where the schema cannot be read without writing, such as a `-wal` without its `-shm`, it opens nothing and reports
+`unchecked`, conservatively). It shares the existence check, Brain's own folder rule (a symlinked folder is refused) and the schema
+refusals with the real selection and predicts, from permissions, the write access Brain's open needs (a read-only folder without
+existing `-wal`/`-shm` files, a read-only file that needs a migration); `schema_action` says when the first command will update an
+older database. It reports the resolved database path and its schema state. Build the process-only configuration with
 `cargo build -p symdesk-cli --no-default-features`. See `docs/one-core/k1-memory.md` §11 for selection, the database
 location and the known limits.
 

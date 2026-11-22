@@ -329,20 +329,40 @@ start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same br
   configured mode, the backend in use (`embedded`, `process`, `none`), the resolved database path, whether it exists,
   the schema state (`absent`, `current`, `older`, `newer`, `unreadable`, `unchecked`, `not_compiled`), the embedded
   failure when one was met, `schema_action`, whether `symmemory` is on `PATH`, and the reason when unavailable.
-  **It is write-free** (data safety: the app calls it whenever Discover opens): no schema migration, no `chmod`, no
-  database and no WAL/SHM file for a database that has none. It *predicts* the selection the next memory command will
-  make: `select_inner` is the single selection routine, `select_detailed` runs it with the real open and
-  `predict_detailed` without, and both ask the side-effect-free `memory_store::plan_open` for every precondition
-  of the open (the file can be inspected, no refused symlink in the directory path, schema state current/older/newer/
-  unreadable, directory writable for WAL, file writable when an older schema needs migrating). The schema is read
-  through an `immutable` read-only connection when the database has no `-wal`/`-shm` file, and through a plain
-  read-only connection when it does (a database in use; like any reader it uses the existing shared-memory file).
+  **It performs no write** (data safety: the app calls it whenever Discover opens): no schema migration, no `chmod`,
+  and no database, `-wal`, `-shm` or directory entry is created, removed or changed, in any WAL state (the tests compare
+  bytes, mode, mtime and listing of the whole fixture tree across the call). The schema is read with a read-only
+  connection chosen by what exists (bundled SQLite 3.54.1; `memory_store::choose_probe` cites the source):
+  no `-wal` (the `-shm` may exist): `immutable=1`, which opens neither file and cannot miss log content that does not
+  exist; `-wal` present: `mode=ro&readonly_shm=1`, so the `-shm` is only ever opened read-only (never created, no read
+  mark updated), the connection does not checkpoint on close (`SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`; a read-only
+  connection could not take the lock anyway), and a schema held only in the log is seen. Where reading would have to
+  write, **nothing is opened** and `schema_state` is `unchecked` with the reason: a `-wal` without its `-shm`, an
+  empty database file with a `-wal` (SQLite deletes such a log), and a database that this same process holds open
+  through `memory_store::open` (SQLite shares one `-shm` mapping per process, so `readonly_shm` would not apply; the
+  CLI never meets this because `memory status` is a fresh process). For those states the prediction is conservative:
+  `schema_action` is `refuse` and `available` is false although the next command may well open the database (it
+  creates the missing `-shm`). It *predicts* the selection the next memory command will make: `select_inner` is the
+  single selection routine and `select_detailed` runs it with the real open (`Inspect::ForOpen`), `predict_detailed`
+  without (`Inspect::WriteFree`). Both ask `memory_store::plan_open` for the same existence check, **Brain's own
+  directory rule** (`symbrain_memory::check_database_directory`, the walk `Store::open` runs: Go-style path cleaning,
+  logical `PWD`, non-root symlink and non-directory refused; Desktop does not restate it) and the same schema
+  refusals (newer, unreadable). **The real selection refuses nothing else**: whether Brain's open can write (directory,
+  `-wal`/`-shm`, file) is decided by that open, so an existing current database with writable `-wal`/`-shm` opens even
+  in a read-only directory, as it does under Brain. Only the status adds a prediction of those write permissions
+  (directory writable unless the file is in WAL mode and both siblings exist; file and siblings writable when an older
+  schema must migrate), checked against Brain's real `Store::open` for the tested fixtures; for such a refusal the
+  status text is its own while the real command reports Brain's error (same outcome, different words).
   `schema_action` is `none`, `migrate_on_first_use` (an older database that the first command that opens it will update)
   or `refuse` (the open is refused and the file is left as it is). An unavailable backend exits 0.
   `tests/memory_status.rs` proves, for each fixture state and mode, that the fixture tree (names, modes, mtimes, sizes,
-  content hashes) is identical after status, that the real selection (`select_detailed`) on a copy picks the same
-  backend with the same texts and changes the copy exactly as `schema_action` says, and that Brain's own
-  `Store::open` on a second copy agrees with the precondition predicate.
+  content hashes) is identical after status, for WAL-only, SHM-only and both-present fixtures, with a writer held open
+  in another process, and with the same process holding the store; that the real selection (`select_detailed`) on a
+  copy picks the same backend (with the same texts, except a predicted write failure) and changes the copy exactly as
+  `schema_action` says, and that Brain's own `Store::open` on a second copy agrees with the prediction.
+  `tests/memory_store_path_rule.rs` runs status, the real selection and `Store::open` in a child process with a chosen
+  working directory and `PWD` for `link/..`, relative paths and a symlinked logical `PWD`, and requires one verdict
+  and one error text.
 * **Reads still migrate an older database forward** (open question of §11.4, decided: keep). Brain would do the same
   on its next open; a read-only open is not offered by Brain's `Store`. The migration happens in the first memory
   *command*, not in `memory status`: status reports `older` with `schema_action: migrate_on_first_use` and leaves the
@@ -350,10 +370,11 @@ start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same br
   `symmemory version --json` once.
   **Residual:** the answer is a prediction. If the database is changed between status and the next command (Brain
   migrates or upgrades it, its permissions change, it is removed or replaced), the command may choose differently. The
-  precondition predicate restates Brain's directory rule (`SafeMkdirAll`, crate-private) and the write preconditions
-  of WAL setup and migration; the consistency test above is what keeps it honest against Brain, a file owned by
-  another user (where Brain's `chmod` fails) is not modelled, and a database whose directory is read-only but that
-  already has `-wal`/`-shm` files is conservatively predicted as refused.
+  directory rule is Brain's own code (`check_database_directory`), the write-permission prediction models Brain's
+  WAL setup and migration and is kept honest by the consistency test above, a file owned by another user (where
+  Brain's `chmod` fails) is not modelled, and a database whose schema cannot be read without writing (`-wal` without
+  `-shm`, empty file with a `-wal`, held open by this process) is conservatively predicted as refused although the
+  next command may open it.
 * The macOS app reads `symdesk memory status --json` (the Discover card); the `ManagedTool` entry and the card no
   longer point at the archived `symmemory` repository or tap.
 

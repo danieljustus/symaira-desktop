@@ -276,12 +276,22 @@ fn agree_with_real_selection(status: &MemoryStatus, mode: Mode, bin: &Path, data
     );
     let after = migrations(&copy_database);
     let text = |value: &str| normalize(value, &copy, &root);
+    // A predicted missing write permission (directory or file not writable) is
+    // the status' own words; the real selection meets the same condition inside
+    // Brain's open and reports that error instead. Both fail the same way, with
+    // different text. Every other refusal is one text in both places.
+    let predicted_write_failure = status
+        .embedded_error
+        .as_deref()
+        .is_some_and(|error| error.contains("cannot be opened"));
     // The same pick, with the same words.
     match &real.selected {
         Ok(selected) => {
             assert_eq!(status.backend, selected_backend(selected), "{status:?}");
             assert_eq!(status.available, matches!(selected, Selected::Port(_)));
-            if let Selected::Unavailable(reason) = selected {
+            if let Selected::Unavailable(reason) = selected
+                && !predicted_write_failure
+            {
                 assert_eq!(status.reason.as_deref(), Some(text(reason).as_str()));
             }
         }
@@ -289,15 +299,24 @@ fn agree_with_real_selection(status: &MemoryStatus, mode: Mode, bin: &Path, data
             // `embedded` that cannot be used fails the command; status shows
             // the same text as the reason.
             assert_eq!(status.backend, "none", "{status:?}");
-            assert_eq!(status.reason.as_deref(), Some(text(error).as_str()));
+            if !predicted_write_failure {
+                assert_eq!(status.reason.as_deref(), Some(text(error).as_str()));
+            }
         }
     }
     if mode != Mode::Process {
-        assert_eq!(
-            status.embedded_error,
-            real.embedded_error.as_deref().map(text),
-            "{status:?}"
-        );
+        if predicted_write_failure {
+            assert!(
+                real.embedded_error.is_some(),
+                "the open fails too: {status:?}"
+            );
+        } else {
+            assert_eq!(
+                status.embedded_error,
+                real.embedded_error.as_deref().map(text),
+                "{status:?}"
+            );
+        }
     }
     // The schema action is what the real open then does to the file.
     match status.schema_action {
@@ -330,6 +349,16 @@ fn brain_open_succeeds(root: &Path, database: &Path) -> bool {
     opened
 }
 
+/// `unchecked` because the look would have had to write (not because the file's
+/// metadata failed): see `memory_store::choose_probe`.
+fn is_conservative_unchecked(status: &MemoryStatus) -> bool {
+    status.schema_state == "unchecked"
+        && status.database_exists == Some(true)
+        && status.embedded_error.as_deref().is_some_and(|error| {
+            error.contains("without writing") || error.contains("could delete")
+        })
+}
+
 /// One mode's status: write-free on the fixture, then checked against the real
 /// selection on a copy. `bin` holds (or lacks) a `symmemory` tool.
 fn status_and_select(mode: Mode, bin: &Path, database: &Path) -> MemoryStatus {
@@ -341,6 +370,13 @@ fn status_and_select(mode: Mode, bin: &Path, database: &Path) -> MemoryStatus {
         before,
         "status must not create, change, chmod or remove anything"
     );
+    // The one documented divergence: a database whose schema cannot be read
+    // without writing is reported as `unchecked` and predicted as refused
+    // (conservative), although Brain's open may well succeed. The tests of those
+    // fixtures assert the real behaviour explicitly instead of agreement.
+    if is_conservative_unchecked(&status) {
+        return status;
+    }
     agree_with_real_selection(&status, mode, bin, database);
     #[cfg(feature = "embedded-memory")]
     if status.schema_state != "newer" && mode != Mode::Process {
@@ -799,43 +835,455 @@ fn a_database_behind_a_symlinked_directory_is_refused_like_the_real_open() {
     cleanup(&root);
 }
 
-/// A database that another process holds open has `-wal`/`-shm` files: status
-/// reads it consistently (the plain read-only connection), reports the state
-/// and creates or removes no file.
+/// Which WAL siblings a fixture database has next to it.
+#[cfg(feature = "embedded-memory")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Siblings {
+    /// `-wal` only: a crashed writer's log, no shared memory.
+    WalOnly,
+    /// `-shm` only: the log is gone (checkpointed), shared memory is left.
+    ShmOnly,
+    /// Both, as a database in use looks on disk.
+    Both,
+}
+
+#[cfg(feature = "embedded-memory")]
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut sibling = path.as_os_str().to_os_string();
+    sibling.push(suffix);
+    PathBuf::from(sibling)
+}
+
+/// The statement a writer leaves in the log: an older schema (the newest
+/// migration deleted) or a harmless change of a page.
+#[cfg(feature = "embedded-memory")]
+fn logged_change(older: bool) -> &'static str {
+    if older {
+        "DELETE FROM schema_migrations WHERE version=(SELECT MAX(version) FROM schema_migrations)"
+    } else {
+        "UPDATE schema_migrations SET version=version"
+    }
+}
+
+/// A live writer: WAL mode, no automatic checkpoint, one change that only the
+/// log holds (so the main file alone does not show it).
+#[cfg(feature = "embedded-memory")]
+fn live_writer(database: &Path, older: bool) -> rusqlite::Connection {
+    let writer = rusqlite::Connection::open(database).expect("writer");
+    writer
+        .execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+        .expect("wal mode");
+    writer
+        .execute(logged_change(older), [])
+        .expect("change held by the log");
+    writer
+}
+
+/// A fixture directory whose database has exactly the requested siblings,
+/// snapshotted from a live writer (a clean close would remove them).
+#[cfg(feature = "embedded-memory")]
+fn sibling_fixture(name: &str, siblings: Siblings, older: bool) -> (PathBuf, PathBuf) {
+    let source = scratch(&format!("{name}-src"));
+    let origin = source.join("memory.db");
+    create_database_uncached(&origin);
+    let writer = live_writer(&origin, older);
+    if siblings == Siblings::ShmOnly {
+        // The main file now holds everything; the log is empty and not copied.
+        writer
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .expect("checkpoint");
+    }
+    let root = scratch(name);
+    let database = root.join("memory.db");
+    fs::copy(&origin, &database).expect("copy database");
+    if siblings != Siblings::ShmOnly {
+        fs::copy(with_suffix(&origin, "-wal"), with_suffix(&database, "-wal")).expect("copy -wal");
+    }
+    if siblings != Siblings::WalOnly {
+        fs::copy(with_suffix(&origin, "-shm"), with_suffix(&database, "-shm")).expect("copy -shm");
+    }
+    drop(writer);
+    let _ = fs::remove_dir_all(&source);
+    (root, database)
+}
+
+#[cfg(feature = "embedded-memory")]
+fn listing(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .expect("read_dir")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// What the real selection does on a copy of the fixture: `(backend, embedded error)`.
+#[cfg(feature = "embedded-memory")]
+fn real_selection_on_copy(
+    root: &Path,
+    database: &Path,
+    mode: Mode,
+) -> (&'static str, Option<String>) {
+    let copy = copy_of(root, "real");
+    copy_tree(root, &copy);
+    let real = select_detailed(
+        mode,
+        resolver(&copy.join("none")),
+        Some(copy.join(database.strip_prefix(root).expect("inside"))),
+    );
+    let backend = match &real.selected {
+        Ok(selected) => selected_backend(selected),
+        Err(_) => "none",
+    };
+    cleanup(&copy);
+    (backend, real.embedded_error)
+}
+
+/// P4-fix4 I-1. Status must not write in any WAL state: not a byte, mode, mtime
+/// or name of the database, `-wal`, `-shm` or the directory changes across the
+/// whole look, which includes opening and closing the probe connection. Red on
+/// the previous probe (a plain read-only connection whenever one sibling
+/// existed): it created the missing `-shm`/`-wal` and touched shared memory.
+///
+/// * `-wal` only: SQLite cannot read it without creating `-shm`, so status
+///   does not open it and reports `unchecked` (conservative: Brain's open
+///   would succeed).
+/// * `-shm` only: read as `immutable` (no log exists to miss); no `-wal` is
+///   created, which a plain read-only connection would do.
+/// * both: read with `readonly_shm=1`; an older schema that only the log holds
+///   is seen.
 #[cfg(feature = "embedded-memory")]
 #[test]
-fn a_database_in_use_is_inspected_without_adding_or_removing_files() {
-    let root = scratch("in-use");
+fn every_wal_sibling_state_is_inspected_without_a_single_write() {
+    for older in [false, true] {
+        for siblings in [Siblings::WalOnly, Siblings::ShmOnly, Siblings::Both] {
+            let (root, database) = sibling_fixture("siblings", siblings, older);
+            let names = listing(&root);
+            let before = fingerprint(&root);
+            for mode in [Mode::Auto, Mode::Embedded] {
+                let status = status_and_select(mode, &root.join("none"), &database);
+                let label = format!("{siblings:?} older={older} {mode:?}: {status:?}");
+                assert_eq!(status.database_exists, Some(true), "{label}");
+                match siblings {
+                    Siblings::WalOnly => {
+                        assert_eq!(status.schema_state, "unchecked", "{label}");
+                        assert_eq!(status.schema_action, "refuse", "{label}");
+                        assert!(
+                            status
+                                .embedded_error
+                                .as_deref()
+                                .is_some_and(|error| error.contains("without writing")),
+                            "{label}"
+                        );
+                    }
+                    Siblings::ShmOnly | Siblings::Both => {
+                        let expected = if older { "older" } else { "current" };
+                        assert_eq!(status.schema_state, expected, "{label}");
+                        assert_eq!(status.backend, "embedded", "{label}");
+                        assert_eq!(
+                            status.schema_action,
+                            if older {
+                                "migrate_on_first_use"
+                            } else {
+                                "none"
+                            },
+                            "{label}"
+                        );
+                    }
+                }
+            }
+            assert_eq!(
+                listing(&root),
+                names,
+                "{siblings:?}: no file added or removed"
+            );
+            assert_eq!(fingerprint(&root), before, "{siblings:?} older={older}");
+            if siblings == Siblings::WalOnly {
+                // The conservative answer: the real open proceeds (it creates -shm).
+                let (backend, error) = real_selection_on_copy(&root, &database, Mode::Auto);
+                assert_eq!((backend, error), ("embedded", None), "{older}");
+            }
+            cleanup(&root);
+        }
+    }
+}
+
+/// P4-fix4 I-1 with a writer that stays open the whole time: the `-wal` and
+/// `-shm` are live, the writer's change is only in the log. Status reads it
+/// (an older schema is visible) and changes nothing; afterwards the writer
+/// still works, so no lock or read mark was disturbed.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_database_held_open_by_a_live_writer_is_inspected_without_a_write() {
+    for older in [false, true] {
+        let root = scratch("live-writer");
+        let database = root.join("memory.db");
+        create_database_uncached(&database);
+        let mut writer = spawn_live_writer(&database, older);
+        assert!(with_suffix(&database, "-wal").exists() && with_suffix(&database, "-shm").exists());
+        let names = listing(&root);
+        let before = fingerprint(&root);
+        for _ in 0..2 {
+            let status = status_and_select(Mode::Auto, &root.join("none"), &database);
+            assert_eq!(
+                (status.backend, status.schema_state),
+                ("embedded", if older { "older" } else { "current" }),
+                "{status:?}"
+            );
+            assert_eq!(
+                status.schema_action,
+                if older {
+                    "migrate_on_first_use"
+                } else {
+                    "none"
+                }
+            );
+            assert_eq!(listing(&root), names);
+            assert_eq!(fingerprint(&root), before, "older={older}");
+        }
+        // The writer must still be alive and well (its lock and the log were
+        // not disturbed) until its stdin closes.
+        assert!(writer.try_wait().expect("poll").is_none(), "writer alive");
+        drop(writer.stdin.take());
+        assert!(writer.wait().expect("writer exit").success());
+        cleanup(&root);
+    }
+}
+
+/// The writer half of the live-writer test: a separate process (this test
+/// binary run again) that holds the database open with the change only in the
+/// log, announces it and waits until its stdin closes. A writer inside the
+/// status process would share its `-shm` mapping with the probe (SQLite keeps
+/// one per process and file), which hides what a real second process does.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn live_writer_child() {
+    use std::io::{Read, Write};
+
+    let Ok(spec) = std::env::var("SYMDESK_STATUS_WRITER") else {
+        return;
+    };
+    let (kind, database) = spec.split_once(':').expect("spec");
+    let writer = live_writer(Path::new(database), kind == "older");
+    println!("WRITER-READY");
+    std::io::stdout().flush().expect("flush");
+    let mut sink = Vec::new();
+    let _ = std::io::stdin().read_to_end(&mut sink);
+    drop(writer);
+}
+
+/// Starts [`live_writer_child`] and returns once it holds the database.
+#[cfg(feature = "embedded-memory")]
+fn spawn_live_writer(database: &Path, older: bool) -> std::process::Child {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "live_writer_child",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(
+            "SYMDESK_STATUS_WRITER",
+            format!(
+                "{}:{}",
+                if older { "older" } else { "current" },
+                database.display()
+            ),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn writer");
+    // The pipe stays open inside `child`, so the writer can finish its own
+    // output (the harness prints a summary) without a broken pipe.
+    let mut lines = BufReader::new(child.stdout.as_mut().expect("stdout")).lines();
+    loop {
+        let line = lines.next().expect("writer output").expect("line");
+        // The harness starts the line ("test live_writer_child ... ").
+        if line.contains("WRITER-READY") {
+            break;
+        }
+    }
+    drop(lines);
+    child
+}
+
+/// The same process holding the database through the store cache: a probe
+/// would share that handle's `-shm` mapping, so status does not open it.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_database_this_process_holds_open_is_not_probed() {
+    let root = scratch("held-here");
     let database = root.join("memory.db");
     create_database_uncached(&database);
-    let held = symbrain_memory::Store::open(&database).expect("held open");
-    let names = |dir: &Path| {
-        let mut names: Vec<String> = fs::read_dir(dir)
-            .expect("read_dir")
-            .map(|entry| {
-                entry
-                    .expect("entry")
-                    .file_name()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect();
-        names.sort();
-        names
-    };
-    let before = names(&root);
+    let held = symdesk_service::memory_store::open(&database).expect("cached open");
+    assert!(with_suffix(&database, "-shm").exists());
+    let before = fingerprint(&root);
     let status = status_at(
         Mode::Auto,
         &resolver(&root.join("none")),
         Some(database.clone()),
     );
-    assert_eq!(
-        (status.backend, status.schema_state),
-        ("embedded", "current")
+    assert_eq!(status.schema_state, "unchecked", "{status:?}");
+    assert!(
+        status
+            .embedded_error
+            .as_deref()
+            .is_some_and(|error| error.contains("holds it open")),
+        "{status:?}"
     );
-    assert_eq!(names(&root), before);
+    assert_eq!(fingerprint(&root), before, "not a byte of -shm changed");
     drop(held);
     cleanup(&root);
+}
+
+/// An empty main file with a `-wal` is not opened: SQLite deletes such a log
+/// (`pagerOpenWalIfPresent`), so the status reports `unchecked`.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn an_empty_database_file_with_a_log_is_not_opened() {
+    let root = scratch("empty-with-log");
+    let database = root.join("memory.db");
+    fs::write(&database, b"").expect("empty file");
+    fs::write(with_suffix(&database, "-wal"), b"log bytes").expect("log");
+    let before = fingerprint(&root);
+    let status = status_and_select(Mode::Auto, &root.join("none"), &database);
+    assert_eq!(status.schema_state, "unchecked", "{status:?}");
+    assert!(
+        status
+            .embedded_error
+            .as_deref()
+            .is_some_and(|error| error.contains("could delete")),
+        "{status:?}"
+    );
+    assert_eq!(
+        fingerprint(&root),
+        before,
+        "the -wal is still there, unchanged"
+    );
+    cleanup(&root);
+}
+
+/// P4-fix4 I-3, red on the previous shared predicate: a current database whose
+/// `-wal` and `-shm` already exist and are writable opens through Brain's
+/// `Store::open` even when its directory is read-only. The real selection must
+/// open it (it used to refuse, a behaviour change), and the status predicts
+/// the same. An older database in that state migrates (the files are writable).
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn an_existing_wal_database_in_a_read_only_directory_opens_like_brains_open() {
+    for older in [false, true] {
+        let (root, database) = sibling_fixture("readonly-dir-wal", Siblings::Both, older);
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).expect("chmod 555");
+        let restore = restore_on_drop(&root, 0o755);
+        if fs::write(root.join("probe"), b"x").is_ok() {
+            // Running as root: permissions do not apply, the case cannot occur.
+            drop(restore);
+            cleanup(&root);
+            return;
+        }
+        assert!(
+            brain_open_succeeds(&root, &database),
+            "Brain's open succeeds here (older={older})"
+        );
+        // The real selection does what Brain's open does.
+        let (backend, error) = real_selection_on_copy(&root, &database, Mode::Auto);
+        assert_eq!((backend, error), ("embedded", None), "older={older}");
+        let (backend, error) = real_selection_on_copy(&root, &database, Mode::Embedded);
+        assert_eq!((backend, error), ("embedded", None), "older={older}");
+        // And so does the prediction, without writing.
+        let status = status_and_select(Mode::Auto, &root.join("none"), &database);
+        assert_eq!(
+            (status.backend, status.available),
+            ("embedded", true),
+            "{status:?}"
+        );
+        assert_eq!(
+            status.schema_action,
+            if older {
+                "migrate_on_first_use"
+            } else {
+                "none"
+            }
+        );
+        drop(restore);
+        cleanup(&root);
+    }
+}
+
+/// The other half of I-3 in a read-only directory: without both writable
+/// siblings Brain's open cannot create what WAL setup needs and fails; the
+/// prediction says so, and so does the real selection (its own error text).
+/// Siblings that exist but are read-only still let a current database open
+/// (they are only read) and stop an older one from migrating.
+#[cfg(feature = "embedded-memory")]
+#[test]
+fn a_read_only_directory_without_writable_wal_files_is_predicted_as_refused() {
+    for siblings in [Siblings::WalOnly, Siblings::ShmOnly] {
+        let (root, database) = sibling_fixture("readonly-dir-partial", siblings, false);
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).expect("chmod 555");
+        let restore = restore_on_drop(&root, 0o755);
+        if fs::write(root.join("probe"), b"x").is_ok() {
+            drop(restore);
+            cleanup(&root);
+            return;
+        }
+        assert!(
+            !brain_open_succeeds(&root, &database),
+            "Brain's open cannot create the missing sibling ({siblings:?})"
+        );
+        let status = status_and_select(Mode::Auto, &root.join("none"), &database);
+        assert_eq!(
+            (status.backend, status.available),
+            ("none", false),
+            "{status:?}"
+        );
+        assert_eq!(status.schema_action, "refuse", "{siblings:?}");
+        drop(restore);
+        cleanup(&root);
+    }
+    // Existing but read-only siblings in a read-only directory: SQLite reads
+    // through them, so a current database opens; an older one cannot migrate.
+    // `status_and_select` checks each prediction against Brain's own open.
+    for older in [false, true] {
+        let (root, database) = sibling_fixture("readonly-dir-readonly-wal", Siblings::Both, older);
+        for suffix in ["-wal", "-shm"] {
+            fs::set_permissions(
+                with_suffix(&database, suffix),
+                fs::Permissions::from_mode(0o444),
+            )
+            .expect("chmod 444");
+        }
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).expect("chmod 555");
+        let restore = restore_on_drop(&root, 0o755);
+        if fs::write(root.join("probe"), b"x").is_ok()
+            || fs::OpenOptions::new()
+                .write(true)
+                .open(with_suffix(&database, "-wal"))
+                .is_ok()
+        {
+            drop(restore);
+            cleanup(&root);
+            return;
+        }
+        let status = status_and_select(Mode::Auto, &root.join("none"), &database);
+        assert_eq!(
+            status.schema_action,
+            if older { "refuse" } else { "none" },
+            "{status:?}"
+        );
+        drop(restore);
+        cleanup(&root);
+    }
 }
 
 #[cfg(not(feature = "embedded-memory"))]

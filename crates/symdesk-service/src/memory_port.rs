@@ -13,10 +13,11 @@
 //! unavailable". `auto` never creates a database and never fails a command that
 //! works without memory. [`status_at`] (`symdesk memory status`) reports what
 //! that selection would pick on the next command, without performing it: both
-//! run one selection routine, which asks the side-effect-free
-//! `memory_store::plan_open` for every precondition of the real open. Status
-//! stops before the open itself, so it never migrates, `chmod`s or creates
-//! anything.
+//! run one selection routine around `memory_store::plan_open`. The real
+//! selection looks like the open it is about to make and refuses exactly what
+//! Brain's open refuses; the status look never writes and predicts the write
+//! permissions Brain's open needs (see `memory_store::Inspect`). Status stops
+//! before the open itself, so it never migrates, `chmod`s or creates anything.
 
 use std::path::PathBuf;
 
@@ -242,10 +243,12 @@ pub fn select(mode: Mode, resolver: Resolver) -> Result<Selected, String> {
 /// [`select`] with an explicit database path. `None` resolves the location the
 /// `symbrain` CLI and gateway use.
 ///
-/// Selecting the embedded backend validates an existing database (the
-/// preconditions of `memory_store::plan_open`, then the schema check and the
+/// Selecting the embedded backend validates an existing database (Brain's
+/// directory rule and the schema check of `memory_store::plan_open`, then the
 /// migrating open) but never creates one: reads of a missing database are
-/// empty, and the first write creates it.
+/// empty, and the first write creates it. It refuses nothing that Brain's own
+/// open does not refuse: whether the open can write (directory, WAL files,
+/// file) is decided by that open.
 ///
 /// `auto` uses the embedded store only when the database file already exists
 /// (checked without coercing metadata errors to "absent"; such an error is an
@@ -371,7 +374,10 @@ fn inspect_for_prediction(database: Option<PathBuf>, commit: Commit) -> Database
         return DatabaseView::not_inspected();
     }
     let path = database.unwrap_or_else(crate::memory_store::default_database);
-    DatabaseView::from(&crate::memory_store::plan_open(&path))
+    DatabaseView::from(&crate::memory_store::plan_open(
+        &path,
+        crate::memory_store::Inspect::WriteFree,
+    ))
 }
 
 #[cfg(not(feature = "embedded-memory"))]
@@ -384,6 +390,18 @@ fn inspect_for_prediction(_database: Option<PathBuf>, _commit: Commit) -> Databa
 enum Commit {
     Open,
     Predict,
+}
+
+#[cfg(feature = "embedded-memory")]
+impl Commit {
+    /// The real selection looks like the open it is about to make; the
+    /// prediction never writes (`memory_store::Inspect`).
+    fn inspect(self) -> crate::memory_store::Inspect {
+        match self {
+            Self::Open => crate::memory_store::Inspect::ForOpen,
+            Self::Predict => crate::memory_store::Inspect::WriteFree,
+        }
+    }
 }
 
 fn select_inner(
@@ -416,7 +434,7 @@ fn select_inner(
 #[cfg(feature = "embedded-memory")]
 fn auto(resolver: Resolver, database: Option<PathBuf>, commit: Commit) -> Selection {
     let path = database.unwrap_or_else(crate::memory_store::default_database);
-    let plan = crate::memory_store::plan_open(&path);
+    let plan = crate::memory_store::plan_open(&path, commit.inspect());
     // A metadata failure is an embedded-open failure, not an absent database:
     // it falls back with its reason, like a refused database.
     if plan.exists == Some(false) {
@@ -476,7 +494,7 @@ fn process_or_unavailable(resolver: Resolver) -> Selected {
 #[cfg(feature = "embedded-memory")]
 fn embedded(database: Option<PathBuf>, commit: Commit) -> Selection {
     let path = database.unwrap_or_else(crate::memory_store::default_database);
-    let plan = crate::memory_store::plan_open(&path);
+    let plan = crate::memory_store::plan_open(&path, commit.inspect());
     let schema_action = plan.action();
     let database = DatabaseView::from(&plan);
     match open_planned(path, &plan, commit) {
@@ -582,7 +600,8 @@ pub struct MemoryStatus {
     pub database_path: Option<String>,
     /// Whether that file exists; `null` when it could not be inspected.
     pub database_exists: Option<bool>,
-    /// `not_compiled`, `unchecked` (the file could not be inspected), `absent`,
+    /// `not_compiled`, `unchecked` (the file could not be inspected, or not
+    /// without writing; see [`status_at`]), `absent`,
     /// `current`, `older` (the first memory command migrates it forward),
     /// `newer` (written by a newer Brain; refused) or `unreadable`.
     pub schema_state: &'static str,
@@ -603,16 +622,26 @@ pub struct MemoryStatus {
 
 /// Reports which backend `mode` would select on the next memory command, by
 /// running the selection itself without its final open ([`predict_detailed`]).
-/// It uses the same routine and the same preconditions
-/// (`memory_store::plan_open`) as [`select_detailed`], so the backend,
-/// availability, `reason`, `embedded_error` and `schema_action` are what the
-/// next command gets, including for a read-only file, a read-only or symlinked
-/// directory, and an older or newer schema.
+/// It runs the same routine as [`select_detailed`] (`memory_store::plan_open`):
+/// existence, Brain's own directory rule (Brain's `check_database_directory`,
+/// the code its open runs) and the schema refusals are the same checks, so the
+/// backend, `reason`, `embedded_error` and `schema_action` are what the next
+/// command gets for those. On top, the status predicts from permissions alone
+/// whether Brain's open would meet a missing write permission (a read-only
+/// directory without existing writable `-wal`/`-shm` files, a read-only file
+/// that needs a migration); the real selection does not predict, it opens and
+/// reports that open's own error, so the *text* of such a failure differs
+/// while the outcome is the same.
 ///
-/// It is write-free: no database is created, migrated, written or `chmod`ed,
-/// and no WAL/SHM file is created for a database that has none. The only other
-/// work is the existing `symmemory version --json` probe when the process
-/// backend is considered or `process_tool` is looked up.
+/// It performs no write of any kind: no database, directory, `-wal` or `-shm`
+/// file is created, changed, removed or `chmod`ed, whatever WAL files exist
+/// (`memory_store::choose_probe` gives the per-state proof). Where the schema
+/// cannot be read without writing (a `-wal` without its `-shm`, an empty
+/// database file with a `-wal`) nothing is opened: `schema_state` is
+/// `unchecked` with the reason, and the prediction is conservative (`refuse`),
+/// although the next command may open that database. The only other work is the
+/// existing `symmemory version --json` probe when the process backend is
+/// considered or `process_tool` is looked up.
 ///
 /// Residual: this is a prediction. If the database changes between this call
 /// and the next command (an update from Brain, a permission change), the

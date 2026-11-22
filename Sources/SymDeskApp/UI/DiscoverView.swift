@@ -495,6 +495,11 @@ enum DiscoverCardCatalog {
                 "SymDesk could not look at your Brain memory database, so memory runs through the legacy symmemory program. Check that its folder is readable; \(statusCommand) shows where it looks.",
                 icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
+        case .processUncheckedNotInspected:
+            return card(
+                "SymDesk could not inspect your Brain memory database without changing anything (it may be busy or large), so memory runs through the legacy symmemory program for now. A real memory command may still open it. Try again in a moment; \(statusCommand) shows the reason.",
+                icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
+            )
         case .needsUpdate:
             return card(
                 "Your Brain memory was written by a newer Brain than this SymDesk understands. Update SymDesk to use it; everything else keeps working.",
@@ -508,6 +513,11 @@ enum DiscoverCardCatalog {
         case .unchecked:
             return card(
                 "SymDesk could not look at your Brain memory database, so memory is off. Check that its folder is readable; \(statusCommand) shows where it looks. Everything else keeps working.",
+                icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
+            )
+        case .uncheckedNotInspected:
+            return card(
+                "SymDesk could not inspect your Brain memory database without changing anything (it may be busy or large), so memory shows as off here. A real memory command may still open it. Try again in a moment; \(statusCommand) shows the reason. Everything else keeps working.",
                 icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .unavailable:

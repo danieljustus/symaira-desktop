@@ -7,13 +7,15 @@ import SymDeskCore
 final class DiscoverMemoryCardTests: XCTestCase {
     private func status(
         backend: String, available: Bool, schema: String = "absent", processTool: Bool = false,
-        mode: String = "auto", compiled: Bool = true, error: String? = nil, action: String? = nil
+        mode: String = "auto", compiled: Bool = true, error: String? = nil, action: String? = nil,
+        check: String? = nil
     ) -> MemoryStatus {
         MemoryStatus(
             mode: mode, backend: backend, available: available, embeddedCompiled: compiled,
             databasePath: compiled ? "/d/default.db" : nil,
             databaseExists: compiled ? (schema == "unchecked" ? nil : schema != "absent") : nil,
             schemaState: compiled ? schema : "not_compiled",
+            schemaCheck: check,
             schemaAction: action,
             embeddedError: error, processTool: processTool
         )
@@ -32,9 +34,11 @@ final class DiscoverMemoryCardTests: XCTestCase {
             (.processNeedsUpdate, status(backend: "process", available: true, schema: "newer", processTool: true, error: "newer")),
             (.processUnreadable, status(backend: "process", available: true, schema: "unreadable", processTool: true, error: "x")),
             (.processUnchecked, status(backend: "process", available: true, schema: "unchecked", processTool: true, error: "x")),
+            (.processUncheckedNotInspected, status(backend: "process", available: true, schema: "unchecked", processTool: true, error: "x", check: "changed_during_check")),
             (.needsUpdate, status(backend: "none", available: false, schema: "newer", error: "newer")),
             (.unreadable, status(backend: "none", available: false, schema: "unreadable", error: "x")),
             (.unchecked, status(backend: "none", available: false, schema: "unchecked", error: "x")),
+            (.uncheckedNotInspected, status(backend: "none", available: false, schema: "unchecked", error: "x", check: "too_large")),
             (.unavailable, status(backend: "none", available: false)),
             (.processMissing, status(backend: "none", available: false, mode: "process")),
             (.notBuiltIn, status(backend: "none", available: false, compiled: false)),
@@ -137,6 +141,47 @@ final class DiscoverMemoryCardTests: XCTestCase {
                 XCTAssertFalse(card.description.contains("About Brain"), schema)
             }
         }
+    }
+
+    /// P4-fix5 R3-I-3: a database that could not be inspected without changing
+    /// anything (too large, busy, no room for the temporary copy) is not a
+    /// permission problem. The copy names that cause and the next step, says a
+    /// real memory command may still open it, and does not tell the user to
+    /// check that the folder is readable. Real permission failures keep their
+    /// own copy.
+    func testAConservativeUncheckedStateIsNotBlamedOnPermissions() {
+        for check in ["too_large", "changed_during_check", "copy_unreadable"] {
+            for (backend, available, tool) in [("none", false, false), ("process", true, true)] {
+                let memory = status(
+                    backend: backend, available: available, schema: "unchecked", processTool: tool,
+                    error: "x", check: check
+                )
+                let card = DiscoverCardCatalog.memoryCard(for: memory)
+                let label = "\(check) \(backend)"
+                XCTAssertTrue(card.description.contains("without changing anything"), label)
+                XCTAssertTrue(card.description.contains("A real memory command may still open it"), label)
+                XCTAssertTrue(card.description.contains("Try again in a moment"), label)
+                XCTAssertFalse(card.description.contains("readable"), label)
+                XCTAssertFalse(card.description.contains("permissions"), label)
+                XCTAssertEqual(card.actionLabel, "Copy Status Command", label)
+                guard case .copyCommand(let command) = card.action else {
+                    return XCTFail("expected the status command, got \(card.action)")
+                }
+                XCTAssertEqual(command, "symdesk memory status", label)
+            }
+        }
+        // The permission variants stay as they were, whatever `schema_check` they carry.
+        for check in [nil, "not_readable"] as [String?] {
+            let card = DiscoverCardCatalog.memoryCard(for: status(
+                backend: "none", available: false, schema: "unchecked", error: "x", check: check
+            ))
+            XCTAssertTrue(card.description.contains("Check that its folder is readable"), "\(String(describing: check))")
+            XCTAssertFalse(card.description.contains("without changing anything"), "\(String(describing: check))")
+        }
+        let unreadable = DiscoverCardCatalog.memoryCard(for: status(
+            backend: "none", available: false, schema: "unreadable", error: "x", check: "not_readable"
+        ))
+        XCTAssertTrue(unreadable.description.contains("Check the permissions"))
     }
 
     func testAnOpenFailureOnAReadableSchemaIsNotNoMemoryYet() {

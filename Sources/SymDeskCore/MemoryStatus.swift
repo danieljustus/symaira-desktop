@@ -4,14 +4,15 @@ import Foundation
 /// predicts it (plan P4). The app reads this instead of probing for the retired
 /// `symmemory` program: since the P4 flip the Brain memory database is used
 /// in-process whenever it exists. The command performs no write (it migrates
-/// nothing, changes no file mode and creates, removes or changes no database,
-/// `-wal`, `-shm` or directory entry), so reading it is safe whenever Discover
-/// opens. It reads the schema through a read-only connection that never
-/// creates or updates the shared-memory file; where that is impossible (a
-/// `-wal` without its `-shm`) it opens nothing and reports `unchecked`, a
-/// conservative answer although the next command may open the database. It is
-/// a prediction and can differ if the database changes before the next memory
-/// command.
+/// nothing, changes no file mode and creates, removes, locks or changes no
+/// database, `-wal`, `-shm` or directory entry) and never opens the user's
+/// database with SQLite, so reading it is safe whenever Discover opens. It
+/// reads the schema from a private snapshot copy (temporary space, removed
+/// afterwards, at most 512 MiB). Where no snapshot can be had (`schema_check`
+/// `too_large`, `changed_during_check` or `copy_unreadable`) it reports
+/// `unchecked`, a conservative answer: the database was not inspected, and the
+/// next memory command may well open it. It is a prediction and can differ if
+/// the database changes before the next memory command.
 ///
 /// `available == false` is a normal answer, not an error: Desktop works
 /// without Brain and only the memory features are off.
@@ -29,6 +30,11 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
     /// `not_compiled`, `unchecked`, `absent`, `current`, `older`, `newer` or
     /// `unreadable`.
     public let schemaState: String
+    /// How the look at the database got on, the reason behind `schemaState`:
+    /// `read`, `too_large`, `changed_during_check`, `not_readable` or
+    /// `copy_unreadable`. `nil` when no file was looked at, and for a `symdesk`
+    /// that predates the field.
+    public let schemaCheck: String?
     /// What the next memory command does to the schema: `none`,
     /// `migrate_on_first_use` (an older database is updated by the first
     /// command that opens it) or `refuse`. `nil` for a `symdesk` that predates
@@ -49,6 +55,7 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         databasePath: String? = nil,
         databaseExists: Bool? = nil,
         schemaState: String,
+        schemaCheck: String? = nil,
         schemaAction: String? = nil,
         embeddedError: String? = nil,
         processTool: Bool,
@@ -61,6 +68,7 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         self.databasePath = databasePath
         self.databaseExists = databaseExists
         self.schemaState = schemaState
+        self.schemaCheck = schemaCheck
         self.schemaAction = schemaAction
         self.embeddedError = embeddedError
         self.processTool = processTool
@@ -98,6 +106,10 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         /// `auto` fell back to the legacy program because the Brain database
         /// could not be inspected (for example its folder is not readable).
         case processUnchecked
+        /// As `processUnchecked`, but the folder is fine: the database could
+        /// not be inspected without changing anything (busy, large, or no room
+        /// for the temporary copy), and a real memory command may still open it.
+        case processUncheckedNotInspected
         /// Brain's database was written by a newer Brain than this Desktop
         /// understands; memory stays off until Desktop is updated.
         case needsUpdate
@@ -105,6 +117,11 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         case unreadable
         /// The Brain database location cannot be inspected; memory is off.
         case unchecked
+        /// As `unchecked`, but the folder is fine: the database could not be
+        /// inspected without changing anything (busy, large, or no room for the
+        /// temporary copy). Memory shows as off here; a real memory command may
+        /// still open it.
+        case uncheckedNotInspected
         /// No memory backend: Brain has not created a memory yet.
         case unavailable
         /// `SYMDESK_MEMORY=process` without a `symmemory` program on PATH.
@@ -117,13 +134,22 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
     /// Whether `SYMDESK_MEMORY` selects a backend explicitly (not `auto`).
     public var isExplicitMode: Bool { mode != "auto" }
 
+    /// The status could not inspect the database without changing something
+    /// (too large to copy, files changing under it, no room or permission for
+    /// the temporary copy): not a permission problem with the user's files, and
+    /// a real memory command may still open the database.
+    public var inspectionWasIncomplete: Bool {
+        schemaState == "unchecked"
+            && ["too_large", "changed_during_check", "copy_unreadable"].contains(schemaCheck ?? "")
+    }
+
     public var kind: Kind {
         if !available {
             if mode == "process" { return .processMissing }
             if !embeddedCompiled || schemaState == "not_compiled" { return .notBuiltIn }
             switch schemaState {
             case "newer": return .needsUpdate
-            case "unchecked": return .unchecked
+            case "unchecked": return inspectionWasIncomplete ? .uncheckedNotInspected : .unchecked
             case "unreadable": return .unreadable
             default:
                 // A database that reads fine but cannot be opened (for example
@@ -140,7 +166,7 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         if !embeddedCompiled || schemaState == "not_compiled" { return .processOnly }
         switch schemaState {
         case "newer": return .processNeedsUpdate
-        case "unchecked": return .processUnchecked
+        case "unchecked": return inspectionWasIncomplete ? .processUncheckedNotInspected : .processUnchecked
         case "unreadable": return .processUnreadable
         default: return embeddedError == nil ? .process : .processUnreadable
         }
@@ -154,6 +180,7 @@ public struct MemoryStatus: Codable, Equatable, Sendable {
         case databasePath = "database_path"
         case databaseExists = "database_exists"
         case schemaState = "schema_state"
+        case schemaCheck = "schema_check"
         case schemaAction = "schema_action"
         case embeddedError = "embedded_error"
         case processTool = "process_tool"

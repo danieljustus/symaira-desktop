@@ -69,12 +69,13 @@ final class MemoryStatusTests: XCTestCase {
     private func json(
         mode: String = "auto", backend: String, available: Bool, compiled: Bool = true,
         exists: String = "true", schema: String, error: String = "null", tool: Bool = false,
-        reason: String = "null", action: String? = nil
+        reason: String = "null", action: String? = nil, check: String? = nil
     ) -> String {
         let schemaAction = action.map { "\"schema_action\":\"\($0)\"," } ?? ""
+        let schemaCheck = check.map { "\"schema_check\":\"\($0)\"," } ?? ""
         return """
         {"mode":"\(mode)","backend":"\(backend)","available":\(available),"embedded_compiled":\(compiled),
-         "database_path":"/d/default.db","database_exists":\(exists),"schema_state":"\(schema)",\(schemaAction)
+         "database_path":"/d/default.db","database_exists":\(exists),"schema_state":"\(schema)",\(schemaCheck)\(schemaAction)
          "embedded_error":\(error),"process_tool":\(tool),"reason":\(reason)}
         """
     }
@@ -108,6 +109,41 @@ final class MemoryStatusTests: XCTestCase {
             backend: "process", available: true, exists: "null", schema: "unchecked", error: "\"x\"", tool: true
         ))
         XCTAssertEqual(uncheckedFallback.kind, .processUnchecked)
+    }
+
+    /// P4-fix5 R3-I-3: `schema_check` tells a look that could not be done
+    /// without changing anything from a real permission problem. A status
+    /// without the field (an older symdesk) stays the permission state.
+    func testSchemaCheckSeparatesAnIncompleteLookFromAPermissionProblem() throws {
+        for check in ["too_large", "changed_during_check", "copy_unreadable"] {
+            let off = try decode(json(
+                backend: "none", available: false, schema: "unchecked", error: "\"x\"", check: check
+            ))
+            XCTAssertEqual(off.schemaCheck, check)
+            XCTAssertTrue(off.inspectionWasIncomplete, check)
+            XCTAssertEqual(off.kind, .uncheckedNotInspected, check)
+            let fallback = try decode(json(
+                backend: "process", available: true, schema: "unchecked", error: "\"x\"", tool: true, check: check
+            ))
+            XCTAssertEqual(fallback.kind, .processUncheckedNotInspected, check)
+        }
+        for check in [nil, "not_readable", "read"] as [String?] {
+            let off = try decode(json(
+                backend: "none", available: false, exists: "null", schema: "unchecked", error: "\"x\"", check: check
+            ))
+            XCTAssertFalse(off.inspectionWasIncomplete, "\(String(describing: check))")
+            XCTAssertEqual(off.kind, .unchecked, "\(String(describing: check))")
+        }
+        // A readable state keeps its own kind whatever the check says.
+        let read = try decode(json(
+            backend: "embedded", available: true, schema: "current", check: "read"
+        ))
+        XCTAssertEqual(read.schemaCheck, "read")
+        XCTAssertEqual(read.kind, .embedded)
+        let unreadable = try decode(json(
+            backend: "none", available: false, schema: "unreadable", error: "\"x\"", check: "not_readable"
+        ))
+        XCTAssertEqual(unreadable.kind, .unreadable)
     }
 
     /// A database that reads fine but whose open failed (older schema in a
@@ -233,9 +269,11 @@ final class MemoryStatusTests: XCTestCase {
             (.processNeedsUpdate, json(backend: "process", available: true, schema: "newer", error: "\"x\"", tool: true)),
             (.processUnreadable, json(backend: "process", available: true, schema: "unreadable", error: "\"x\"", tool: true)),
             (.processUnchecked, json(backend: "process", available: true, exists: "null", schema: "unchecked", error: "\"x\"", tool: true)),
+            (.processUncheckedNotInspected, json(backend: "process", available: true, schema: "unchecked", error: "\"x\"", tool: true, check: "changed_during_check")),
             (.needsUpdate, json(backend: "none", available: false, schema: "newer", error: "\"x\"")),
             (.unreadable, json(backend: "none", available: false, schema: "unreadable", error: "\"x\"")),
             (.unchecked, json(backend: "none", available: false, exists: "null", schema: "unchecked", error: "\"x\"")),
+            (.uncheckedNotInspected, json(backend: "none", available: false, schema: "unchecked", error: "\"x\"", check: "too_large")),
             (.unavailable, json(backend: "none", available: false, exists: "false", schema: "absent")),
             (.processMissing, json(mode: "process", backend: "none", available: false, exists: "false", schema: "absent")),
             (.notBuiltIn, json(backend: "none", available: false, compiled: false, exists: "null", schema: "not_compiled")),
@@ -273,14 +311,16 @@ final class MemoryStatusTests: XCTestCase {
     func testStatusRoundTripsWithSnakeCaseKeys() throws {
         let status = MemoryStatus(
             mode: "auto", backend: "embedded", available: true, embeddedCompiled: true,
-            databasePath: "/d.db", databaseExists: true, schemaState: "current", schemaAction: "none",
-            processTool: false
+            databasePath: "/d.db", databaseExists: true, schemaState: "current", schemaCheck: "read",
+            schemaAction: "none", processTool: false
         )
         let data = try JSONEncoder().encode(status)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNotNil(object["database_path"])
         XCTAssertNotNil(object["schema_state"])
         XCTAssertEqual(object["schema_action"] as? String, "none")
+        XCTAssertEqual(object["schema_check"] as? String, "read")
+        XCTAssertNil(object["schemaCheck"])
         XCTAssertNil(object["schemaAction"])
         XCTAssertNil(object["databasePath"])
         XCTAssertEqual(try JSONDecoder().decode(MemoryStatus.self, from: data), status)

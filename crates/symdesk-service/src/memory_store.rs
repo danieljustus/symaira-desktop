@@ -16,6 +16,11 @@
 //!   non-creating mode, so the existence check and the open are not atomic; a
 //!   file removed in between is created empty by that open. It sits beside the
 //!   schema-check/open race (`docs/one-core/k1-memory.md` §11).
+//! * [`plan_open`] is the write-free look at what opening an existing database
+//!   would do (precondition check plus read-only schema state). The real
+//!   selection and `symdesk memory status` both run it, so the status predicts
+//!   the selection by construction; `tests/memory_status.rs` proves the
+//!   prediction against the real open.
 //! * Writes use the crate's named entity API (`ensure_entity`,
 //!   `relate_named`); Desktop never derives entity ids.
 //! * Published facts go through `set_with_options`, which applies the store's
@@ -26,7 +31,7 @@ use std::{
     env,
     fmt::Display,
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -37,7 +42,7 @@ use symbrain_memory::{SetOptions, Store};
 
 use crate::{
     memory::{CandidateMatch, MemoryEntity, MemoryNeighbors, MemoryRecord, MemoryRelation},
-    memory_port::{MemoryPort, Provenance, match_candidates},
+    memory_port::{MemoryPort, Provenance, SchemaAction, match_candidates},
 };
 
 /// Actor recorded for entities and relations Desktop writes.
@@ -195,14 +200,233 @@ pub fn schema_state(path: &Path) -> Result<SchemaState, String> {
     }
 }
 
+/// What [`plan_open`] found: the file as it is, and whether the open a memory
+/// command performs would be refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenPlan {
+    /// The inspected path.
+    pub path: PathBuf,
+    /// `None` when the metadata lookup failed (the path could not be inspected).
+    pub exists: Option<bool>,
+    /// `absent`, `current`, `older`, `newer`, `unreadable` or `unchecked`.
+    pub state: &'static str,
+    /// Why the file itself is unusable (newer schema, unreadable, metadata
+    /// failure); the state's own failure text.
+    pub state_error: Option<String>,
+    /// Why the open is refused, `None` when it would proceed. It is
+    /// `state_error` or the first failed precondition (symlinked directory,
+    /// directory or file not writable).
+    pub refusal: Option<String>,
+}
+
+impl OpenPlan {
+    /// What opening does to the schema: migrate an older database, refuse, or
+    /// leave it alone.
+    #[must_use]
+    pub fn action(&self) -> SchemaAction {
+        if self.refusal.is_some() {
+            SchemaAction::Refuse
+        } else if self.state == "older" {
+            SchemaAction::MigrateOnFirstUse
+        } else {
+            SchemaAction::None
+        }
+    }
+}
+
+/// The side-effect-free predicate behind both the real selection and
+/// `symdesk memory status`: for the database at `path`, would the read/write
+/// open a memory command performs proceed, and what would it do to the schema?
+///
+/// It creates, migrates, writes and `chmod`s nothing, and creates no WAL/SHM
+/// file when the database has none (see [`probe_connection`]). The checks, in
+/// the order Brain's `Store::open` meets them:
+///
+/// 1. the path can be inspected ([`exists`]); a missing file proceeds (reads
+///    are empty, the first write creates it);
+/// 2. no directory on the way is a symlink that Brain refuses (see
+///    [`check_directory`]);
+/// 3. the schema state: a newer or unreadable database is refused;
+/// 4. the directory is writable (WAL setup creates `-wal`/`-shm` there);
+/// 5. an older database also needs a writable file (the migration).
+///
+/// A current database in a read-only file is not refused: the open succeeds
+/// and only sets the mode to `0600`.
+///
+/// The prediction is a snapshot: another process can change the file before
+/// the next command runs.
+#[must_use]
+pub fn plan_open(path: &Path) -> OpenPlan {
+    let plan = |exists, state, state_error: Option<String>, refusal| OpenPlan {
+        path: path.to_path_buf(),
+        exists,
+        state,
+        state_error,
+        refusal,
+    };
+    match exists(path) {
+        Err(error) => return plan(None, "unchecked", Some(error.clone()), Some(error)),
+        Ok(false) => return plan(Some(false), "absent", None, None),
+        Ok(true) => {}
+    }
+    let (state, state_error) = match schema_state(path) {
+        Ok(SchemaState::Absent) => ("absent", None),
+        Ok(SchemaState::Current) => ("current", None),
+        Ok(SchemaState::Older) => ("older", None),
+        Ok(SchemaState::Newer(message)) => ("newer", Some(message)),
+        Ok(SchemaState::Unreadable(message)) => ("unreadable", Some(message)),
+        Err(message) => ("unchecked", Some(message)),
+    };
+    let refusal = check_directory(path)
+        .err()
+        .or_else(|| state_error.clone())
+        .or_else(|| check_writable(path, state == "older").err());
+    plan(Some(true), state, state_error, refusal)
+}
+
+/// Brain's `SafeMkdirAll` walk without the creating: every directory on the way
+/// to the database must be a real directory; a symlink is followed only when
+/// root owns it (macOS `/var`, `/tmp`), any other is refused, as is a
+/// non-directory. Brain's function is crate-private, so this is the one place
+/// the rule is restated; `tests/memory_status.rs` checks it against the real
+/// open.
+fn check_directory(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let refuse = |at: &Path, what: &str| {
+        format!(
+            "memory database {}: its directory {} {what}; symdesk uses the same rule as Brain",
+            path.display(),
+            at.display()
+        )
+    };
+    let absolute = if directory.is_absolute() {
+        directory.to_path_buf()
+    } else {
+        env::current_dir()
+            .map_err(|error| {
+                format!(
+                    "failed to inspect memory database {}: getcwd: {error}",
+                    path.display()
+                )
+            })?
+            .join(directory)
+    };
+    let mut current = PathBuf::from("/");
+    for component in absolute.components() {
+        match component {
+            Component::Normal(name) => current.push(name),
+            Component::ParentDir => {
+                current.pop();
+                continue;
+            }
+            _ => continue,
+        }
+        let metadata = match fs::symlink_metadata(&current) {
+            Ok(metadata) => metadata,
+            // A missing directory cannot hold an existing database; Brain
+            // would create it, the existence check already ran.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(format!(
+                    "failed to inspect memory database {}: {error}",
+                    path.display()
+                ));
+            }
+        };
+        if metadata.file_type().is_symlink() {
+            if metadata.uid() != 0 {
+                return Err(refuse(&current, "is a symbolic link, which is refused"));
+            }
+            current = fs::canonicalize(&current).map_err(|error| {
+                format!(
+                    "failed to inspect memory database {}: {error}",
+                    path.display()
+                )
+            })?;
+        } else if !metadata.is_dir() {
+            return Err(refuse(&current, "is not a directory"));
+        }
+    }
+    Ok(())
+}
+
+/// The directory must accept the `-wal`/`-shm` files of WAL setup; an older
+/// database also needs a writable file for its migration.
+fn check_writable(path: &Path, needs_file: bool) -> Result<(), String> {
+    use rustix::fs::{Access, access};
+
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if access(directory, Access::WRITE_OK | Access::EXEC_OK).is_err() {
+        return Err(format!(
+            "memory database {}: its directory {} is not writable, so the database cannot be opened",
+            path.display(),
+            directory.display()
+        ));
+    }
+    if needs_file && access(path, Access::WRITE_OK).is_err() {
+        return Err(format!(
+            "memory database {} is read-only and needs a schema update, so it cannot be opened",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
 /// A read-only connection that waits for a writer within [`BUSY_TIMEOUT`].
+///
+/// A database that has no `-wal` or `-shm` file is opened `immutable`: SQLite
+/// then takes no locks and creates no WAL files, so the look leaves the
+/// directory untouched. That is exact because no WAL content can be missed.
+/// When one of them exists the database is in use; a plain read-only
+/// connection reads it consistently (and, like any reader, uses the existing
+/// shared-memory file).
 fn probe_connection(path: &Path) -> rusqlite::Result<Connection> {
-    let connection = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+    let connection = match immutable_uri(path) {
+        Some(uri) => Connection::open_with_flags(
+            uri,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_URI
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?,
+        None => Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?,
+    };
     connection.busy_timeout(BUSY_TIMEOUT)?;
     Ok(connection)
+}
+
+/// `file:<path>?immutable=1` when the database has no WAL sibling to miss.
+fn immutable_uri(path: &Path) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+
+    for suffix in ["-wal", "-shm"] {
+        let mut sibling = path.as_os_str().to_os_string();
+        sibling.push(suffix);
+        // An existing or uninspectable sibling means the plain connection.
+        if Path::new(&sibling).try_exists().unwrap_or(true) {
+            return None;
+        }
+    }
+    let mut uri = String::from("file:");
+    for &byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            uri.push(char::from(byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri.push_str("?immutable=1");
+    Some(uri)
 }
 
 fn inspect_failure(path: &Path, error: &rusqlite::Error) -> String {
@@ -229,31 +453,34 @@ fn recorded_versions(connection: &Connection) -> rusqlite::Result<Vec<String>> {
 }
 
 /// The migrations this linked crate writes. `schema::MIGRATIONS` is not public,
-/// but a fresh store records every migration it knows, so one probe store in a
-/// temporary directory yields the set. Computed once per process.
+/// but a fresh store records every migration it knows, so one probe store yields
+/// the set. The probe store lives in a private in-memory database (a shared-cache
+/// URI, so a second connection can read it): nothing is written to disk, and
+/// the set is computed once per process.
 fn known_versions() -> Result<BTreeSet<String>, String> {
     static KNOWN: OnceLock<Result<BTreeSet<String>, String>> = OnceLock::new();
     KNOWN.get_or_init(probe_known_versions).clone()
 }
 
 fn probe_known_versions() -> Result<BTreeSet<String>, String> {
-    let directory = env::temp_dir().join(format!(
-        "symdesk-memory-schema-probe-{}-{}",
+    let name = format!(
+        "file:symdesk-known-migrations-{}-{}?mode=memory&cache=shared",
         std::process::id(),
         nanos()
-    ));
-    fs::create_dir_all(&directory).map_err(|error| fail(format!("schema probe: {error}")))?;
-    let path = directory.join("probe.db");
-    let result = (|| -> Result<BTreeSet<String>, String> {
-        drop(Store::open(&path).map_err(|error| fail(format!("schema probe: {error}")))?);
-        let connection =
-            probe_connection(&path).map_err(|error| fail(format!("schema probe: {error}")))?;
-        let versions = recorded_versions(&connection)
-            .map_err(|error| fail(format!("schema probe: {error}")))?;
-        Ok(versions.into_iter().collect())
-    })();
-    let _ = fs::remove_dir_all(&directory);
-    result
+    );
+    // Held open: a shared-cache in-memory database lives while a connection does.
+    let store =
+        Store::open(Path::new(&name)).map_err(|error| fail(format!("schema probe: {error}")))?;
+    let versions = Connection::open_with_flags(
+        &name,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .and_then(|connection| recorded_versions(&connection))
+    .map_err(|error| fail(format!("schema probe: {error}")));
+    drop(store);
+    Ok(versions?.into_iter().collect())
 }
 
 fn nanos() -> u128 {

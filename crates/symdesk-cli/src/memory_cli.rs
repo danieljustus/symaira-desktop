@@ -1,4 +1,4 @@
-//! `symdesk memory status`: which memory backend Desktop uses right now
+//! `symdesk memory status`: which memory backend Desktop would use next
 //! (plan P4, `docs/one-core/k1-memory.md` §11).
 //!
 //! The command did not exist in the Go oracle. It is declared in
@@ -8,15 +8,19 @@
 //! this command is where the embedded Brain store is reported, and the macOS
 //! app reads its `--json` form.
 //!
-//! It reports what a memory command would do, by running the same selection
-//! (`memory_port::select_detailed`). That selection never creates a missing
-//! database, but for an existing one it performs the open a command performs:
-//! Brain's WAL setup, pending forward schema migrations and mode `0600` on the
-//! file. `schema_state` is the read-only look taken before that open. The
-//! selection may also run `symmemory version --json` once to see whether the
-//! process backend is usable. No vault is touched, so the command neither runs
-//! the pre-Rust backup gate nor needs a vault. An unavailable backend is a
-//! normal answer (exit 0); only an invalid `SYMDESK_MEMORY` value fails.
+//! It reports what the next memory command would do, without doing it: the
+//! same selection routine, stopped before the open
+//! (`memory_port::predict_detailed`). The command is write-free (no schema
+//! migration, no `chmod`, no database or WAL file created), so the app can call
+//! it whenever Discover opens. The prediction uses the preconditions the real
+//! open meets (symlinked or read-only directory, read-only file, older or newer
+//! schema, see `memory_store::plan_open`); `schema_action` says what the first
+//! command will do to the schema. If the database changes before that command,
+//! the command may choose differently. The selection may run `symmemory version
+//! --json` once to see whether the process backend is usable. No vault is
+//! touched, so the command neither runs the pre-Rust backup gate nor needs a
+//! vault. An unavailable backend is a normal answer (exit 0); only an invalid
+//! `SYMDESK_MEMORY` value fails.
 use std::{ffi::OsString, process::ExitCode};
 
 use symdesk_core::compose::Resolver;
@@ -240,6 +244,9 @@ fn render_text(status: &MemoryStatus) -> String {
         (None, _) => out.push_str("database: none (no embedded backend in this build)\n"),
     }
     out.push_str(&format!("schema: {}\n", status.schema_state));
+    if status.schema_action != "none" {
+        out.push_str(&format!("schema action: {}\n", status.schema_action));
+    }
     out.push_str(&format!(
         "symmemory on PATH: {}\n",
         if status.process_tool { "yes" } else { "no" }

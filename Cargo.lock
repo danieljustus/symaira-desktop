@@ -3698,6 +3698,7 @@ version = "0.0.0"
 dependencies = [
  "noyalib",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "symbrain-core",

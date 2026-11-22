@@ -11,9 +11,12 @@
 //! (plan P4): the embedded store only when the Brain memory database already
 //! exists, else the `symmemory` process when installed, else "memory
 //! unavailable". `auto` never creates a database and never fails a command that
-//! works without memory. [`status_at`] reports the outcome of that same
-//! selection (`symdesk memory status`): it runs [`select_detailed`], the code
-//! `select_at` runs, so it includes the real open of an existing database.
+//! works without memory. [`status_at`] (`symdesk memory status`) reports what
+//! that selection would pick on the next command, without performing it: both
+//! run one selection routine, which asks the side-effect-free
+//! `memory_store::plan_open` for every precondition of the real open. Status
+//! stops before the open itself, so it never migrates, `chmod`s or creates
+//! anything.
 
 use std::path::PathBuf;
 
@@ -239,14 +242,16 @@ pub fn select(mode: Mode, resolver: Resolver) -> Result<Selected, String> {
 /// [`select`] with an explicit database path. `None` resolves the location the
 /// `symbrain` CLI and gateway use.
 ///
-/// Selecting the embedded backend validates an existing database (the schema
-/// check, and the migrating open) but never creates one: reads of a missing
-/// database are empty, and the first write creates it.
+/// Selecting the embedded backend validates an existing database (the
+/// preconditions of `memory_store::plan_open`, then the schema check and the
+/// migrating open) but never creates one: reads of a missing database are
+/// empty, and the first write creates it.
 ///
 /// `auto` uses the embedded store only when the database file already exists
 /// (checked without coercing metadata errors to "absent"; such an error is an
-/// embedded failure and falls back with its reason). It never creates a database; without one it is the process backend, or
-/// unavailable when no `symmemory` is installed.
+/// embedded failure and falls back with its reason). It never creates a
+/// database; without one it is the process backend, or unavailable when no
+/// `symmemory` is installed.
 ///
 /// # Errors
 ///
@@ -270,58 +275,166 @@ pub struct Selection {
     /// `auto` then fell back to another backend. `None` when it was not tried
     /// or did not fail.
     pub embedded_error: Option<String>,
+    /// What the embedded open does, or would do, to the schema.
+    pub schema_action: SchemaAction,
+    /// The database file as the selection found it (inspected for the
+    /// embedded backend, and for a prediction in every mode).
+    pub database: DatabaseView,
 }
 
-/// The single selection code path. [`select_at`] (every command) and
-/// [`status_at`] (`symdesk memory status`) both run it, so the status cannot
-/// disagree with what a command does, including when the real open of an
-/// existing database fails.
+/// What the next open of the embedded database does to its schema.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SchemaAction {
+    /// Nothing is changed (absent, current, or not opened at all).
+    None,
+    /// The first memory command migrates an older database forward.
+    MigrateOnFirstUse,
+    /// The open is refused; the database is not touched.
+    Refuse,
+}
+
+impl SchemaAction {
+    /// The `schema_action` spelling in `symdesk memory status --json`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::MigrateOnFirstUse => "migrate_on_first_use",
+            Self::Refuse => "refuse",
+        }
+    }
+}
+
+/// The database file as one selection found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DatabaseView {
+    /// The resolved path; `None` when this build has no embedded backend.
+    pub path: Option<String>,
+    /// `None` when the file could not be inspected.
+    pub exists: Option<bool>,
+    /// `not_compiled`, `unchecked`, `absent`, `current`, `older`, `newer` or
+    /// `unreadable`.
+    pub state: &'static str,
+    /// Why the file itself is unusable (newer schema, unreadable file,
+    /// metadata failure).
+    pub error: Option<String>,
+}
+
+impl DatabaseView {
+    /// A database nobody looked at (the real selection in `process` mode, or a
+    /// build without the embedded backend).
+    fn not_inspected() -> Self {
+        Self {
+            path: None,
+            exists: None,
+            state: if EMBEDDED_COMPILED {
+                "unchecked"
+            } else {
+                "not_compiled"
+            },
+            error: None,
+        }
+    }
+}
+
+#[cfg(feature = "embedded-memory")]
+impl From<&crate::memory_store::OpenPlan> for DatabaseView {
+    fn from(plan: &crate::memory_store::OpenPlan) -> Self {
+        Self {
+            path: Some(plan.path.display().to_string()),
+            exists: plan.exists,
+            state: plan.state,
+            error: plan.state_error.clone(),
+        }
+    }
+}
+
+/// The real selection: every command runs this, including the open of an
+/// existing database (WAL setup, pending migrations, mode `0600`).
 #[must_use]
 pub fn select_detailed(mode: Mode, resolver: Resolver, database: Option<PathBuf>) -> Selection {
+    select_inner(mode, resolver, database, Commit::Open)
+}
+
+/// The prediction behind `symdesk memory status`: [`select_detailed`] without
+/// the final open. It runs the same routine and the same preconditions, so it
+/// picks what the next command picks unless the database changes in between.
+/// Creates, migrates and writes nothing.
+#[must_use]
+pub fn predict_detailed(mode: Mode, resolver: Resolver, database: Option<PathBuf>) -> Selection {
+    select_inner(mode, resolver, database, Commit::Predict)
+}
+
+#[cfg(feature = "embedded-memory")]
+fn inspect_for_prediction(database: Option<PathBuf>, commit: Commit) -> DatabaseView {
+    if commit == Commit::Open {
+        return DatabaseView::not_inspected();
+    }
+    let path = database.unwrap_or_else(crate::memory_store::default_database);
+    DatabaseView::from(&crate::memory_store::plan_open(&path))
+}
+
+#[cfg(not(feature = "embedded-memory"))]
+fn inspect_for_prediction(_database: Option<PathBuf>, _commit: Commit) -> DatabaseView {
+    DatabaseView::not_inspected()
+}
+
+/// Whether the selection performs the embedded open or only predicts it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Commit {
+    Open,
+    Predict,
+}
+
+fn select_inner(
+    mode: Mode,
+    resolver: Resolver,
+    database: Option<PathBuf>,
+    commit: Commit,
+) -> Selection {
     match mode {
         Mode::Process => Selection {
             selected: Ok(process_or_unavailable(resolver)),
             embedded_error: None,
+            schema_action: SchemaAction::None,
+            // The real `process` selection never touches the database; a
+            // prediction still reports what is there.
+            database: inspect_for_prediction(database, commit),
         },
-        Mode::Embedded => match embedded(database) {
-            Ok(selected) => Selection {
-                selected: Ok(selected),
-                embedded_error: None,
-            },
-            Err(error) => Selection {
-                selected: Err(error.clone()),
-                embedded_error: Some(error),
-            },
-        },
-        Mode::Auto => auto(resolver, database),
+        Mode::Embedded => embedded(database, commit),
+        Mode::Auto => auto(resolver, database, commit),
     }
 }
 
 /// With the feature compiled in, `auto` is embedded when an existing database
-/// opens, and process otherwise. An existing database that is refused or cannot
-/// be opened, or whose metadata cannot be read (a permission error is not an
-/// absent file), falls back to process, with the reason kept for the
-/// unavailable text. Failures after selection (a write that fails) are not retried through
+/// passes the open's preconditions (and, for a real selection, opens), and
+/// process otherwise. An existing database that is refused or cannot be opened,
+/// or whose metadata cannot be read (a permission error is not an absent
+/// file), falls back to process, with the reason kept for the unavailable
+/// text. Failures after selection (a write that fails) are not retried through
 /// the process backend; see `docs/one-core/k1-memory.md`, Known limits.
 #[cfg(feature = "embedded-memory")]
-fn auto(resolver: Resolver, database: Option<PathBuf>) -> Selection {
+fn auto(resolver: Resolver, database: Option<PathBuf>, commit: Commit) -> Selection {
     let path = database.unwrap_or_else(crate::memory_store::default_database);
+    let plan = crate::memory_store::plan_open(&path);
     // A metadata failure is an embedded-open failure, not an absent database:
     // it falls back with its reason, like a refused database.
-    let opened = match crate::memory_store::exists(&path) {
-        Ok(false) => {
-            return Selection {
-                selected: Ok(process_or_unavailable(resolver)),
-                embedded_error: None,
-            };
-        }
-        Ok(true) => embedded_at(path),
-        Err(error) => Err(error),
-    };
-    match opened {
+    if plan.exists == Some(false) {
+        return Selection {
+            selected: Ok(process_or_unavailable(resolver)),
+            embedded_error: None,
+            schema_action: SchemaAction::None,
+            database: DatabaseView::from(&plan),
+        };
+    }
+    let schema_action = plan.action();
+    let database = DatabaseView::from(&plan);
+    match open_planned(path, &plan, commit) {
         Ok(selected) => Selection {
             selected: Ok(selected),
             embedded_error: None,
+            schema_action,
+            database,
         },
         Err(error) => Selection {
             selected: Ok(match process_or_unavailable(resolver) {
@@ -331,6 +444,8 @@ fn auto(resolver: Resolver, database: Option<PathBuf>) -> Selection {
                 }
             }),
             embedded_error: Some(error),
+            schema_action: SchemaAction::Refuse,
+            database,
         },
     }
 }
@@ -338,10 +453,12 @@ fn auto(resolver: Resolver, database: Option<PathBuf>) -> Selection {
 /// Without the feature, `auto` is `process` exactly, including the frozen
 /// unavailability text (the `--no-default-features` build).
 #[cfg(not(feature = "embedded-memory"))]
-fn auto(resolver: Resolver, _database: Option<PathBuf>) -> Selection {
+fn auto(resolver: Resolver, _database: Option<PathBuf>, _commit: Commit) -> Selection {
     Selection {
         selected: Ok(process_or_unavailable(resolver)),
         embedded_error: None,
+        schema_action: SchemaAction::None,
+        database: DatabaseView::not_inspected(),
     }
 }
 
@@ -357,23 +474,55 @@ fn process_or_unavailable(resolver: Resolver) -> Selected {
 }
 
 #[cfg(feature = "embedded-memory")]
-fn embedded(database: Option<PathBuf>) -> Result<Selected, String> {
-    embedded_at(database.unwrap_or_else(crate::memory_store::default_database))
+fn embedded(database: Option<PathBuf>, commit: Commit) -> Selection {
+    let path = database.unwrap_or_else(crate::memory_store::default_database);
+    let plan = crate::memory_store::plan_open(&path);
+    let schema_action = plan.action();
+    let database = DatabaseView::from(&plan);
+    match open_planned(path, &plan, commit) {
+        Ok(selected) => Selection {
+            selected: Ok(selected),
+            embedded_error: None,
+            schema_action,
+            database,
+        },
+        Err(error) => Selection {
+            selected: Err(error.clone()),
+            embedded_error: Some(error),
+            schema_action: SchemaAction::Refuse,
+            database,
+        },
+    }
 }
 
-/// Validates an existing database at `path` (refusing a newer schema, migrating
-/// an older one) and returns the port. A missing file stays missing.
+/// Applies the preconditions of `plan` and, for a real selection, performs the
+/// open (refusing a newer schema, migrating an older one). A missing file
+/// stays missing.
 #[cfg(feature = "embedded-memory")]
-fn embedded_at(path: PathBuf) -> Result<Selected, String> {
-    crate::memory_store::open_existing(&path)?;
+fn open_planned(
+    path: PathBuf,
+    plan: &crate::memory_store::OpenPlan,
+    commit: Commit,
+) -> Result<Selected, String> {
+    if let Some(refusal) = &plan.refusal {
+        return Err(refusal.clone());
+    }
+    if commit == Commit::Open {
+        crate::memory_store::open_existing(&path)?;
+    }
     Ok(Selected::Port(Box::new(
         crate::memory_store::EmbeddedPort::at(path),
     )))
 }
 
 #[cfg(not(feature = "embedded-memory"))]
-fn embedded(_database: Option<PathBuf>) -> Result<Selected, String> {
-    Err(EMBEDDED_NOT_COMPILED.to_owned())
+fn embedded(_database: Option<PathBuf>, _commit: Commit) -> Selection {
+    Selection {
+        selected: Err(EMBEDDED_NOT_COMPILED.to_owned()),
+        embedded_error: Some(EMBEDDED_NOT_COMPILED.to_owned()),
+        schema_action: SchemaAction::None,
+        database: DatabaseView::not_inspected(),
+    }
 }
 
 /// Candidate matching over a listed set: exact (case-insensitive) names first,
@@ -411,15 +560,16 @@ pub(crate) fn match_candidates(
     (!exact.is_empty()).then_some(exact)
 }
 
-/// What [`status_at`] reports: the backend the configured mode selects now, the
-/// database it would use, and why nothing is available when nothing is.
+/// What [`status_at`] reports: the backend the configured mode would select on
+/// the next memory command, the database it would use, and why nothing is
+/// available when nothing is. It is a prediction, taken without side effects.
 ///
 /// Serialized (snake_case) as the `symdesk memory status --json` document.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MemoryStatus {
     /// The configured selection: `process`, `embedded` or `auto`.
     pub mode: &'static str,
-    /// The backend commands use now: `embedded`, `process` or `none`.
+    /// The backend the next command would use: `embedded`, `process` or `none`.
     pub backend: &'static str,
     /// Whether a backend can serve memory calls. `false` is not an error: the
     /// commands that need memory answer "memory unavailable" and the rest work.
@@ -433,12 +583,17 @@ pub struct MemoryStatus {
     /// Whether that file exists; `null` when it could not be inspected.
     pub database_exists: Option<bool>,
     /// `not_compiled`, `unchecked` (the file could not be inspected), `absent`,
-    /// `current`, `older` (opening migrates it forward), `newer` (written by a
-    /// newer Brain; refused) or `unreadable`.
+    /// `current`, `older` (the first memory command migrates it forward),
+    /// `newer` (written by a newer Brain; refused) or `unreadable`.
     pub schema_state: &'static str,
+    /// What the next command does to the database schema: `none`,
+    /// `migrate_on_first_use` (an older database is updated by the first
+    /// command that opens it) or `refuse` (the open is refused and the file is
+    /// left as it is).
+    pub schema_action: &'static str,
     /// Why the embedded backend cannot use an existing or inspected database
-    /// (refused newer schema, unreadable file, metadata failure), whether or not
-    /// another backend took over.
+    /// (refused newer schema, unreadable file, metadata failure, directory or
+    /// file not writable), whether or not another backend took over.
     pub embedded_error: Option<String>,
     /// Whether a `symmemory` binary is on `PATH`.
     pub process_tool: bool,
@@ -446,93 +601,39 @@ pub struct MemoryStatus {
     pub reason: Option<String>,
 }
 
-/// What [`status_at`] reports about the database file itself: a read-only look
-/// (no create, no migrate, no write). It describes the file as found, before
-/// the selection runs; it does not decide the backend.
-struct EmbeddedProbe {
-    path: Option<String>,
-    exists: Option<bool>,
-    schema_state: &'static str,
-    error: Option<String>,
-}
-
-#[cfg(feature = "embedded-memory")]
-fn probe_embedded(database: Option<PathBuf>) -> EmbeddedProbe {
-    use crate::memory_store::{self, SchemaState};
-
-    let path = database.unwrap_or_else(memory_store::default_database);
-    let shown = Some(path.display().to_string());
-    match memory_store::exists(&path) {
-        Err(error) => EmbeddedProbe {
-            path: shown,
-            exists: None,
-            schema_state: "unchecked",
-            error: Some(error),
-        },
-        Ok(false) => EmbeddedProbe {
-            path: shown,
-            exists: Some(false),
-            schema_state: "absent",
-            error: None,
-        },
-        Ok(true) => {
-            let (schema_state, error) = match memory_store::schema_state(&path) {
-                Ok(SchemaState::Absent) => ("absent", None),
-                Ok(SchemaState::Current) => ("current", None),
-                Ok(SchemaState::Older) => ("older", None),
-                Ok(SchemaState::Newer(message)) => ("newer", Some(message)),
-                Ok(SchemaState::Unreadable(message)) => ("unreadable", Some(message)),
-                Err(message) => ("unchecked", Some(message)),
-            };
-            EmbeddedProbe {
-                path: shown,
-                exists: Some(true),
-                schema_state,
-                error,
-            }
-        }
-    }
-}
-
-#[cfg(not(feature = "embedded-memory"))]
-fn probe_embedded(_database: Option<PathBuf>) -> EmbeddedProbe {
-    EmbeddedProbe {
-        path: None,
-        exists: None,
-        schema_state: "not_compiled",
-        error: None,
-    }
-}
-
-/// Reports which backend `mode` selects, by running the selection itself
-/// ([`select_detailed`], the code every command uses). The backend, availability,
-/// reason and `embedded_error` therefore are what a command gets, including the
-/// result of the real open of an existing database.
+/// Reports which backend `mode` would select on the next memory command, by
+/// running the selection itself without its final open ([`predict_detailed`]).
+/// It uses the same routine and the same preconditions
+/// (`memory_store::plan_open`) as [`select_detailed`], so the backend,
+/// availability, `reason`, `embedded_error` and `schema_action` are what the
+/// next command gets, including for a read-only file, a read-only or symlinked
+/// directory, and an older or newer schema.
 ///
-/// Side effects: the database file is first inspected read-only (`schema_state`
-/// describes it as found). The selection then performs the open a command would:
-/// for an existing database that is Brain's own open, which sets up WAL,
-/// applies pending forward migrations and sets the file mode to `0600`. A
-/// missing database is never created. `symmemory version --json` runs when the
-/// process backend is considered or `process_tool` is looked up.
+/// It is write-free: no database is created, migrated, written or `chmod`ed,
+/// and no WAL/SHM file is created for a database that has none. The only other
+/// work is the existing `symmemory version --json` probe when the process
+/// backend is considered or `process_tool` is looked up.
+///
+/// Residual: this is a prediction. If the database changes between this call
+/// and the next command (an update from Brain, a permission change), the
+/// command may choose differently.
 ///
 /// `database` of `None` resolves the location the `symbrain` CLI and gateway
 /// use.
 #[must_use]
 pub fn status_at(mode: Mode, resolver: &Resolver, database: Option<PathBuf>) -> MemoryStatus {
-    let probe = probe_embedded(database.clone());
-    let selection = select_detailed(mode, resolver.clone(), database);
+    let selection = predict_detailed(mode, resolver.clone(), database);
     let (backend, reason) = match &selection.selected {
         Ok(Selected::Port(port)) => (port.backend(), None),
         Ok(Selected::Unavailable(reason)) => ("none", Some(reason.clone())),
         Err(error) => ("none", Some(error.clone())),
     };
-    // The probe may know why a database is unusable when selection did not
-    // try it (`process` mode); selection's own failure wins when it has one.
+    // The file may be unusable although selection did not try it (`process`
+    // mode); selection's own failure wins when it has one.
     let embedded_error = if backend == "embedded" {
         None
     } else {
-        selection.embedded_error.or(probe.error)
+        selection.embedded_error.or(selection.database.error)
     };
     let process_tool = backend == "process"
         || ToolCache::default()
@@ -543,9 +644,10 @@ pub fn status_at(mode: Mode, resolver: &Resolver, database: Option<PathBuf>) -> 
         backend,
         available: backend != "none",
         embedded_compiled: EMBEDDED_COMPILED,
-        database_path: probe.path,
-        database_exists: probe.exists,
-        schema_state: probe.schema_state,
+        database_path: selection.database.path,
+        database_exists: selection.database.exists,
+        schema_state: selection.database.state,
+        schema_action: selection.schema_action.as_str(),
         embedded_error,
         process_tool,
         reason,

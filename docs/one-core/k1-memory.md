@@ -328,18 +328,32 @@ start-node defect (review I-2) is fixed in `brain/rust/symbrain-memory` (same br
   state is the new additive command **`symdesk memory status [--json]`** (declared in `cli-additions.json`): the
   configured mode, the backend in use (`embedded`, `process`, `none`), the resolved database path, whether it exists,
   the schema state (`absent`, `current`, `older`, `newer`, `unreadable`, `unchecked`, `not_compiled`), the embedded
-  failure when one was met, whether `symmemory` is on `PATH`, and the reason when unavailable. It runs the same
-  selection code as a memory command (`select_detailed`, shared with `select_at`; P4 review I-1), so the answer
-  includes the real open of an existing database and the fallback when that open fails (for example an older
-  database in a read-only file, or a path through a symlinked directory, which a read-only schema probe alone would
-  call usable). It never creates a missing database. `schema_state` is the read-only look taken before the open;
-  the open then does what a command's open does (below). An unavailable backend exits 0. Tests compare it with
-  `select_at` for every state.
+  failure when one was met, `schema_action`, whether `symmemory` is on `PATH`, and the reason when unavailable.
+  **It is write-free** (data safety: the app calls it whenever Discover opens): no schema migration, no `chmod`, no
+  database and no WAL/SHM file for a database that has none. It *predicts* the selection the next memory command will
+  make: `select_inner` is the single selection routine, `select_detailed` runs it with the real open and
+  `predict_detailed` without, and both ask the side-effect-free `memory_store::plan_open` for every precondition
+  of the open (the file can be inspected, no refused symlink in the directory path, schema state current/older/newer/
+  unreadable, directory writable for WAL, file writable when an older schema needs migrating). The schema is read
+  through an `immutable` read-only connection when the database has no `-wal`/`-shm` file, and through a plain
+  read-only connection when it does (a database in use; like any reader it uses the existing shared-memory file).
+  `schema_action` is `none`, `migrate_on_first_use` (an older database that the first command that opens it will update)
+  or `refuse` (the open is refused and the file is left as it is). An unavailable backend exits 0.
+  `tests/memory_status.rs` proves, for each fixture state and mode, that the fixture tree (names, modes, mtimes, sizes,
+  content hashes) is identical after status, that the real selection (`select_detailed`) on a copy picks the same
+  backend with the same texts and changes the copy exactly as `schema_action` says, and that Brain's own
+  `Store::open` on a second copy agrees with the precondition predicate.
 * **Reads still migrate an older database forward** (open question of §11.4, decided: keep). Brain would do the same
-  on its next open; a read-only open is not offered by Brain's `Store`. `memory status` reports `older` (the state it
-  found) and, because it runs the same selection, then migrates the database exactly as the first memory command
-  would. Status is therefore not side-effect free for an existing database: Brain's open also sets WAL and file mode
-  `0600`, and the status may run `symmemory version --json` once. What it never does is create a missing database.
+  on its next open; a read-only open is not offered by Brain's `Store`. The migration happens in the first memory
+  *command*, not in `memory status`: status reports `older` with `schema_action: migrate_on_first_use` and leaves the
+  file alone. Brain's open also sets WAL and file mode `0600` (a command, not status, does that); status may run
+  `symmemory version --json` once.
+  **Residual:** the answer is a prediction. If the database is changed between status and the next command (Brain
+  migrates or upgrades it, its permissions change, it is removed or replaced), the command may choose differently. The
+  precondition predicate restates Brain's directory rule (`SafeMkdirAll`, crate-private) and the write preconditions
+  of WAL setup and migration; the consistency test above is what keeps it honest against Brain, a file owned by
+  another user (where Brain's `chmod` fails) is not modelled, and a database whose directory is read-only but that
+  already has `-wal`/`-shm` files is conservatively predicted as refused.
 * The macOS app reads `symdesk memory status --json` (the Discover card); the `ManagedTool` entry and the card no
   longer point at the archived `symmemory` repository or tap.
 
@@ -408,7 +422,7 @@ project config file.
   does not know (`symbrain_memory_alone_accepts_a_newer_schema_so_desktop_must_refuse`). Desktop
   and Brain are acceptable together only in one release. A mixed install (new symdesk, older
   symbrain) has no guarantee until a Brain release refuses newer schemas. Read commands migrate
-  an older database forward too (decided at the P4 flip: keep; `memory status` runs the same selection and so migrates too).
+  an older database forward too (decided at the P4 flip: keep; `memory status` does not, it only predicts it).
 * **Write failures after selection are not retried through process.** `auto` chooses a backend
   before the command runs; a `set` or `relate` that fails in embedded mode (for example the
   64 KiB validation limit, a busy timeout after 5 s) is reported, not re-run with `symmemory`.
@@ -424,8 +438,8 @@ project config file.
   The redaction test covers one pattern class.
 * **Provenance hash removed (I-3).** The store keeps `source` and `source_ref`. The note ledger's
   `symmeet_published_facts` hash is the only fact hash; it is unchanged.
-* **Schema probe temp directory (M-4).** The known-migrations set is computed once per process
-  by creating a probe store in `std::env::temp_dir()`.
+* **Schema probe (M-4).** The known-migrations set is computed once per process by creating a probe
+  store in a private in-memory database (shared-cache URI); nothing is written to disk.
 * **Permission window (M-5).** A new database is created by Brain's `Store::open` with the umask
   mode and chmod-ed to 0600 after migration; its schema is the only content in that window.
   Brain follow-up: restrict before the first write.

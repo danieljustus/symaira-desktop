@@ -212,6 +212,65 @@ fn an_existing_brain_database_makes_the_default_embedded() {
     );
 }
 
+/// Bytes, mode, mtime and the directory listing of the database folder: what the
+/// write-free status must not change.
+fn database_fingerprint(sandbox: &Sandbox) -> (Vec<u8>, u32, (i64, i64), Vec<String>) {
+    use std::os::unix::fs::MetadataExt;
+    let database = sandbox.database();
+    let metadata = fs::metadata(&database).expect("stat");
+    let mut names: Vec<String> = fs::read_dir(database.parent().expect("parent"))
+        .expect("read_dir")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    (
+        fs::read(&database).expect("bytes"),
+        metadata.mode(),
+        (metadata.mtime(), metadata.mtime_nsec()),
+        names,
+    )
+}
+
+#[test]
+fn an_older_database_is_predicted_to_migrate_and_status_does_not_migrate_it() {
+    if !EMBEDDED_COMPILED {
+        return;
+    }
+    let sandbox = Sandbox::new("older");
+    seed_store(&sandbox);
+    rusqlite::Connection::open(sandbox.database())
+        .expect("open")
+        .execute(
+            "DELETE FROM schema_migrations WHERE version=(SELECT MAX(version) FROM schema_migrations)",
+            [],
+        )
+        .expect("drop the last recorded migration");
+    let before = database_fingerprint(&sandbox);
+    let json = sandbox.json(None);
+    assert_eq!(json["backend"], "embedded");
+    assert_eq!(json["available"], true);
+    assert_eq!(json["schema_state"], "older");
+    assert_eq!(json["schema_action"], "migrate_on_first_use");
+    assert_eq!(json["embedded_error"], Value::Null);
+    let text = stdout(&sandbox.run(None, &["memory", "status"]));
+    assert!(text.contains("schema: older\n"), "{text}");
+    assert!(
+        text.contains("schema action: migrate_on_first_use\n"),
+        "{text}"
+    );
+    assert_eq!(
+        database_fingerprint(&sandbox),
+        before,
+        "the real binary's status must not migrate, chmod or touch the database"
+    );
+}
+
 #[test]
 fn a_newer_database_is_reported_and_falls_back() {
     if !EMBEDDED_COMPILED {

@@ -640,7 +640,8 @@ jobs:
           set -euo pipefail
           cargo build -p symbrain-cli --locked
           for implementation in rust; do
-            binary="$PWD/target/debug/symbrain"
+            # The joined Cargo workspace writes to the repository-root target.
+            binary="$(git rev-parse --show-toplevel)/target/debug/symbrain"
             gui_test_home="$(mktemp -d "/private/tmp/gui-contract-$implementation.XXXXXX")"
             mkdir -p "$gui_test_home/.config"
             printf '%s\n' "$binary" > "$gui_test_home/.symbrain-test-binary"

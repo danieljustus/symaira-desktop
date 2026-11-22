@@ -85,7 +85,10 @@ Documents that carry a declared flag line: `serve` (`serve --help`, `help serve`
 (`the_declared_flags_are_exactly_the_reviewed_list`, `declared_flags_never_shadow_a_recorded_flag_and_are_not_offered_by_completion`,
 `flag_layout_round_trips_on_every_recorded_document`, `a_declared_flag_is_inserted_sorted_and_repads_a_short_column`,
 `malformed_or_shadowing_flag_additions_are_rejected`); `tests/help.rs` and `tests/cobra_parse.rs` expect the `serve`
-document with the declared line (8 rewritten help cases instead of 6; 2 cobra_parse tests, case count unchanged).
+document with the declared line (8 rewritten help cases instead of 6; 2 cobra_parse tests, case count unchanged), and
+`tests/support/http_replay.rs` (the `http_surface` replay) expects the declared line in the three recorded cases that print
+`serve --help` (`expect_declared_flags`; the Go fixture `http-surface-process.json` is untouched, case/step counts and the
+pinned test count are unchanged).
 
 ## Add a root command
 

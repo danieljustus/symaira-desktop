@@ -30,6 +30,45 @@ use serde::Deserialize;
 
 pub use ext::Conn;
 
+// Flags declared after the Go oracle (`assets/cli-additions.json`, plan P8): the
+// recording is Go's, so the `serve --help` documents it expects carry them.
+#[path = "../../src/cli_additions.rs"]
+#[allow(dead_code)]
+mod cli_additions;
+
+/// Expects the declared flag lines in every recorded document of a command that
+/// has one (the process fixture prints `serve`'s help in three cases). The
+/// recorded fixture itself is not touched; returns how many expectations were
+/// rewritten.
+fn expect_declared_flags(fixture: &mut Fixture) -> usize {
+    #[derive(Deserialize)]
+    struct Documents {
+        help: BTreeMap<String, String>,
+    }
+    let recorded: Documents = serde_json::from_str(include_str!(
+        "../../../../testdata/port/cli/cobra-help.json"
+    ))
+    .expect("Go-recorded documents");
+    let mut declared = recorded.help.clone();
+    cli_additions::apply_flags(&mut declared, cli_additions::declared_flags())
+        .expect("declared flags apply to the recorded documents");
+    let mut rewritten = 0;
+    for case in &mut fixture.cases {
+        for step in &mut case.steps {
+            let Some(expect) = step.expect.as_mut() else {
+                continue;
+            };
+            for (key, document) in &recorded.help {
+                if declared[key] != *document && expect.body.contains(document.as_str()) {
+                    expect.body = expect.body.replace(document.as_str(), &declared[key]);
+                    rewritten += 1;
+                }
+            }
+        }
+    }
+    rewritten
+}
+
 #[derive(Deserialize, Clone)]
 pub struct Repeat {
     pub text: String,
@@ -2122,8 +2161,15 @@ fn run_case(binary: &Path, case: &Case) -> Vec<String> {
 /// Replays every case of `fixture_json` against `binary`. The recorded case
 /// and step totals are asserted so a changed or skipped fixture cannot pass.
 pub fn replay(binary: &str, fixture_json: &str, expected_cases: usize, expected_steps: usize) {
-    let fixture: Fixture =
+    let mut fixture: Fixture =
         serde_json::from_str(fixture_json).expect("decode Go-owned HTTP fixture");
+    // `serve --help` (help long, help short, help beats other flags) is the only
+    // recorded document that lists a declared flag.
+    assert_eq!(
+        expect_declared_flags(&mut fixture),
+        3,
+        "recorded expectations carrying a declared flag"
+    );
     assert_eq!(fixture.schema_version, 1);
     assert_eq!(fixture.cases.len(), expected_cases, "recorded case count");
     let steps: usize = fixture.cases.iter().map(|case| case.steps.len()).sum();

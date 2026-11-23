@@ -14,7 +14,8 @@ struct DeskUpdatesSection: View {
     var body: some View {
         SymairaFormSection(
             "Updates",
-            footer: "An update is installed only when it is signed by the same publisher as this app. "
+            footer: "An update is installed only when the download matches the checksum published with the release "
+                + "and it is signed by the same publisher as this app. "
                 + "Nothing is checked until you ask, unless Check on Launch is on."
         ) {
             if let release = availableRelease, let block = model.block(for: release) {

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SymDeskCore
 import SymairaUpdateCheck
@@ -5,8 +6,10 @@ import SymairaUpdateCheck
 /// The Settings ▸ General ▸ Updates state: check, skip and install for the
 /// Symaira Desktop app. Checking and skipping are CoreKit's
 /// `AppUpdateChecker`; installing is `UpdateInstaller` (translocation guard,
-/// writable location, code signature, Team ID, rollback), after
-/// `DeskUpdatePolicy` has decided the release may be installed at all.
+/// writable location, SHA-256 from the release's `checksums.txt`, archive and
+/// bundle identity, code signature, Team ID, Gatekeeper, verified swap with
+/// rollback, confirmed relaunch), after `DeskUpdatePolicy` has decided the
+/// release may be installed at all.
 ///
 /// Nothing here starts on its own except `checkOnLaunchIfEnabled`, which does
 /// nothing unless the user switched "Check on Launch" on (default off).
@@ -18,6 +21,7 @@ final class DeskUpdateModel: ObservableObject {
     struct InstallRequest: Sendable {
         let downloadURL: URL
         let installedAppURL: URL
+        let expectedVersion: String
         let expectedTeamIdentifier: String
         let progress: @Sendable (InstallStage) -> Void
     }
@@ -34,6 +38,8 @@ final class DeskUpdateModel: ObservableObject {
     private let preferences: UserDefaultsAutoUpdatePreferenceStore
     private let environment: DeskUpdatePolicy.Environment
     private let installer: Installer
+    /// Quits this app after a confirmed relaunch; the normal shutdown path, not `exit`.
+    private let terminate: @MainActor () -> Void
 
     init(
         defaults: UserDefaults = .standard,
@@ -42,13 +48,15 @@ final class DeskUpdateModel: ObservableObject {
             Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
         },
         environment: DeskUpdatePolicy.Environment = .live(),
-        installer: @escaping Installer = DeskUpdateModel.liveInstaller
+        installer: @escaping Installer = DeskUpdateModel.liveInstaller,
+        terminate: @escaping @MainActor () -> Void = { NSApplication.shared.terminate(nil) }
     ) {
         let prefs = UserDefaultsAutoUpdatePreferenceStore(
             keyPrefix: DeskUpdatePolicy.preferencePrefix, defaults: defaults)
         preferences = prefs
         self.environment = environment
         self.installer = installer
+        self.terminate = terminate
         self.checker = AppUpdateChecker(
             checker: checker,
             store: UserDefaultsSkippedVersionStore(key: DeskUpdatePolicy.skippedTagKey, defaults: defaults),
@@ -56,12 +64,16 @@ final class DeskUpdateModel: ObservableObject {
             autoPrefs: prefs)
     }
 
-    /// The real installer. Its relaunch step opens the new app and exits.
+    /// The real installer. Its relaunch step starts the new app through
+    /// `NSWorkspace` and returns only once it is running; the model then quits
+    /// this app normally.
     static let liveInstaller: Installer = { request in
         try await UpdateInstaller.performInstall(
             downloadURL: request.downloadURL,
             installedAppURL: request.installedAppURL,
+            expectedVersion: request.expectedVersion,
             expectedTeamIdentifier: request.expectedTeamIdentifier,
+            relauncher: WorkspaceAppRelauncher(),
             progress: request.progress)
     }
 
@@ -122,6 +134,7 @@ final class DeskUpdateModel: ObservableObject {
         // `block` returned nil, so both exist; a nil here is still a refusal,
         // never an install without a publisher to compare against.
         guard case .archive(let url) = DeskUpdatePolicy.installAsset(in: release),
+            let version = DeskUpdatePolicy.version(fromTag: release.tagName),
             let team = environment.teamIdentifier()
         else {
             installError = DeskUpdatePolicy.Block.unsigned.note
@@ -129,11 +142,13 @@ final class DeskUpdateModel: ObservableObject {
         }
         stage = .downloading
         let request = InstallRequest(
-            downloadURL: url, installedAppURL: environment.appURL, expectedTeamIdentifier: team,
+            downloadURL: url, installedAppURL: environment.appURL, expectedVersion: version,
+            expectedTeamIdentifier: team,
             progress: { [weak self] newStage in Task { @MainActor in self?.stage = newStage } })
         do {
             try await installer(request)
             stage = .succeeded
+            terminate()
         } catch let error as UpdateInstallError {
             stage = .failed(error)
             installError = Self.message(for: error)
@@ -152,17 +167,47 @@ final class DeskUpdateModel: ObservableObject {
                 + "Install the release from the download page."
         case .downloadFailed:
             "The update could not be downloaded. Nothing was changed. Check the connection and try again."
+        case .checksumUnavailable:
+            "The release does not list a checksum for its app archive, so the download cannot be checked. "
+                + "It was discarded and nothing was changed. Install the release from the download page."
+        case .checksumMismatch:
+            "The downloaded archive does not match the checksum the release lists. "
+                + "It was discarded and nothing was changed."
         case .extractionFailed:
             "The downloaded archive could not be unpacked. Nothing was changed."
+        case .unsafeArchive:
+            "The downloaded archive holds files outside the app or links that leave it. "
+                + "It was discarded and nothing was changed."
         case .noAppBundleInArchive:
             "The downloaded archive does not contain the app. Nothing was changed."
+        case .multipleAppsInArchive:
+            "The downloaded archive contains more than one app. It was discarded and nothing was changed."
+        case .bundleIdentityMismatch:
+            "The downloaded app is not Symaira Desktop in the version of this release. "
+                + "It was discarded and the installed app was not changed."
         case .signatureVerificationFailed:
             "The downloaded app's signature is not valid. It was discarded and the installed app was not changed."
         case .teamIdentifierMismatch:
             "The downloaded app is not signed by the same publisher as this app. "
                 + "It was discarded and the installed app was not changed."
+        case .gatekeeperRejected:
+            "macOS (Gatekeeper) does not accept the downloaded app. "
+                + "It was discarded and the installed app was not changed."
         case .swapFailed:
-            "The new app could not be put in place. The installed app was restored."
+            "The new app could not be put in place. The previous app is still in place."
+        case .rollbackFailed(let backupPath):
+            "The new app could not be put in place and the previous app could not be put back. "
+                + "The previous app is at \(backupPath). Move it to the Applications folder as SymDesk.app."
+        case .installedAppInvalid(let restored, let backupPath):
+            restored
+                ? "The new app failed its check after it was put in place. The previous app was put back."
+                : "The new app failed its check after it was put in place, and the previous app could not be "
+                    + "put back. The previous app is at \(backupPath). Move it to the Applications folder as SymDesk.app."
+        case .relaunchFailed(let restored, let backupPath):
+            restored
+                ? "The new app did not start. The previous app was put back and keeps running."
+                : "The new app did not start, and the previous app could not be put back. "
+                    + "The previous app is at \(backupPath). Move it to the Applications folder as SymDesk.app."
         }
     }
 
@@ -170,10 +215,35 @@ final class DeskUpdateModel: ObservableObject {
     static func progressText(for stage: InstallStage) -> String? {
         switch stage {
         case .downloading: "Downloading the update…"
-        case .verifying: "Checking the signature and publisher…"
+        case .verifying: "Checking the download, signature and publisher…"
         case .swapping: "Replacing the app…"
         case .relaunching, .succeeded: "Restarting Symaira Desktop…"
         case .idle, .failed: nil
         }
+    }
+}
+
+/// Starts the new app through `NSWorkspace` and reports success only when a
+/// process exists and is still alive shortly after, so the installer keeps the
+/// backup and rolls back when the launch fails.
+struct WorkspaceAppRelauncher: AppRelauncher {
+    struct NotStarted: Error, Equatable {}
+
+    func relaunch(appURL: URL) async throws {
+        let processIdentifier = try await Self.open(appURL)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let alive = await MainActor.run {
+            NSRunningApplication(processIdentifier: processIdentifier).map { !$0.isTerminated } ?? false
+        }
+        guard alive else { throw NotStarted() }
+    }
+
+    @MainActor
+    private static func open(_ appURL: URL) async throws -> pid_t {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.activates = true
+        let application = try await NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
+        return application.processIdentifier
     }
 }

@@ -46,14 +46,14 @@ private final class StubReleases: UpdateHTTPClient, @unchecked Sendable {
 }
 
 /// `UpdateInstaller`'s injectable pieces, so the real installer runs without
-/// a network, a real `/Applications` or a real signing identity.
+/// a network, a real `/Applications` or a real signing identity. `ditto` is
+/// always the real one (the release ZIP is made by `ditto`); the signature
+/// tools are fakes.
 private final class RecordingRunner: UpdateProcessRunner, @unchecked Sendable {
     var teamOutput = "TeamIdentifier=ABCDE12345"
     var verifyStatus: Int32 = 0
     var requirementStatus: Int32 = 0
-    /// Extract with the real `ditto` (the release ZIP is made by `ditto`); the
-    /// signature tools are always fake.
-    var realDitto = false
+    var gatekeeperStatus: Int32 = 0
     private let lock = NSLock()
     private var recorded: [[String]] = []
 
@@ -67,12 +67,8 @@ private final class RecordingRunner: UpdateProcessRunner, @unchecked Sendable {
         lock.lock()
         recorded.append([launchPath] + arguments)
         lock.unlock()
-        if launchPath == "/usr/bin/ditto" {
-            if realDitto { return try DefaultUpdateProcessRunner().run(launchPath, arguments) }
-            let app = URL(fileURLWithPath: arguments[3]).appendingPathComponent("SymDesk.app")
-            try? FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
-            return (0, "")
-        }
+        if launchPath == "/usr/bin/ditto" { return try DefaultUpdateProcessRunner().run(launchPath, arguments) }
+        if launchPath == "/usr/sbin/spctl" { return (gatekeeperStatus, "") }
         if arguments.contains("-R") { return (requirementStatus, "") }
         if arguments.contains("--verify") { return (verifyStatus, "") }
         if arguments.contains("-dvv") { return (0, teamOutput) }
@@ -80,33 +76,27 @@ private final class RecordingRunner: UpdateProcessRunner, @unchecked Sendable {
     }
 }
 
-private final class RecordingFileSystem: UpdateFileSystem, @unchecked Sendable {
-    private let lock = NSLock()
-    private var moved: [(URL, URL)] = []
-    private var present: Set<String> = []
-    var moves: [(URL, URL)] {
-        lock.lock()
-        defer { lock.unlock() }
-        return moved
-    }
-    func fileExists(atPath path: String) -> Bool { present.contains(path) }
-    func isWritableFile(atPath path: String) -> Bool { true }
-    func moveItem(at src: URL, to dst: URL) throws {
-        lock.lock()
-        moved.append((src, dst))
-        present.insert(dst.path)
-        lock.unlock()
-    }
-    func removeItem(at url: URL) throws {}
-}
-
-private struct LocalDownloader: UpdateAssetDownloader {
-    /// The archive handed back for any URL; a temp ZIP made by the test.
+/// Serves a local ZIP for the archive and a text for `checksums.txt`.
+private struct ChecksumDownloader: UpdateAssetDownloader {
     let archive: URL
-    func download(from url: URL) async throws -> URL { archive }
+    let checksums: String?
+    let scratch: URL
+
+    func download(from url: URL) async throws -> URL {
+        let target = scratch.appending(path: "download-\(UUID().uuidString)")
+        if url.lastPathComponent == "checksums.txt" {
+            guard let checksums else { throw UpdateInstallError.downloadFailed }
+            try checksums.write(to: target, atomically: true, encoding: .utf8)
+        } else {
+            try FileManager.default.copyItem(at: archive, to: target)
+        }
+        return target
+    }
 }
 
 private final class CapturingRelauncher: AppRelauncher, @unchecked Sendable {
+    struct Refused: Error {}
+    var fail = false
     private let lock = NSLock()
     private var url: URL?
     var relaunched: URL? {
@@ -114,11 +104,17 @@ private final class CapturingRelauncher: AppRelauncher, @unchecked Sendable {
         defer { lock.unlock() }
         return url
     }
-    func relaunch(appURL: URL) {
-        lock.lock()
-        url = appURL
-        lock.unlock()
+    func relaunch(appURL: URL) async throws {
+        if fail { throw Refused() }
+        lock.withLock { url = appURL }
     }
+}
+
+/// Counts how often the app would quit itself.
+@MainActor
+private final class TerminationCounter {
+    private(set) var count = 0
+    func terminate() { count += 1 }
 }
 
 private final class RequestBox: @unchecked Sendable {
@@ -143,21 +139,25 @@ private final class RequestBox: @unchecked Sendable {
 /// network and `/Applications` are never touched.
 @MainActor
 final class DeskUpdateModelTests: XCTestCase {
-    private var suites: [String] = []
+    private var worlds: [IsolatedWorld] = []
     private var folders: [URL] = []
 
     override func tearDown() {
-        for name in suites { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
+        for world in worlds { world.cleanUp() }
         for folder in folders { try? FileManager.default.removeItem(at: folder) }
-        suites = []
+        worlds = []
         folders = []
         super.tearDown()
     }
 
+    /// A defaults domain named by a path below a throw-away folder: the plist is written there and
+    /// not into the real `~/Library/Preferences`, whichever runner executes the test.
     private func makeDefaults() -> UserDefaults {
-        let name = "desk-update-tests-\(UUID().uuidString)"
-        suites.append(name)
-        return UserDefaults(suiteName: name)!
+        guard let world = try? IsolatedWorld() else {
+            preconditionFailure("cannot create the isolated folder")
+        }
+        worlds.append(world)
+        return world.defaults()
     }
 
     private func makeFolder() throws -> URL {
@@ -171,14 +171,15 @@ final class DeskUpdateModelTests: XCTestCase {
     private func makeModel(
         current: String = "0.13.3", http: StubReleases = StubReleases(), defaults: UserDefaults? = nil,
         environment: DeskUpdatePolicy.Environment = DeskUpdatePolicyTests.environment(),
-        installer: @escaping DeskUpdateModel.Installer = { _ in XCTFail("the installer must not run") }
+        installer: @escaping DeskUpdateModel.Installer = { _ in XCTFail("the installer must not run") },
+        terminate: @escaping @MainActor () -> Void = {}
     ) throws -> DeskUpdateModel {
         let cache = try makeFolder()
         return DeskUpdateModel(
             defaults: defaults ?? makeDefaults(),
             checker: UpdateChecker(
                 owner: DeskUpdatePolicy.owner, repo: DeskUpdatePolicy.repo, client: http, cacheDirectory: cache),
-            currentVersion: { current }, environment: environment, installer: installer)
+            currentVersion: { current }, environment: environment, installer: installer, terminate: terminate)
     }
 
     private func availableRelease(_ model: DeskUpdateModel) throws -> ReleaseInfo {
@@ -310,6 +311,7 @@ final class DeskUpdateModelTests: XCTestCase {
         XCTAssertEqual(box.requests.count, 1)
         XCTAssertEqual(request.downloadURL.absoluteString, DeskUpdatePolicyTests.zipURL)
         XCTAssertEqual(request.installedAppURL.path, "/Applications/SymDesk.app")
+        XCTAssertEqual(request.expectedVersion, "0.14.0")
         XCTAssertEqual(request.expectedTeamIdentifier, "M4744F3TAA")
         XCTAssertEqual(model.stage, .succeeded)
         XCTAssertNil(model.installError)
@@ -325,100 +327,227 @@ final class DeskUpdateModelTests: XCTestCase {
     }
 
     func testEveryInstallerErrorHasAnExplanationThatSaysWhatHappenedToTheInstalledApp() {
+        let backup = "/Applications/SymDesk.app.backup"
         let all: [UpdateInstallError] = [
-            .appTranslocated, .installLocationNotWritable, .downloadFailed, .extractionFailed,
-            .noAppBundleInArchive, .signatureVerificationFailed, .teamIdentifierMismatch, .swapFailed,
+            .appTranslocated, .installLocationNotWritable, .downloadFailed, .checksumUnavailable, .checksumMismatch,
+            .extractionFailed, .unsafeArchive, .noAppBundleInArchive, .multipleAppsInArchive, .bundleIdentityMismatch,
+            .signatureVerificationFailed, .teamIdentifierMismatch, .gatekeeperRejected, .swapFailed,
+            .rollbackFailed(backupPath: backup),
+            .installedAppInvalid(restored: true, backupPath: backup), .installedAppInvalid(restored: false, backupPath: backup),
+            .relaunchFailed(restored: true, backupPath: backup), .relaunchFailed(restored: false, backupPath: backup),
         ]
         for error in all {
-            let text = DeskUpdateModel.message(for: error)
-            XCTAssertGreaterThan(text.count, 40, "\(error)")
+            XCTAssertGreaterThan(DeskUpdateModel.message(for: error).count, 40, "\(error)")
         }
-        XCTAssertTrue(DeskUpdateModel.message(for: .swapFailed).contains("restored"))
+        XCTAssertTrue(DeskUpdateModel.message(for: .swapFailed).contains("still in place"))
         XCTAssertTrue(DeskUpdateModel.message(for: .teamIdentifierMismatch).contains("not changed"))
+        XCTAssertTrue(DeskUpdateModel.message(for: .checksumMismatch).contains("checksum"))
+    }
+
+    /// The UI must never claim a recovery that did not happen, and must say where the old app is.
+    func testAFailedRecoveryNamesTheBackupAndNeverClaimsARestoredApp() {
+        let backup = "/Applications/SymDesk.app.backup"
+        let failed: [UpdateInstallError] = [
+            .rollbackFailed(backupPath: backup),
+            .installedAppInvalid(restored: false, backupPath: backup),
+            .relaunchFailed(restored: false, backupPath: backup),
+        ]
+        for error in failed {
+            let text = DeskUpdateModel.message(for: error)
+            XCTAssertTrue(text.contains(backup), "\(error)")
+            XCTAssertTrue(text.contains("could not be put back"), "\(error)")
+            XCTAssertFalse(text.contains("was put back"), "\(error)")
+            XCTAssertFalse(text.contains("still in place"), "\(error)")
+        }
+        for error in [UpdateInstallError.installedAppInvalid(restored: true, backupPath: backup),
+                      .relaunchFailed(restored: true, backupPath: backup)] {
+            let text = DeskUpdateModel.message(for: error)
+            XCTAssertTrue(text.contains("was put back"), "\(error)")
+            XCTAssertFalse(text.contains("could not be put back"), "\(error)")
+        }
+    }
+
+    func testTheAppQuitsOnlyAfterAnInstallThatSucceeded() async throws {
+        let counter = TerminationCounter()
+        let ok = try makeModel(installer: { _ in }, terminate: { counter.terminate() })
+        await ok.checkForUpdates()
+        await ok.install(try availableRelease(ok))
+        XCTAssertEqual(ok.stage, .succeeded)
+        XCTAssertEqual(counter.count, 1)
+
+        let failing = try makeModel(
+            installer: { _ in throw UpdateInstallError.relaunchFailed(restored: true, backupPath: "/x.backup") },
+            terminate: { counter.terminate() })
+        await failing.checkForUpdates()
+        await failing.install(try availableRelease(failing))
+        XCTAssertEqual(failing.stage, .failed(.relaunchFailed(restored: true, backupPath: "/x.backup")))
+        XCTAssertEqual(counter.count, 1, "a failed install does not quit the running app")
+        XCTAssertTrue(try XCTUnwrap(failing.installError).contains("did not start"))
+    }
+
+    func testARollbackFailureReachesTheUserWithTheBackupPath() async throws {
+        let model = try makeModel(installer: { _ in throw UpdateInstallError.rollbackFailed(backupPath: "/Applications/SymDesk.app.backup") })
+        await model.checkForUpdates()
+        await model.install(try availableRelease(model))
+        XCTAssertEqual(model.stage, .failed(.rollbackFailed(backupPath: "/Applications/SymDesk.app.backup")))
+        let text = try XCTUnwrap(model.installError)
+        XCTAssertTrue(text.contains("/Applications/SymDesk.app.backup"))
+        XCTAssertFalse(text.contains("still in place"))
+    }
+
+    func testThePreferencesOfTheseTestsGoToAFileBelowTheirOwnFolder() throws {
+        let world = try IsolatedWorld()
+        worlds.append(world)
+        let model = try makeModel(defaults: world.defaults())
+        model.autoCheckEnabled = true
+        let deadline = Date().addingTimeInterval(5)
+        while !FileManager.default.fileExists(atPath: world.defaultsPlist.path), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: world.defaultsPlist.path), world.defaultsPlist.path)
     }
 
     // MARK: - The real installer, with a fixture
 
-    /// A new-publisher archive is discarded by the real `UpdateInstaller`: the
-    /// installed app is untouched, nothing is moved, nothing relaunches.
-    func testADifferentTeamIsRefusedByTheRealInstallerAndNothingIsReplaced() async throws {
-        let runner = RecordingRunner()
-        runner.teamOutput = "TeamIdentifier=WRONGTEAM1"
-        let fileSystem = RecordingFileSystem()
-        let relauncher = CapturingRelauncher()
-        let model = try makeModel(
-            environment: DeskUpdatePolicyTests.environment(team: "ABCDE12345"),
+    private func infoPlist(identifier: String = "com.symaira.desktop", version: String = "0.14.0") -> String {
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+        <key>CFBundleIdentifier</key><string>\(identifier)</string>
+        <key>CFBundleShortVersionString</key><string>\(version)</string>
+        </dict></plist>
+        """
+    }
+
+    /// The release ZIP is `ditto -c -k --sequesterRsrc --keepParent SymDesk.app` (`release.yml`,
+    /// "Package release assets"): build one the same way from a fixture app.
+    private func makeReleaseZip(
+        in root: URL, marker: String = "new", identifier: String = "com.symaira.desktop", version: String = "0.14.0"
+    ) throws -> URL {
+        let staging = root.appending(path: "staging", directoryHint: .isDirectory)
+        let fresh = staging.appending(path: "SymDesk.app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: fresh.appending(path: "Contents"), withIntermediateDirectories: true)
+        try marker.write(to: fresh.appending(path: "Contents/version"), atomically: true, encoding: .utf8)
+        try infoPlist(identifier: identifier, version: version)
+            .write(to: fresh.appending(path: "Contents/Info.plist"), atomically: true, encoding: .utf8)
+        let zip = root.appending(path: "SymDesk-0.14.0.zip")
+        let result = try DefaultUpdateProcessRunner().run(
+            "/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", fresh.path, zip.path])
+        XCTAssertEqual(result.status, 0, result.output)
+        return zip
+    }
+
+    private func installedApp(in root: URL) throws -> (applications: URL, app: URL) {
+        let applications = root.appending(path: "Applications", directoryHint: .isDirectory)
+        let installed = applications.appending(path: "SymDesk.app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: installed.appending(path: "Contents"), withIntermediateDirectories: true)
+        try "old".write(to: installed.appending(path: "Contents/version"), atomically: true, encoding: .utf8)
+        return (applications, installed)
+    }
+
+    private func checksum(of zip: URL) throws -> String {
+        "\(try UpdateInstaller.sha256Hex(of: zip))  SymDesk-0.14.0.zip\n"
+    }
+
+    /// The model with the real `UpdateInstaller`, fed from local files.
+    private func realInstallerModel(
+        installed: URL, zip: URL, checksums: String?, scratch: URL, runner: RecordingRunner,
+        fileSystem: any UpdateFileSystem = DefaultUpdateFileSystem(), relauncher: CapturingRelauncher,
+        team: String = "ABCDE12345", terminate: @escaping @MainActor () -> Void = {}
+    ) throws -> DeskUpdateModel {
+        try makeModel(
+            environment: DeskUpdatePolicyTests.environment(team: team, path: installed.path),
             installer: { request in
                 try await UpdateInstaller.performInstall(
                     downloadURL: request.downloadURL, installedAppURL: request.installedAppURL,
-                    expectedTeamIdentifier: request.expectedTeamIdentifier, fileSystem: fileSystem,
-                    processRunner: runner, downloader: LocalDownloader(archive: URL(fileURLWithPath: "/dev/null")),
+                    expectedVersion: request.expectedVersion, expectedTeamIdentifier: request.expectedTeamIdentifier,
+                    stagingRoot: scratch, fileSystem: fileSystem, processRunner: runner,
+                    downloader: ChecksumDownloader(archive: zip, checksums: checksums, scratch: scratch),
                     relauncher: relauncher, progress: request.progress)
-            })
+            }, terminate: terminate)
+    }
+
+    /// A new-publisher archive is discarded by the real `UpdateInstaller`: the
+    /// installed app is untouched, nothing is moved, nothing relaunches.
+    func testADifferentTeamIsRefusedByTheRealInstallerAndNothingIsReplaced() async throws {
+        let root = try makeFolder()
+        let (_, installed) = try installedApp(in: root)
+        let zip = try makeReleaseZip(in: root)
+        let runner = RecordingRunner()
+        runner.teamOutput = "TeamIdentifier=WRONGTEAM1"
+        let relauncher = CapturingRelauncher()
+        let model = try realInstallerModel(
+            installed: installed, zip: zip, checksums: try checksum(of: zip), scratch: try makeFolder(),
+            runner: runner, relauncher: relauncher)
         await model.checkForUpdates()
         await model.install(try availableRelease(model))
 
         XCTAssertEqual(model.stage, .failed(.teamIdentifierMismatch))
         XCTAssertTrue(try XCTUnwrap(model.installError).contains("same publisher"))
-        XCTAssertTrue(fileSystem.moves.isEmpty)
+        XCTAssertEqual(try String(contentsOf: installed.appending(path: "Contents/version"), encoding: .utf8), "old")
         XCTAssertNil(relauncher.relaunched)
     }
 
     func testAnArchiveSignedByTheRightTeamButWithoutAnAppleAnchorIsRefused() async throws {
+        let root = try makeFolder()
+        let (_, installed) = try installedApp(in: root)
+        let zip = try makeReleaseZip(in: root)
         let runner = RecordingRunner()
         runner.requirementStatus = 3
-        let fileSystem = RecordingFileSystem()
         let relauncher = CapturingRelauncher()
-        let model = try makeModel(
-            installer: { request in
-                try await UpdateInstaller.performInstall(
-                    downloadURL: request.downloadURL, installedAppURL: request.installedAppURL,
-                    expectedTeamIdentifier: request.expectedTeamIdentifier, fileSystem: fileSystem,
-                    processRunner: runner, downloader: LocalDownloader(archive: URL(fileURLWithPath: "/dev/null")),
-                    relauncher: relauncher, progress: request.progress)
-            })
+        let model = try realInstallerModel(
+            installed: installed, zip: zip, checksums: try checksum(of: zip), scratch: try makeFolder(),
+            runner: runner, relauncher: relauncher)
         await model.checkForUpdates()
         await model.install(try availableRelease(model))
         XCTAssertEqual(model.stage, .failed(.teamIdentifierMismatch))
-        XCTAssertTrue(fileSystem.moves.isEmpty)
+        XCTAssertEqual(try String(contentsOf: installed.appending(path: "Contents/version"), encoding: .utf8), "old")
         XCTAssertNil(relauncher.relaunched)
     }
 
-    /// The release ZIP is `ditto -c -k --sequesterRsrc --keepParent SymDesk.app`
-    /// (`release.yml`, "Package release assets"). Build one the same way, from a
-    /// fixture app, and install it with the real `ditto` extraction and the real
-    /// file moves, inside a temporary "Applications" folder.
+    func testADownloadThatDoesNotMatchTheReleaseChecksumIsRefusedAndNothingIsRun() async throws {
+        let root = try makeFolder()
+        let (_, installed) = try installedApp(in: root)
+        let zip = try makeReleaseZip(in: root)
+        let runner = RecordingRunner()
+        let counter = TerminationCounter()
+        let model = try realInstallerModel(
+            installed: installed, zip: zip, checksums: String(repeating: "0", count: 64) + "  SymDesk-0.14.0.zip\n",
+            scratch: try makeFolder(), runner: runner, relauncher: CapturingRelauncher(), terminate: { counter.terminate() })
+        await model.checkForUpdates()
+        await model.install(try availableRelease(model))
+        XCTAssertEqual(model.stage, .failed(.checksumMismatch))
+        XCTAssertTrue(try XCTUnwrap(model.installError).contains("does not match the checksum"))
+        XCTAssertTrue(runner.calls.isEmpty, "nothing was extracted or checked")
+        XCTAssertEqual(counter.count, 0)
+        XCTAssertEqual(try String(contentsOf: installed.appending(path: "Contents/version"), encoding: .utf8), "old")
+    }
+
+    func testAReleaseWithoutAChecksumLineIsRefused() async throws {
+        let root = try makeFolder()
+        let (_, installed) = try installedApp(in: root)
+        let zip = try makeReleaseZip(in: root)
+        let model = try realInstallerModel(
+            installed: installed, zip: zip, checksums: nil, scratch: try makeFolder(), runner: RecordingRunner(),
+            relauncher: CapturingRelauncher())
+        await model.checkForUpdates()
+        await model.install(try availableRelease(model))
+        XCTAssertEqual(model.stage, .failed(.checksumUnavailable))
+        XCTAssertTrue(try XCTUnwrap(model.installError).contains("does not list a checksum"))
+    }
+
+    /// The release ZIP, its checksum line and the real file moves, inside a temporary "Applications".
     func testAReleaseShapedZipReplacesTheInstalledAppInATemporaryApplicationsFolder() async throws {
         let root = try makeFolder()
-        let applications = root.appending(path: "Applications", directoryHint: .isDirectory)
-        let installed = applications.appending(path: "SymDesk.app", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(
-            at: installed.appending(path: "Contents"), withIntermediateDirectories: true)
-        try "old".write(to: installed.appending(path: "Contents/version"), atomically: true, encoding: .utf8)
-
-        let staging = root.appending(path: "staging", directoryHint: .isDirectory)
-        let fresh = staging.appending(path: "SymDesk.app", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: fresh.appending(path: "Contents"), withIntermediateDirectories: true)
-        try "new".write(to: fresh.appending(path: "Contents/version"), atomically: true, encoding: .utf8)
-        let zip = root.appending(path: "SymDesk-0.14.0.zip")
-        let ditto = Process()
-        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        ditto.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", fresh.path, zip.path]
-        try ditto.run()
-        ditto.waitUntilExit()
-        XCTAssertEqual(ditto.terminationStatus, 0)
-
+        let (applications, installed) = try installedApp(in: root)
+        let zip = try makeReleaseZip(in: root)
         let runner = RecordingRunner()
-        runner.realDitto = true
         let relauncher = CapturingRelauncher()
-        let model = try makeModel(
-            environment: DeskUpdatePolicyTests.environment(path: installed.path),
-            installer: { request in
-                try await UpdateInstaller.performInstall(
-                    downloadURL: request.downloadURL, installedAppURL: request.installedAppURL,
-                    expectedTeamIdentifier: request.expectedTeamIdentifier, processRunner: runner,
-                    downloader: LocalDownloader(archive: zip), relauncher: relauncher, progress: request.progress)
-            })
+        let counter = TerminationCounter()
+        let model = try realInstallerModel(
+            installed: installed, zip: zip, checksums: try checksum(of: zip), scratch: try makeFolder(),
+            runner: runner, relauncher: relauncher, terminate: { counter.terminate() })
         await model.checkForUpdates()
         await model.install(try availableRelease(model))
 
@@ -426,46 +555,61 @@ final class DeskUpdateModelTests: XCTestCase {
         XCTAssertEqual(model.stage, .succeeded)
         XCTAssertEqual(try String(contentsOf: installed.appending(path: "Contents/version"), encoding: .utf8), "new")
         XCTAssertEqual(relauncher.relaunched?.path, installed.path)
+        XCTAssertEqual(counter.count, 1)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: applications.path)
         XCTAssertEqual(leftovers, ["SymDesk.app"], "no .backup is left behind")
-        // The two codesign checks ran against the extracted app, with the team.
+        // verify, team readout, requirement: once on the staged app and once on the installed one.
         let codesign = runner.calls.filter { $0.first == "/usr/bin/codesign" }
-        XCTAssertEqual(codesign.count, 3, "verify, team readout, requirement")
+        XCTAssertEqual(codesign.count, 6)
         XCTAssertTrue(codesign.contains { $0.contains("-R") && $0.contains { $0.contains("\"ABCDE12345\"") } })
+        XCTAssertEqual(runner.calls.filter { $0.first == "/usr/sbin/spctl" }.count, 2)
+    }
+
+    func testALaunchFailureKeepsTheOldAppAndTheRunningAppAndSaysSo() async throws {
+        let root = try makeFolder()
+        let (applications, installed) = try installedApp(in: root)
+        let zip = try makeReleaseZip(in: root)
+        let relauncher = CapturingRelauncher()
+        relauncher.fail = true
+        let counter = TerminationCounter()
+        let model = try realInstallerModel(
+            installed: installed, zip: zip, checksums: try checksum(of: zip), scratch: try makeFolder(),
+            runner: RecordingRunner(), relauncher: relauncher, terminate: { counter.terminate() })
+        await model.checkForUpdates()
+        await model.install(try availableRelease(model))
+
+        XCTAssertEqual(
+            model.stage,
+            .failed(.relaunchFailed(restored: true, backupPath: applications.appending(path: "SymDesk.app.backup").path)))
+        XCTAssertTrue(try XCTUnwrap(model.installError).contains("did not start"))
+        XCTAssertEqual(counter.count, 0, "the running app is not quit")
+        XCTAssertEqual(try String(contentsOf: installed.appending(path: "Contents/version"), encoding: .utf8), "old")
     }
 
     func testAZipWithoutAnAppIsRefusedAndTheInstalledAppStays() async throws {
         let root = try makeFolder()
-        let applications = root.appending(path: "Applications", directoryHint: .isDirectory)
-        let installed = applications.appending(path: "SymDesk.app", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
-        try "old".write(to: installed.appending(path: "marker"), atomically: true, encoding: .utf8)
-
-        let staging = root.appending(path: "staging", directoryHint: .isDirectory)
+        let (_, installed) = try installedApp(in: root)
+        let staging = root.appending(path: "notapp", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try "not an app".write(to: staging.appending(path: "README.txt"), atomically: true, encoding: .utf8)
         let zip = root.appending(path: "SymDesk-0.14.0.zip")
-        let ditto = Process()
-        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        ditto.arguments = ["-c", "-k", staging.path, zip.path]
-        try ditto.run()
-        ditto.waitUntilExit()
-
-        let runner = RecordingRunner()
-        runner.realDitto = true
-        let model = try makeModel(
-            environment: DeskUpdatePolicyTests.environment(path: installed.path),
-            installer: { request in
-                try await UpdateInstaller.performInstall(
-                    downloadURL: request.downloadURL, installedAppURL: request.installedAppURL,
-                    expectedTeamIdentifier: request.expectedTeamIdentifier, processRunner: runner,
-                    downloader: LocalDownloader(archive: zip), relauncher: CapturingRelauncher(),
-                    progress: request.progress)
-            })
+        XCTAssertEqual(try DefaultUpdateProcessRunner().run("/usr/bin/ditto", ["-c", "-k", staging.path, zip.path]).status, 0)
+        let model = try realInstallerModel(
+            installed: installed, zip: zip, checksums: try checksum(of: zip), scratch: try makeFolder(),
+            runner: RecordingRunner(), relauncher: CapturingRelauncher())
         await model.checkForUpdates()
         await model.install(try availableRelease(model))
         XCTAssertEqual(model.stage, .failed(.noAppBundleInArchive))
-        XCTAssertEqual(try String(contentsOf: installed.appending(path: "marker"), encoding: .utf8), "old")
+        XCTAssertEqual(try String(contentsOf: installed.appending(path: "Contents/version"), encoding: .utf8), "old")
+    }
+
+    func testTheRequestCarriesTheRunningAppsOwnTeam() async throws {
+        // A request built by the model carries the running app's own team, not a stored one.
+        let box = RequestBox()
+        let model = try makeModel(environment: DeskUpdatePolicyTests.environment(team: "ZZZZZ99999"), installer: { box.add($0) })
+        await model.checkForUpdates()
+        await model.install(try availableRelease(model))
+        XCTAssertEqual(box.requests.first?.expectedTeamIdentifier, "ZZZZZ99999")
     }
 
     // MARK: - Boundaries (source guards)
@@ -517,5 +661,8 @@ final class DeskUpdateModelTests: XCTestCase {
         let model = try code("Sources/SymDeskApp/Updates/DeskUpdateModel.swift")
         XCTAssertTrue(model.contains("UpdateInstaller.performInstall"))
         XCTAssertTrue(model.contains("expectedTeamIdentifier: request.expectedTeamIdentifier"))
+        XCTAssertTrue(model.contains("expectedVersion: request.expectedVersion"))
+        XCTAssertTrue(model.contains("relauncher: WorkspaceAppRelauncher()"))
+        XCTAssertFalse(model.contains("exit("), "the app quits through the normal shutdown path")
     }
 }

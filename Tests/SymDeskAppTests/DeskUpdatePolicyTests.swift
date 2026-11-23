@@ -172,10 +172,44 @@ final class DeskUpdatePolicyTests: XCTestCase {
         XCTAssertTrue(HomebrewCask.isInstalled(token: "symdesk-app", roots: ["/nonexistent", caskroom]))
     }
 
-    func testTheCaskroomRootsFollowHomebrewPrefix() {
-        XCTAssertEqual(HomebrewCask.roots(environment: [:]), ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"])
+    func testTheCaskroomRootsCoverTheStandardPrefixesTheUsersPrefixesAndHomebrewPrefix() {
+        let roots = HomebrewCask.roots(environment: [:], home: "/Users/someone")
         XCTAssertEqual(
-            HomebrewCask.roots(environment: ["HOMEBREW_PREFIX": "/custom/brew"]).first, "/custom/brew/Caskroom")
+            roots,
+            [
+                "/opt/homebrew/Caskroom", "/usr/local/Caskroom", "/Users/someone/homebrew/Caskroom",
+                "/Users/someone/.homebrew/Caskroom", "/Users/someone/Homebrew/Caskroom",
+            ])
+        XCTAssertEqual(
+            HomebrewCask.roots(environment: ["HOMEBREW_PREFIX": "/custom/brew"], home: "/Users/someone").first,
+            "/custom/brew/Caskroom")
+        XCTAssertFalse(
+            HomebrewCask.roots(environment: ["HOMEBREW_PREFIX": ""], home: "/Users/someone").contains("/Caskroom"))
+    }
+
+    /// A cask in a user prefix (`~/homebrew`) is found without `HOMEBREW_PREFIX`, which a
+    /// Finder-launched app does not inherit.
+    func testACaskInAUserPrefixIsFoundWithoutHomebrewPrefixInTheEnvironment() throws {
+        let home = try makeFolder()
+        let receipt = home.appending(path: "homebrew/Caskroom/symdesk-app/0.13.3/.metadata")
+        try FileManager.default.createDirectory(at: receipt, withIntermediateDirectories: true)
+        let roots = HomebrewCask.roots(environment: [:], home: home.path)
+        XCTAssertTrue(HomebrewCask.isInstalled(token: "symdesk-app", roots: roots))
+    }
+
+    func testAnAppInsideACaskroomIsHomebrewsEvenWithNoReceiptAndAnUnknownInstallMethod() {
+        let environment = Self.environment(
+            method: .unknown, cask: false, path: "/custom/prefix/Caskroom/symdesk-app/0.13.3/SymDesk.app")
+        XCTAssertEqual(DeskUpdatePolicy.block(for: Self.release(), in: environment), .homebrew)
+        XCTAssertTrue(HomebrewCask.isInsideCaskroom(URL(fileURLWithPath: "/x/Caskroom/y/SymDesk.app")))
+        XCTAssertFalse(HomebrewCask.isInsideCaskroom(URL(fileURLWithPath: "/Applications/SymDesk.app")))
+    }
+
+    /// Residual, documented in `HomebrewCask`: a cask under a custom prefix that nothing here can
+    /// see (no receipt in a known root, no `HOMEBREW_PREFIX`, an ordinary /Applications copy) is
+    /// not detected. This test pins that behavior so a change of the contract is deliberate.
+    func testAnUndetectableCustomPrefixCaskIsTheDocumentedResidual() {
+        XCTAssertNil(DeskUpdatePolicy.block(for: Self.release(), in: Self.environment()))
     }
 
     // MARK: - Code signature

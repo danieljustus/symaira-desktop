@@ -11,11 +11,16 @@ import SymairaUpdateCheck
 ///
 /// Trust model (contract PB-2026-09-09 section 7): an update is installed only
 /// when (1) the app was not installed by Homebrew, (2) the running app is
-/// itself signed by a team, (3) the downloaded app has a valid signature, and
-/// (4) that signature carries the running app's own Team ID, chained to
-/// Apple's root (`UpdateInstaller`). A checksum is not part of that chain:
-/// it would only prove the download is the file the release page lists, not
-/// who made it.
+/// itself signed by a team, (3) the downloaded archive has the SHA-256 that the
+/// release's `checksums.txt` lists for it (the file is cosign-signed in the
+/// release workflow; the installer fetches it over https from the same
+/// release), (4) the archive holds exactly the Desktop app (bundle identifier,
+/// version) with no path or link leaving it, (5) the app has a valid signature
+/// carrying the running app's own Team ID chained to Apple's root and
+/// Gatekeeper accepts it, and (6) the installed copy passes the same checks
+/// again after the swap (`UpdateInstaller`). A checksum alone is not publisher
+/// trust (it proves the bytes are the ones the release lists, not who made
+/// them), so it is one link of that chain and not a replacement for the rest.
 enum DeskUpdatePolicy {
     static let owner = "danieljustus"
     static let repo = "symaira-desktop"
@@ -24,6 +29,8 @@ enum DeskUpdatePolicy {
     static let skippedTagKey = "com.symaira.desktop.updateSkippedTag"
     /// The cask that installs the app (`homebrew-tap/Casks/symdesk-app.rb`).
     static let caskToken = "symdesk-app"
+    /// What an update must be: `project.yml` `PRODUCT_BUNDLE_IDENTIFIER`.
+    static let bundleIdentifier = UpdateInstaller.appBundleIdentifier
     static let releasePageURL = URL(string: "https://github.com/danieljustus/symaira-desktop/releases")!
 
     // MARK: - Asset
@@ -134,7 +141,9 @@ enum DeskUpdatePolicy {
     static func block(for release: ReleaseInfo, in environment: Environment) -> Block? {
         let path = environment.appURL.path
         let method = environment.installMethod(path)
-        if method == .homebrew || environment.isCaskManaged() { return .homebrew }
+        if method == .homebrew || environment.isCaskManaged() || HomebrewCask.isInsideCaskroom(environment.appURL) {
+            return .homebrew
+        }
         if path.contains("/AppTranslocation/") { return .translocated }
         if !UpdateApplier.isSelfUpdateSupported(method) { return .unsupportedInstall(method) }
         if environment.teamIdentifier() == nil { return .unsigned }
@@ -151,9 +160,24 @@ enum DeskUpdatePolicy {
 /// A Homebrew cask leaves a receipt folder in its `Caskroom`; the app itself
 /// is an ordinary copy in `/Applications`, so its path says nothing. A folder
 /// with content for the token means Homebrew considers the app its own.
+///
+/// The roots checked are the two standard prefixes, `HOMEBREW_PREFIX` when the
+/// process has it, and the per-user prefixes `~/homebrew`, `~/.homebrew` and
+/// `~/Homebrew`. A path with a `Caskroom` component is Homebrew's as well.
+/// Residual: a cask installed under another custom prefix, launched from
+/// Finder (which does not pass a shell's `HOMEBREW_PREFIX`), into a normal
+/// `/Applications` copy, leaves nothing here that can be read without running
+/// `brew`; such an installation is not detected and Install stays offered.
+/// The Updates text says Homebrew-managed installs are updated with `brew`.
 enum HomebrewCask {
-    static func roots(environment: [String: String] = ProcessInfo.processInfo.environment) -> [String] {
-        var roots = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"]
+    static func roots(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        home: String = NSHomeDirectory()
+    ) -> [String] {
+        var roots = [
+            "/opt/homebrew/Caskroom", "/usr/local/Caskroom",
+            home + "/homebrew/Caskroom", home + "/.homebrew/Caskroom", home + "/Homebrew/Caskroom",
+        ]
         if let prefix = environment["HOMEBREW_PREFIX"], !prefix.isEmpty { roots.insert(prefix + "/Caskroom", at: 0) }
         return roots
     }
@@ -166,6 +190,12 @@ enum HomebrewCask {
             guard let entries = try? fileManager.contentsOfDirectory(atPath: folder) else { return false }
             return !entries.isEmpty
         }
+    }
+
+    /// The app (or what it resolves to) lives inside a Caskroom.
+    static func isInsideCaskroom(_ url: URL) -> Bool {
+        url.pathComponents.contains("Caskroom")
+            || url.resolvingSymlinksInPath().pathComponents.contains("Caskroom")
     }
 }
 

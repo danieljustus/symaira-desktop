@@ -26,7 +26,10 @@ final class SyncFolderAndReentrancyTests: XCTestCase {
     }
 
     /// Call n of `sync --json` sleeps `delays[n-1]` seconds and reports a
-    /// single target named `target<n>`.
+    /// single target named `target<n>`. The call is logged only after its
+    /// number is taken, so a test that waits for log line n knows call n+1
+    /// gets the next number (otherwise two calls racing under load could
+    /// swap numbers and delays).
     private func makeSlowStub(delays: [Int]) throws -> (binary: URL, log: URL) {
         let folder = try makeFolder("stub")
         let log = folder.appending(path: "calls.log")
@@ -35,9 +38,9 @@ final class SyncFolderAndReentrancyTests: XCTestCase {
         let cases = delays.enumerated().map { "\($0.offset + 1)) sleep \($0.element) ;;" }.joined(separator: "\n")
         let body = """
             #!/bin/sh
-            echo "$*" >> '\(log.path)'
             n=$(( $(cat '\(counter.path)' 2>/dev/null || echo 0) + 1 ))
             echo $n > '\(counter.path)'
+            echo "$*" >> '\(log.path)'
             case $n in
             \(cases)
             esac

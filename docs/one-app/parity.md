@@ -27,7 +27,7 @@ the proposal is to keep the function (the proposal is stated in the row). Sectio
 | M9 | Overview: Recent Activity, six rows, link to Activity (`:163-190`) | Agents ▸ Overview | keep | |
 | M10 | Missing-CLI diagnostic "Searched Locations" (`OverviewPage.swift:142`, `SymBrainClient.swift:65-93`) | Agents ▸ Overview and Settings ▸ Agents | keep (rewrite the text for the bundle-first order, `module-plan.md` section 3) | |
 | M11 | Harnesses: list with status, Install / Change Profile menu, preview sheet, Uninstall with alert (`HarnessesPage.swift`, `HarnessRows.swift`, `HarnessPreviewSheet.swift`) | Agents ▸ Harnesses | keep | |
-| M12 | Harnesses: Sync Harnesses, Dry Run toggle (default on, persisted `syncDryRun`), live sync confirmation (`HarnessesPage.swift:16-100`) | Agents ▸ Harnesses | keep; key renamed `brain.syncDryRun` with one-time migration | |
+| M12 | Harnesses: Sync Harnesses, Dry Run toggle (default on, persisted `syncDryRun`), live sync confirmation (`HarnessesPage.swift:16-100`) | Agents ▸ Harnesses | keep; key renamed `brain.syncDryRun`; `BrainSettingsMigration` (A5a-1) copies only a stored `true`, a stored `false` is not carried over | |
 | M13 | Harnesses: instruction-only harness section (`:157-163`) | Agents ▸ Harnesses | keep | |
 | M14 | Profiles: cards, per-server exposure, Show Tools, New Profile sheet with template, Delete (`ProfilesPage.swift`, `NewProfileSheet.swift`) | Agents ▸ Profiles | keep | |
 | M15 | Memory: Memories table, search, scope filter, New Memory (kind, staged), delete (`MemoryPage.swift`, `MemorySections.swift`) | Agents ▸ Memory | keep | |
@@ -115,7 +115,7 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 | M17 | done (A2.3) | `Agents/Pages/Skills/` (moved); same error rule for the library |
 | M18 | done (A2.3) | `Agents/Pages/Activity/` (moved); works without the CLI |
 | M19–M28 | open (A4) | Credentials stays in the Brain app |
-| M29 | done (A2.5), migration open (A5) | Desktop's existing appearance picker (Settings ▸ General, key `symdesk.appearance`) is the one picker; the one-time copy of `symbrain_appearance` is A5 |
+| M29 | done (A2.5), migration done (A5a-1) | Desktop's existing appearance picker (Settings ▸ General, key `symdesk.appearance`) is the one picker; `BrainSettingsMigration` copies `symbrain_appearance` once, only when Desktop's key is unset |
 | M30 | done (A2.2, A2.5) | Settings ▸ Agents ▸ Connection (`Shell/AgentsSettingsPage.swift`); A2.3 fixed the captions and the `~user` message; A2.5 added the Version and JSON Schema rows (from `symbrain version --json`, `AppStatus.versionInfo`) and the non-blocking notice for a schema or release difference (`BrainCompatibility`) |
 | M31 | done (A2.5), retargeted | Settings ▸ General ▸ Updates (`Updates/DeskUpdatesAboutSections.swift`, `Updates/DeskUpdateModel.swift`): Check on Launch (default off, key `com.symaira.desktop.autoCheckEnabled`), Check for Updates, Skip This Version (`com.symaira.desktop.updateSkippedTag`), Install, progress, relaunch. Releases come from `danieljustus/symaira-desktop`; the installer is Desktop's `UpdateInstaller` on the release asset `SymDesk-<v>.zip`, not Brain's default `UpdateApplier`. Install is refused, with the reason, for a Homebrew-managed app (cask receipt or Homebrew path), a translocated copy, a copy that is not a release install, an unsigned running app, and a release without the ZIP. The new app must carry the running app's Team ID and chain to Apple's root. Brain's update code is no longer in `SymBrainCore`; the old Brain app keeps it in its own target (`brain/Sources/SymBrainApp/Settings/BrainUpdateViewModel.swift`) until A5 |
 | M32 | done (A2.5) | Settings ▸ General ▸ About: app version (build), `symdesk` and `symbrain` versions with JSON schema (each from `version --json`, each with an unavailable state; `symbrain` is not run while the Agents area is hidden) and the platform |
@@ -149,3 +149,10 @@ Files are under `Sources/SymDeskMobile/`. The standalone `SymBrainMobile` target
 | I5, I6 | open (A5a / release) | unchanged |
 
 The visibility rule (absent by default, shown only for the exact value `on`, hidden for `automatic`, `off` and any other value) is covered by `Tests/SymDeskMobileTests/MobileAgentsVisibilityTests.swift` against an isolated defaults suite.
+
+### Settings migration (A5a-1)
+
+| Row | Status | Where |
+| --- | --- | --- |
+| M12, M29, M30, M31 (settings) | done (A5a-1) | `Shell/BrainSettingsMigration.swift`, run from `main.swift` before the first scene; tests `BrainSettingsMigrationTests` (28). Copies `binaryPathOverride` (only an executable file, otherwise dropped and named in the notice), `syncDryRun` (only `true`), `symbrain_appearance` (Desktop wins) and `com.symaira.brain.autoCheckEnabled` into the Desktop keys; drops `updateSkippedTag`; `brain.destination` is not migrated. Copy never move, never overwrites a Desktop key, marker `brain.migration.v1` (delete it to run again), Brain domain only read. One-time non-blocking notice at the top of the main window (`BrainMigrationNoticeBanner`, key `brain.migration.notice`), also the Dry Run note. No Brain keys: marker only, no notice. |
+| Repo build of the old app | note | The old Brain app built from this repository since A2.4 stores Dry Run as `brain.syncDryRun` and the sync folder as `brain.syncProjectDirectory` in `com.symaira.brain`. The migration reads both Dry Run keys (any stored `false` wins) and never carries the sync folder (the released app had none). |

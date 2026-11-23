@@ -89,6 +89,8 @@ Cask `symbrain` (A5): replace the app payload by a stub that tells users to inst
 `caveats` message plus Homebrew's `deprecate!`/`replacement_cask` (I did not verify which exist in the installed Homebrew; check before writing). The CLI formula `symbrain` is unaffected.
 Existing `Symaira Brain.app` installs are never deleted by the update; two different bundle ids cannot conflict. The tap change is a maintainer decision and is gated on the published Desktop release (contract section 10, gates).
 
+**Status (A5a-1, implemented on `umbau/a5a1-settings-migration`, local).** `BrainSettingsMigration` and the notice are in; rows, tests and the two deviations from the table above are in `parity.md` (section "Settings migration"). Deviations: the Brain app built from this repository since A2.4 stores Dry Run as `brain.syncDryRun`, so both `syncDryRun` and `brain.syncDryRun` are read (any stored `false` wins); `brain.syncProjectDirectory` (new in A2.4, no Brain equivalent) is not migrated. The cask stub, the removal of the Brain app targets and the final `git mv` stay with A5a.
+
 ## 5. Update check retargeting
 
 - Brain: `UpdateChecker(owner: "danieljustus", repo: "symaira-brain")` (`SymBrainApp.swift:89`) with prefs under `com.symaira.brain`, installing through

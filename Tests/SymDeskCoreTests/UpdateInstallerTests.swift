@@ -4,6 +4,8 @@ import XCTest
 private final class FakeProcessRunner: UpdateProcessRunner, @unchecked Sendable {
     var dittoStatus: Int32 = 0
     var verifyStatus: Int32 = 0
+    /// Exit status of the `codesign --verify -R <requirement>` publisher check.
+    var requirementStatus: Int32 = 0
     var teamIdentifierOutput = "TeamIdentifier=ABCDE12345"
     var calls: [[String]] = []
 
@@ -20,6 +22,9 @@ private final class FakeProcessRunner: UpdateProcessRunner, @unchecked Sendable 
         }
 
         if launchPath == "/usr/bin/codesign" {
+            if arguments.contains("-R") {
+                return (requirementStatus, requirementStatus == 0 ? "satisfies its Designated Requirement" : "failed requirement")
+            }
             if arguments.contains("--verify") {
                 return (verifyStatus, verifyStatus == 0 ? "valid" : "invalid signature")
             }
@@ -287,5 +292,89 @@ final class UpdateInstallerTests: XCTestCase {
         XCTAssertNil(UpdateInstaller.parseTeamIdentifier(from: "TeamIdentifier=not set"))
         XCTAssertEqual(UpdateInstaller.parseTeamIdentifier(from: "Executable=/x\nTeamIdentifier=ABCDE12345\n"), "ABCDE12345")
         XCTAssertNil(UpdateInstaller.parseTeamIdentifier(from: "no such line"))
+    }
+
+    // MARK: - Publisher requirement (A2.5)
+
+    /// A Team ID read from `codesign -dvv` is the certificate's OU text; a
+    /// self-made certificate can carry any OU. With an expected team the new
+    /// app must also satisfy a requirement anchored in Apple's root.
+    func testPublisherRequirementFailureAbortsWithoutSwap() async {
+        let fileSystem = FakeFileSystem()
+        let processRunner = FakeProcessRunner()
+        processRunner.requirementStatus = 3
+        let relauncher = FakeRelauncher()
+
+        do {
+            try await UpdateInstaller.performInstall(
+                downloadURL: downloadURL,
+                installedAppURL: installedAppURL,
+                expectedTeamIdentifier: "ABCDE12345",
+                fileSystem: fileSystem,
+                processRunner: processRunner,
+                downloader: FakeDownloader(),
+                relauncher: relauncher
+            )
+            XCTFail("expected teamIdentifierMismatch error")
+        } catch UpdateInstallError.teamIdentifierMismatch {
+            XCTAssertTrue(fileSystem.moves.isEmpty, "must not touch the installed app")
+            XCTAssertNil(relauncher.relaunched)
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
+    func testRequirementNamesAnAppleAnchorAndTheExpectedTeam() async throws {
+        let processRunner = FakeProcessRunner()
+        try await UpdateInstaller.performInstall(
+            downloadURL: downloadURL,
+            installedAppURL: installedAppURL,
+            expectedTeamIdentifier: "ABCDE12345",
+            fileSystem: FakeFileSystem(),
+            processRunner: processRunner,
+            downloader: FakeDownloader(),
+            relauncher: FakeRelauncher()
+        )
+        let call = try XCTUnwrap(processRunner.calls.first { $0.contains("-R") })
+        let requirement = try XCTUnwrap(call.drop { $0 != "-R" }.dropFirst().first)
+        XCTAssertEqual(requirement, "=anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"")
+        XCTAssertTrue(call.contains("--verify"))
+    }
+
+    func testMalformedExpectedTeamIsRefusedBeforeAnythingIsRun() async {
+        for team in ["abcde12345", "ABCDE1234", "ABCDE123456", "ABCDE\" or 1=1", "", "ABCDE 2345"] {
+            let processRunner = FakeProcessRunner()
+            let fileSystem = FakeFileSystem()
+            do {
+                try await UpdateInstaller.performInstall(
+                    downloadURL: downloadURL,
+                    installedAppURL: installedAppURL,
+                    expectedTeamIdentifier: team,
+                    fileSystem: fileSystem,
+                    processRunner: processRunner,
+                    downloader: FakeDownloader(),
+                    relauncher: FakeRelauncher()
+                )
+                XCTFail("'\(team)' must be refused")
+            } catch UpdateInstallError.teamIdentifierMismatch {
+                XCTAssertTrue(fileSystem.moves.isEmpty, team)
+            } catch {
+                XCTFail("unexpected error for '\(team)': \(error)")
+            }
+        }
+    }
+
+    func testNoExpectedTeamRunsNoRequirementCheck() async throws {
+        let processRunner = FakeProcessRunner()
+        try await UpdateInstaller.performInstall(
+            downloadURL: downloadURL,
+            installedAppURL: installedAppURL,
+            expectedTeamIdentifier: nil,
+            fileSystem: FakeFileSystem(),
+            processRunner: processRunner,
+            downloader: FakeDownloader(),
+            relauncher: FakeRelauncher()
+        )
+        XCTAssertFalse(processRunner.calls.contains { $0.contains("-R") })
     }
 }

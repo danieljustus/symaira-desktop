@@ -175,6 +175,11 @@ public final class UpdateInstaller: ObservableObject {
         return nil
     }
 
+    /// Ten upper-case letters or digits, nothing else.
+    nonisolated public static func isTeamIdentifier(_ text: String) -> Bool {
+        text.utf8.count == 10 && text.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) }
+    }
+
     nonisolated static func isTranslocated(appPath: String) -> Bool {
         appPath.contains("/AppTranslocation/")
     }
@@ -233,6 +238,25 @@ public final class UpdateInstaller: ObservableObject {
         if let expectedTeamIdentifier {
             let infoResult = try processRunner.run("/usr/bin/codesign", ["-dvv", extractedApp.path])
             guard parseTeamIdentifier(from: infoResult.output) == expectedTeamIdentifier else {
+                throw UpdateInstallError.teamIdentifierMismatch
+            }
+            // `TeamIdentifier` is the certificate's OU text, which a self-made
+            // certificate can set to anything. Also require a chain to Apple's
+            // root (Developer ID and Apple Development certificates both
+            // qualify) with that OU. The team text is interpolated into the
+            // requirement, so only a real Team ID shape is accepted.
+            guard isTeamIdentifier(expectedTeamIdentifier) else {
+                throw UpdateInstallError.teamIdentifierMismatch
+            }
+            let requirementResult = try processRunner.run(
+                "/usr/bin/codesign",
+                [
+                    "--verify", "--strict", "--deep", "-R",
+                    "=anchor apple generic and certificate leaf[subject.OU] = \"\(expectedTeamIdentifier)\"",
+                    extractedApp.path,
+                ]
+            )
+            guard requirementResult.status == 0 else {
                 throw UpdateInstallError.teamIdentifierMismatch
             }
         }

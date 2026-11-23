@@ -27,13 +27,9 @@
 mod harness;
 use harness::*;
 
-use std::{
-    io::{Read, Write},
-    net::TcpStream,
-    path::Path,
-    process::Stdio,
-    time::Duration,
-};
+use std::{io::Read, path::Path, process::Stdio, time::Duration};
+#[cfg(feature = "embedded-memory")]
+use std::{io::Write, net::TcpStream};
 
 // ---------------------------------------------------------------------------
 // module off
@@ -189,6 +185,7 @@ fn a_wrong_typed_memory_option_is_skipped_and_never_turns_the_module_on() {
 // module on
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn module_on_answers_the_memory_routes_with_the_memory_owners_own_authentication() {
     let root = scratch("on");
@@ -272,6 +269,7 @@ fn module_on_answers_the_memory_routes_with_the_memory_owners_own_authentication
     assert_eq!(server.terminate(), Some(0));
 }
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn without_a_configured_secret_the_owner_creates_and_persists_its_own() {
     // `symbrain memory serve`'s secret chain: no `JWT_SECRET_KEY`, so the
@@ -317,6 +315,7 @@ fn without_a_configured_secret_the_owner_creates_and_persists_its_own() {
     assert_eq!(again.terminate(), Some(0));
 }
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn desktop_credentials_are_refused_by_the_memory_owner() {
     let root = scratch("neg-desktop");
@@ -357,6 +356,7 @@ fn desktop_credentials_are_refused_by_the_memory_owner() {
     }
 }
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn memory_jwts_are_no_desktop_credential() {
     let root = scratch("neg-memory");
@@ -391,6 +391,7 @@ fn memory_jwts_are_no_desktop_credential() {
     assert_eq!(server.terminate(), Some(0));
 }
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn the_memory_owner_keeps_its_loopback_host_guard() {
     let root = scratch("host");
@@ -418,6 +419,7 @@ fn the_memory_owner_keeps_its_loopback_host_guard() {
 
 /// `symbrain memory sync --remote <mount> --token <JWT>` in a fresh root;
 /// (exit code, stdout, stderr).
+#[cfg(feature = "embedded-memory")]
 fn sync_from(
     client_root: &Path,
     port: u16,
@@ -447,6 +449,7 @@ fn sync_from(
     )
 }
 
+#[cfg(feature = "embedded-memory")]
 fn counter(report: &str, label: &str) -> u32 {
     report
         .lines()
@@ -457,6 +460,7 @@ fn counter(report: &str, label: &str) -> u32 {
         .unwrap()
 }
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn brains_sync_client_syncs_against_the_mount_which_has_no_public_status() {
     // Review I1: the sync client calls the three authenticated sync routes only
@@ -504,6 +508,7 @@ fn brains_sync_client_syncs_against_the_mount_which_has_no_public_status() {
 
 /// Paths that are none of the 13 memory routes but look like one: prefix
 /// extensions and subpaths, case variants, percent-encoding, separators.
+#[cfg(feature = "embedded-memory")]
 const LOOKALIKES: &[&str] = &[
     "/api/statusx",
     "/api/status/",
@@ -533,6 +538,7 @@ const LOOKALIKES: &[&str] = &[
 /// Dot-segment and double-slash spellings of a memory route. The server's
 /// router cleans them with a redirect (recorded behaviour) and sends nothing
 /// else; the cleaned path then enters through the gate like any request.
+#[cfg(feature = "embedded-memory")]
 const CLEANED: &[(&str, &str)] = &[
     ("/api/./status", "/api/status"),
     ("/api/v1/../status", "/api/status"),
@@ -542,10 +548,12 @@ const CLEANED: &[(&str, &str)] = &[
 ];
 
 /// What only the memory owner says.
+#[cfg(feature = "embedded-memory")]
 fn is_memory_answer(reply: &Reply) -> bool {
     reply.body.contains(r#""code":"#) || reply.body.contains("symaira-memory")
 }
 
+#[cfg(feature = "embedded-memory")]
 fn comparable(reply: &Reply) -> (u16, String, Vec<(String, String)>) {
     (
         reply.status,
@@ -554,6 +562,7 @@ fn comparable(reply: &Reply) -> (u16, String, Vec<(String, String)>) {
     )
 }
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn lookalike_paths_never_reach_the_memory_owner() {
     let root = scratch("routing-lookalike");
@@ -618,6 +627,7 @@ fn lookalike_paths_never_reach_the_memory_owner() {
     assert_eq!(server.terminate(), Some(0));
 }
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn head_never_returns_data_or_skips_authentication() {
     let root = scratch("routing-head");
@@ -646,6 +656,7 @@ fn head_never_returns_data_or_skips_authentication() {
 }
 
 /// The rows of the memory database (ids and contents), for "nothing written".
+#[cfg(feature = "embedded-memory")]
 fn memory_rows(root: &Path) -> Vec<String> {
     let connection = rusqlite::Connection::open_with_flags(
         memory_db(root),
@@ -662,6 +673,7 @@ fn memory_rows(root: &Path) -> Vec<String> {
         .unwrap()
 }
 
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn a_method_never_becomes_another_through_head_options_or_override_headers() {
     let root = scratch("routing-methods");
@@ -909,6 +921,25 @@ fn a_non_loopback_listener_without_the_module_is_unchanged() {
     assert_eq!(server.terminate(), Some(0));
 }
 
+#[cfg(not(feature = "embedded-memory"))]
+#[test]
+fn requesting_memory_without_the_feature_refuses_startup_without_writing_state() {
+    let root = scratch("missing-memory-feature");
+    let file = root.join("options.json");
+    std::fs::write(&file, r#"{"memory_enabled":true}"#).unwrap();
+    let option = format!("--internal-ha-options={}", file.display());
+    let needle = "this build has no embedded memory; --memory is not available";
+    refused(&root, &["--memory", "--listen", "127.0.0.1:0"], &[], needle);
+    refused(
+        &root,
+        &["--listen", "127.0.0.1:0"],
+        &[("SYMDESK_SERVE_MEMORY", "1")],
+        needle,
+    );
+    refused(&root, &[&option, "--listen", "127.0.0.1:0"], &[], needle);
+}
+
+#[cfg(feature = "embedded-memory")]
 #[test]
 fn a_loopback_name_and_an_ipv6_loopback_are_accepted() {
     for (listen, name) in [("localhost:0", "localhost"), ("[::1]:0", "[::1]")] {

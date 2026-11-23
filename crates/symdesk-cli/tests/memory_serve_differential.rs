@@ -33,6 +33,8 @@
 //! (see `support/memory_serve.rs::symbrain`). The seed is copied to a scratch
 //! directory before anything opens it: SQLite writes `-shm`/`-wal` sidecars next
 //! to a database it opens, and none may appear in the source tree.
+#![cfg(feature = "embedded-memory")]
+
 #[path = "support/memory_serve.rs"]
 mod harness;
 use harness::*;

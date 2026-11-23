@@ -18,6 +18,7 @@ private struct SettingsForm: View {
     @AppStorage(PreferenceKey.appearance) private var appearance: SymairaAppearance = .system
     @AppStorage(PreferenceKey.binaryPathOverride) private var binaryPathOverride = ""
     @StateObject private var vm: SettingsViewModel
+    @StateObject private var updateVM = BrainUpdateViewModel()
     @State private var pathDraft = ""
     @FocusState private var pathFocused: Bool
 
@@ -95,17 +96,17 @@ private struct SettingsForm: View {
         SymairaFormSection("Updates") {
             SymairaFormRow("Check on Launch", description: "Looks for a newer Symaira Brain release on GitHub when the app starts.") {
                 Toggle(isOn: Binding(
-                    get: { vm.autoPrefs.autoCheckEnabled },
-                    set: { vm.autoPrefs.autoCheckEnabled = $0 }
+                    get: { updateVM.autoPrefs.autoCheckEnabled },
+                    set: { updateVM.autoPrefs.autoCheckEnabled = $0 }
                 )) { EmptyView() }
                 .toggleStyle(.symairaSwitch)
                 .accessibilityLabel("Check on Launch")
             }
             SymairaFormDivider()
-            SymairaFormRow("Status", description: vm.updateInfo) {
+            SymairaFormRow("Status", description: updateVM.updateInfo) {
                 updateActions
             }
-            if case .installing(let progress) = vm.updateStatus {
+            if case .installing(let progress) = updateVM.updateStatus {
                 ProgressView(value: progress)
                     .progressViewStyle(SymairaProgressStyle())
                     .accessibilityLabel("Installing update")
@@ -116,16 +117,16 @@ private struct SettingsForm: View {
 
     @ViewBuilder
     private var updateActions: some View {
-        switch vm.updateStatus {
+        switch updateVM.updateStatus {
         case .available(let release):
             HStack(spacing: SymairaSpacing.medium) {
-                Button("Skip This Version") { vm.skipUpdate(release) }
+                Button("Skip This Version") { updateVM.skipUpdate(release) }
                     .symairaButtonStyle(.secondary)
-                Button("Install \(release.tagName)") { Task { await vm.installUpdate(release) } }
+                Button("Install \(release.tagName)") { Task { await updateVM.installUpdate(release) } }
                     .symairaButtonStyle(.primary)
             }
         case .readyToRelaunch:
-            Button("Relaunch to Update") { vm.relaunchAfterUpdate() }
+            Button("Relaunch to Update") { updateVM.relaunchAfterUpdate() }
                 .symairaButtonStyle(.primary)
         case .installing:
             Text("Installing…").symairaText(.secondary)
@@ -133,7 +134,7 @@ private struct SettingsForm: View {
             if vm.isLoading {
                 Text("Checking…").symairaText(.secondary)
             } else {
-                Button("Check for Updates") { Task { await vm.checkForUpdate() } }
+                Button("Check for Updates") { Task { await updateVM.checkForUpdate() } }
                     .symairaButtonStyle(.secondary)
             }
         }

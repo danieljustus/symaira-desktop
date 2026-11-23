@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		040764FBB788E34657CA2390 /* SkillsModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F7C5204E1ECB4231E64107 /* SkillsModelTests.swift */; };
 		05E20C88D508F172F8EA4DDD /* SymairaTheme in Frameworks */ = {isa = PBXBuildFile; productRef = E2F3DE448537FE8B9962E1BA /* SymairaTheme */; };
+		0993658AB389193F61EA1393 /* BrainUpdateViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFB0B6ECD3BBB68966B69AC2 /* BrainUpdateViewModel.swift */; };
 		0C920505646C039CBBD09B89 /* SymBrainMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADE8620519C362CBAF76358 /* SymBrainMobileApp.swift */; };
 		17388265342DF0FED40D14C6 /* VaultClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00315C0CA03EEE1EE29ABD08 /* VaultClient.swift */; };
 		18141272B97BC021477335EA /* SkillsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4DDCAA1296AD5FFC38A606F /* SkillsPage.swift */; };
@@ -180,6 +181,7 @@
 		FB065E219277083B0893A1D5 /* CredentialSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialSheets.swift; sourceTree = "<group>"; };
 		FB25C751770FF552A574E5CE /* MemoryClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryClient.swift; sourceTree = "<group>"; };
 		FB797B558BCC85838B09E52D /* ViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewModels.swift; sourceTree = "<group>"; };
+		FFB0B6ECD3BBB68966B69AC2 /* BrainUpdateViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainUpdateViewModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -224,6 +226,7 @@
 		0B42770C47510B18AC8F4005 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
+				FFB0B6ECD3BBB68966B69AC2 /* BrainUpdateViewModel.swift */,
 				B625B296E388E3B7980B305A /* SettingsView.swift */,
 			);
 			path = Settings;
@@ -669,6 +672,7 @@
 				D81EE7D94898A370F461D89A /* AppStatus.swift in Sources */,
 				E46708EDA658D5631C9910B2 /* BrainBinaryOverride.swift in Sources */,
 				6E806A69956CCB35203ADF81 /* BrainSettingsKeys.swift in Sources */,
+				0993658AB389193F61EA1393 /* BrainUpdateViewModel.swift in Sources */,
 				E883704FA2BE6D816550B49D /* BrainWorkspace.swift in Sources */,
 				E4553DB010C1ED985BA42905 /* CredentialEntries.swift in Sources */,
 				228D4C922C0AF0D1EFB767CA /* CredentialRequests.swift in Sources */,

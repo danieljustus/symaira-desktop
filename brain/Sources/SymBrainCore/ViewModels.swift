@@ -253,6 +253,17 @@ public final class SettingsViewModel: ObservableObject {
 
 // MARK: - SyncViewModel
 
+/// Where a sync would write, judged against the file system at the moment of
+/// asking: a remembered folder can be deleted or unmounted at any time.
+public enum SyncProjectStatus: Equatable, Sendable {
+    /// No folder was ever chosen. There is no default: the home folder and the
+    /// app's working directory are never assumed.
+    case notChosen
+    /// A folder was chosen but is no longer an existing directory.
+    case missing(String)
+    case ready(String)
+}
+
 @MainActor
 public final class SyncViewModel: ObservableObject {
     @Published public var syncSummary: SyncSummary?
@@ -263,24 +274,41 @@ public final class SyncViewModel: ObservableObject {
     /// user's choice under `brain.syncDryRun`.
     @Published public var dryRun = true
     @Published public var isBinaryNotFound = false
-    /// True between the user confirming a live (writing) sync and the next
-    /// `sync()`. A live sync needs its own confirmation every time: the flag
-    /// is used up by the run it allowed, and a change of the dry-run mode
-    /// voids it.
-    @Published public private(set) var liveSyncArmed = false
+    /// The folder the user chose for `symbrain sync --project`. `nil` until
+    /// they choose one; there is no default.
+    @Published public private(set) var projectDirectory: String?
+    /// The mode that produced `syncSummary`. The page labels a result with
+    /// this, not with the current switch, so a preview is never shown as
+    /// "Last Sync" after the switch moved on.
+    @Published public private(set) var summaryWasDryRun = true
+    /// The folder that produced `syncSummary`.
+    @Published public private(set) var summaryProjectDirectory: String?
+    /// The mode of the run in flight (meaningful while `isLoading`).
+    @Published public private(set) var runIsDryRun = true
+    /// True while a live (writing) sync runs. It is never cancelled and never
+    /// overlapped: nothing else starts, and the folder cannot change.
+    @Published public private(set) var isLiveRunning = false
+    /// The folder a live sync was confirmed for. A confirmation covers one
+    /// run in that folder only; it is used up by the run, voided by a mode
+    /// change, and useless after the folder changed.
+    @Published public private(set) var armedProject: String?
 
     private let client: SymBrainClient
+    /// Bumped for every started, cancelled or reset operation. A completion
+    /// whose token is no longer current is stale and touches nothing.
+    private var generation = 0
+    private var inFlight: Task<SyncSummary, Error>?
 
-    /// The directory handed to `symbrain sync --project`. Never the app's own
-    /// working directory.
-    public let projectDirectory: String
-
-    /// - Parameter projectDirectory: where the sync resolves its targets. The
-    ///   default is the user's home folder; the app's working directory (`/`
-    ///   when launched from Finder) is never used.
-    public init(client: SymBrainClient, projectDirectory: String = NSHomeDirectory()) {
+    /// - Parameter projectDirectory: the folder the sync resolves its targets
+    ///   in. `nil` means none chosen: no sync can start.
+    public init(client: SymBrainClient, projectDirectory: String? = nil) {
         self.client = client
-        self.projectDirectory = projectDirectory
+        self.projectDirectory = Self.normalized(projectDirectory)
+    }
+
+    /// True when a live sync was confirmed for the current folder.
+    public var liveSyncArmed: Bool {
+        armedProject != nil && armedProject == projectDirectory
     }
 
     /// True when pressing Sync may run without a confirmation alert: only a
@@ -289,24 +317,62 @@ public final class SyncViewModel: ObservableObject {
         dryRun
     }
 
+    public var projectStatus: SyncProjectStatus {
+        Self.status(of: projectDirectory)
+    }
+
+    /// True when a sync can start (a usable folder; nothing live is running).
+    public var canSync: Bool {
+        if case .ready = projectStatus { return !isLiveRunning }
+        return false
+    }
+
+    /// Existing directory, absolute path; checked at every call.
+    public nonisolated static func status(of path: String?) -> SyncProjectStatus {
+        guard let path = normalized(path) else { return .notChosen }
+        var isDirectory: ObjCBool = false
+        let exists = path.hasPrefix("/") && FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+        return exists && isDirectory.boolValue ? .ready(path) : .missing(path)
+    }
+
+    private nonisolated static func normalized(_ path: String?) -> String? {
+        guard let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    /// Chooses (or clears) the folder. Refused while a live sync runs, because
+    /// that sync is writing into the old one. A change cancels a running
+    /// preview, clears its result and voids a pending confirmation.
+    @discardableResult
+    public func selectProject(_ path: String?) -> Bool {
+        if isLiveRunning { return false }
+        let new = Self.normalized(path)
+        guard new != projectDirectory else { return true }
+        projectDirectory = new
+        armedProject = nil
+        cancelPreview()
+        return true
+    }
+
     /// Handles a Dry Run toggle change (#148). Entering dry-run mode
     /// refreshes the preview (safe — nothing is written). Leaving dry-run
     /// mode must NOT run a sync: it only clears the stale preview so
     /// results are shown as no longer current. Live syncs happen solely
     /// via Sync, after the confirmation. Either way a pending confirmation
-    /// is void.
+    /// is void. A running live sync is not touched by either.
     public func dryRunChanged(to newValue: Bool) async {
-        liveSyncArmed = false
+        armedProject = nil
         if newValue {
             await sync()
-        } else {
-            clearPreview()
+        } else if !isLiveRunning {
+            cancelPreview()
         }
     }
 
-    /// Records that the user confirmed the next live sync.
+    /// Records that the user confirmed the next live sync in the current
+    /// folder. Ignored without a usable folder.
     public func confirmLiveSync() {
-        liveSyncArmed = true
+        if case .ready(let project) = projectStatus { armedProject = project }
     }
 
     /// Clears the stale preview without touching the filesystem (#148).
@@ -317,35 +383,78 @@ public final class SyncViewModel: ObservableObject {
         isBinaryNotFound = false
     }
 
+    /// Cancels a running preview (its completion becomes stale) and clears
+    /// the shown result. Never reached while a live sync runs.
+    private func cancelPreview() {
+        generation += 1
+        inFlight?.cancel()
+        inFlight = nil
+        isLoading = false
+        clearPreview()
+    }
+
     /// Resolves a reported target path for display. The CLI reports paths
     /// under the project directory it was given; a relative one is resolved
-    /// against `projectDirectory` so the UI shows the real absolute target.
+    /// against the folder that run used so the UI shows the real absolute
+    /// target.
     public func displayPath(for target: SyncTargetStatus) -> String {
         if target.path.hasPrefix("/") {
             return target.path
         }
-        return URL(fileURLWithPath: projectDirectory)
+        guard let base = summaryProjectDirectory ?? projectDirectory else { return target.path }
+        return URL(fileURLWithPath: base)
             .appendingPathComponent(target.path)
             .standardizedFileURL
             .path
     }
 
-    /// Runs the sync in the current mode. A live run (dry run off) is refused
-    /// unless `confirmLiveSync()` was called since the last run.
+    /// Runs the sync in the current mode, in the chosen folder.
+    ///
+    /// - A live run (dry run off) is refused unless `confirmLiveSync()` was
+    ///   called for this folder since the last run.
+    /// - Nothing starts without an existing chosen folder (checked now).
+    /// - Syncs are serialized: a live run is never overlapped or cancelled
+    ///   (a request during it is refused); a newer preview or live request
+    ///   cancels a running preview, and the older one's completion is
+    ///   ignored.
     public func sync() async {
-        if !dryRun {
-            guard liveSyncArmed else { return }
-            liveSyncArmed = false
+        let dry = dryRun
+        if isLiveRunning {
+            armedProject = nil
+            return
         }
+        if !dry {
+            guard liveSyncArmed else { return }
+            armedProject = nil
+        }
+        guard case .ready(let project) = projectStatus else { return }
+
+        generation += 1
+        let token = generation
+        inFlight?.cancel()
+        runIsDryRun = dry
+        isLiveRunning = !dry
         isLoading = true
         errorMessage = nil
         errorDetail = nil
         isBinaryNotFound = false
-        defer { isLoading = false }
 
-        do {
-            syncSummary = try await client.sync(dryRun: dryRun, projectDirectory: projectDirectory)
-        } catch {
+        let client = self.client
+        let task = Task { try await client.sync(dryRun: dry, projectDirectory: project) }
+        inFlight = task
+        let outcome = await task.result
+        // A newer request or a reset took over: this result is stale.
+        guard token == generation else { return }
+        inFlight = nil
+        isLoading = false
+        isLiveRunning = false
+
+        switch outcome {
+        case .success(let summary):
+            syncSummary = summary
+            summaryWasDryRun = dry
+            summaryProjectDirectory = project
+        case .failure(let error):
             let friendly = formatError(error)
             errorMessage = friendly.message
             errorDetail = friendly.detail

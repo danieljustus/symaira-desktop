@@ -150,7 +150,7 @@ struct SymDeskApp: App {
             if let destination {
                 SymairaCommands(destinations: DeskDestination.commandEntries, selection: destination.binding)
             }
-            // ⌘1 to ⌘4 while Agents is selected (the Workspace publishes its own list).
+            // ⌘1 to ⌘6 while Agents is selected (the Workspace publishes its own list).
             if let agentsDestination {
                 SymairaCommands(destinations: AgentsDestination.commandEntries, selection: agentsDestination.binding)
             }

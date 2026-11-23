@@ -92,15 +92,15 @@ extension HarnessesPage {
     @ViewBuilder
     var syncResults: some View {
         if sync.isLoading {
-            SymairaLoadingState(sync.dryRun ? "Previewing sync…" : "Syncing harnesses…")
+            SymairaLoadingState(sync.runIsDryRun ? "Previewing sync…" : "Syncing harnesses…")
         } else if let error = sync.errorMessage {
             SymairaNotice(title: "Sync Failed", message: [error, sync.errorDetail].compactMap { $0 }.joined(separator: "\n"), tone: .critical)
         } else if let summary = sync.syncSummary {
             SymairaFormSection(
-                sync.dryRun ? "Sync Preview" : "Last Sync",
-                footer: sync.dryRun
-                    ? "Nothing was written. Instruction files are resolved under \(sync.projectDirectory)."
-                    : "Instruction files were written under \(sync.projectDirectory)."
+                sync.summaryWasDryRun ? "Sync Preview" : "Last Sync",
+                footer: sync.summaryWasDryRun
+                    ? "Nothing was written. Instruction files are resolved under \(sync.summaryProjectDirectory ?? "the sync folder")."
+                    : "Instruction files were written under \(sync.summaryProjectDirectory ?? "the sync folder")."
             ) {
                 if summary.targets.isEmpty {
                     SymairaFormRow("No Targets", description: "No harness takes instruction files from this sync.")

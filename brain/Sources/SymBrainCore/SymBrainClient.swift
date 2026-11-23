@@ -15,6 +15,11 @@ public struct SymBrainClient: Sendable {
     /// Directories of the host bundle that `BinaryLocator` searches first:
     /// `Contents/Resources`, then the executable directory.
     private let bundleDirectories: [String]
+    /// Environment entries merged over the child's inherited environment for
+    /// every `symbrain` call this client makes. Empty in the apps; tests set
+    /// an isolated `HOME`/`CFFIXED_USER_HOME` and XDG folders so that even a
+    /// binary that does run can only reach throw-away folders.
+    public let childEnvironment: [String: String]
 
     public init(
         userOverride: URL? = nil,
@@ -26,9 +31,11 @@ public struct SymBrainClient: Sendable {
         ],
         runner: CLIRunner = CLIRunner(),
         bundle: Bundle? = Bundle.main,
-        home: String = NSHomeDirectory()
+        home: String = NSHomeDirectory(),
+        environment: [String: String] = [:]
     ) {
         self.runner = runner
+        self.childEnvironment = environment
         self.bundleDirectories = [
             bundle?.resourceURL?.path,
             bundle?.executableURL?.deletingLastPathComponent().path,
@@ -129,7 +136,7 @@ public struct SymBrainClient: Sendable {
         guard let binary = resolveBinary() else {
             throw CLIRunnerError.binaryNotFound(tool: "symbrain")
         }
-        let result = try await runner.run(binary, arguments: ["init"])
+        let result = try await runner.run(binary, arguments: ["init"], environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -146,7 +153,8 @@ public struct SymBrainClient: Sendable {
         return try await runner.runDecoding(
             VersionInfo.self,
             executable: binary,
-            arguments: ["version", "--json"]
+            arguments: ["version", "--json"],
+            environment: childEnvironment
         )
     }
 
@@ -160,7 +168,8 @@ public struct SymBrainClient: Sendable {
         return try await runner.runDecoding(
             BrainDoctorReport.self,
             executable: binary,
-            arguments: ["doctor", "--json"]
+            arguments: ["doctor", "--json"],
+            environment: childEnvironment
         )
     }
 
@@ -174,7 +183,8 @@ public struct SymBrainClient: Sendable {
         return try await runner.runDecoding(
             [ProfileSummary].self,
             executable: binary,
-            arguments: ["profile", "list", "--json"]
+            arguments: ["profile", "list", "--json"],
+            environment: childEnvironment
         )
     }
 
@@ -188,7 +198,8 @@ public struct SymBrainClient: Sendable {
         return try await runner.runDecoding(
             ProfileDetail.self,
             executable: binary,
-            arguments: ["profile", "show", name, "--json"]
+            arguments: ["profile", "show", name, "--json"],
+            environment: childEnvironment
         )
     }
 
@@ -203,7 +214,7 @@ public struct SymBrainClient: Sendable {
         if let template {
             args += ["--from", template]
         }
-        let result = try await runner.run(binary, arguments: args)
+        let result = try await runner.run(binary, arguments: args, environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -215,7 +226,7 @@ public struct SymBrainClient: Sendable {
         guard let binary = resolveBinary() else {
             throw CLIRunnerError.binaryNotFound(tool: "symbrain")
         }
-        let result = try await runner.run(binary, arguments: ["profile", "remove", name, "--force"])
+        let result = try await runner.run(binary, arguments: ["profile", "remove", name, "--force"], environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -231,7 +242,7 @@ public struct SymBrainClient: Sendable {
         }
         var args = ["install", "--harness", harness, "--profile", profile]
         if dryRun { args.append("--dry-run") }
-        let result = try await runner.run(binary, arguments: args)
+        let result = try await runner.run(binary, arguments: args, environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -245,7 +256,7 @@ public struct SymBrainClient: Sendable {
         }
         var args = ["uninstall", "--harness", harness]
         if dryRun { args.append("--dry-run") }
-        let result = try await runner.run(binary, arguments: args)
+        let result = try await runner.run(binary, arguments: args, environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -263,6 +274,15 @@ public struct SymBrainClient: Sendable {
     /// (`brain/rust/symbrain-cli/src/sync_cli.rs:118,238`). A GUI app's own
     /// working directory is arbitrary (`/` when launched from Finder), so the
     /// directory is a required argument here and is always passed explicitly.
+    ///
+    /// Known gap (A2.4-fix I2): the child still inherits the app's working
+    /// directory, because `CLIRunner` (CoreKit 0.23.0, `CLIRunner.swift:273-296`)
+    /// has no working-directory parameter, and the CLI reads the skills
+    /// disabled-target file `.symskills.toml` from its working directory
+    /// (`skills_cli.rs:78-85`, `skills_cli/env.rs:56-67`) with no override.
+    /// Passing `--project` therefore does not make the skills half
+    /// independent of the cwd; that needs a CoreKit change (see
+    /// `docs/one-app/screens.md`, Harnesses).
     public func sync(dryRun: Bool, projectDirectory: String) async throws -> SyncSummary {
         guard let binary = resolveBinary() else {
             throw CLIRunnerError.binaryNotFound(tool: "symbrain")
@@ -273,7 +293,8 @@ public struct SymBrainClient: Sendable {
         return try await runner.runDecoding(
             SyncSummary.self,
             executable: binary,
-            arguments: args
+            arguments: args,
+            environment: childEnvironment
         )
     }
 }

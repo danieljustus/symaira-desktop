@@ -39,8 +39,11 @@ struct ProfilesPage: View {
                     SymairaPageEmpty(
                         icon: .shieldCheck,
                         title: "No Profiles",
-                        message: "A profile decides which state cores a harness can reach. Use New Profile to create one."
-                    )
+                        message: "A profile decides which state cores a harness can reach. Create one to connect a harness."
+                    ) {
+                        Button(action: { showNewProfile = true }) { Label("New Profile", symairaIcon: .add) }
+                            .symairaButtonStyle(.primary)
+                    }
                 } else {
                     VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
                         ForEach(profiles) { profile in

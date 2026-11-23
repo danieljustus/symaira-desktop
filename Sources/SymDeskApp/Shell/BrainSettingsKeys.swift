@@ -19,8 +19,29 @@ enum AgentsPreferenceKey {
     /// setting never carries over from the old app.
     static let syncDryRun = "brain.syncDryRun"
 
+    /// Harnesses ▸ Sync Folder: the folder the user chose for `symbrain sync
+    /// --project`. Absent or empty means none was chosen, and then no sync
+    /// (dry run or live) runs: there is no default (A2.4-fix I1). The folder is
+    /// checked again on every use, because it can vanish.
+    static let syncProjectDirectory = "brain.syncProjectDirectory"
+
     /// The persisted Dry Run choice. Only a stored `false` turns it off.
     static func isSyncDryRun(in defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: syncDryRun) as? Bool ?? true
+    }
+
+    /// The remembered sync folder, or `nil` when none was chosen. Not checked
+    /// against the file system here; `SyncViewModel.status(of:)` does that.
+    static func storedSyncProjectDirectory(in defaults: UserDefaults = .standard) -> String? {
+        guard let path = defaults.string(forKey: syncProjectDirectory), !path.isEmpty else { return nil }
+        return path
+    }
+
+    static func setSyncProjectDirectory(_ path: String?, in defaults: UserDefaults = .standard) {
+        if let path, !path.isEmpty {
+            defaults.set(path, forKey: syncProjectDirectory)
+        } else {
+            defaults.removeObject(forKey: syncProjectDirectory)
+        }
     }
 }

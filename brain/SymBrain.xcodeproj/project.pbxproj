@@ -11,6 +11,7 @@
 		05E20C88D508F172F8EA4DDD /* SymairaTheme in Frameworks */ = {isa = PBXBuildFile; productRef = E2F3DE448537FE8B9962E1BA /* SymairaTheme */; };
 		0993658AB389193F61EA1393 /* BrainUpdateViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFB0B6ECD3BBB68966B69AC2 /* BrainUpdateViewModel.swift */; };
 		0C920505646C039CBBD09B89 /* SymBrainMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADE8620519C362CBAF76358 /* SymBrainMobileApp.swift */; };
+		0EB255AEBF101B95F682A2F1 /* SyncFolderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C31DBE1380F4246B7A199F30 /* SyncFolderPicker.swift */; };
 		17388265342DF0FED40D14C6 /* VaultClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00315C0CA03EEE1EE29ABD08 /* VaultClient.swift */; };
 		18141272B97BC021477335EA /* SkillsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4DDCAA1296AD5FFC38A606F /* SkillsPage.swift */; };
 		1876D0749F97752B05EED258 /* SymairaCLIRunner in Frameworks */ = {isa = PBXBuildFile; productRef = 22DDC1B7D47B712C3444DF4D /* SymairaCLIRunner */; };
@@ -154,6 +155,7 @@
 		BF1B5B08039B41550F03B223 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		C171C21BAFD3C232CE72CCC0 /* TestTemporaryDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTemporaryDirectory.swift; sourceTree = "<group>"; };
 		C1C08EA416047E1AE65072FA /* ModuleModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleModelTests.swift; sourceTree = "<group>"; };
+		C31DBE1380F4246B7A199F30 /* SyncFolderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncFolderPicker.swift; sourceTree = "<group>"; };
 		C3499791531FB8BFE8C3EBD6 /* SkillsSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsSections.swift; sourceTree = "<group>"; };
 		C4F6AD66B2E1974D890C256E /* libSymBrainCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libSymBrainCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		C8350EE15A6E610604AC75A5 /* ProfilesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesPage.swift; sourceTree = "<group>"; };
@@ -405,6 +407,7 @@
 				CCF0904E6BD5A3C6F4E8E6E0 /* HarnessesPage.swift */,
 				77E5A9F53EAB3A22F60A60A4 /* HarnessPreviewSheet.swift */,
 				7821000E983981B623C94545 /* HarnessRows.swift */,
+				C31DBE1380F4246B7A199F30 /* SyncFolderPicker.swift */,
 			);
 			path = Harnesses;
 			sourceTree = "<group>";
@@ -702,6 +705,7 @@
 				18141272B97BC021477335EA /* SkillsPage.swift in Sources */,
 				A46FA5566D872761B924709B /* SkillsSections.swift in Sources */,
 				B872D82DD78AD55CAE76D798 /* SymBrainApp.swift in Sources */,
+				0EB255AEBF101B95F682A2F1 /* SyncFolderPicker.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

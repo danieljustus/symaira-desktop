@@ -7,16 +7,19 @@ import SymBrainCore
 /// Screen card — Destination: Agents ▸ Harnesses (2 of 6). Job: keep
 /// harnesses in sync; primary action Sync Harnesses (dry run by default).
 /// Data: `symbrain doctor` harness list, `symbrain profile list`, `symbrain
-/// sync` on demand only (never on open). States: loading harnesses, no
-/// harness detected, doctor error with Retry, sync error inline; the area
-/// adds unreachable. Writes: a live sync, an install over an existing config
-/// and an uninstall each need their alert with the verb in the button.
-/// Density: rows in cards. Platform: macOS; preference key
-/// `brain.syncDryRun` (`AgentsPreferenceKey`), default on.
+/// sync` on demand only (never on open), in a folder the user chose. States:
+/// loading harnesses, no harness detected, doctor error with Retry, sync
+/// error inline, no sync folder chosen or the folder missing (sync disabled,
+/// explained); the area adds unreachable. Writes: a live sync, an install
+/// over an existing config and an uninstall each need their alert with the
+/// verb in the button. Density: rows in cards. Platform: macOS; preference
+/// keys `brain.syncDryRun` (default on) and `brain.syncProjectDirectory`
+/// (no default) in `AgentsPreferenceKey`.
 struct HarnessesPage: View {
     let client: SymBrainClient
 
-    @AppStorage(AgentsPreferenceKey.syncDryRun) private var dryRun = true
+    @AppStorage private var dryRun: Bool
+    @AppStorage private var storedProject: String
     @StateObject var vm: HarnessesViewModel
     @StateObject var sync: SyncViewModel
 
@@ -25,12 +28,21 @@ struct HarnessesPage: View {
     @State var pendingInstall: PendingInstall?
     @State var pendingUninstall: HarnessStatus?
     @State private var confirmLiveSync = false
+    /// Bumped when the app becomes active, so a folder that vanished while
+    /// the app was in the background is noticed (the status is read from the
+    /// file system on every evaluation).
+    @State private var folderCheck = 0
 
-    init(client: SymBrainClient) {
+    /// - Parameter defaults: where the page keeps its two preferences. The app
+    ///   uses the standard domain; a test passes an isolated one.
+    init(client: SymBrainClient, defaults: UserDefaults = .standard) {
         self.client = client
+        _dryRun = AppStorage(wrappedValue: true, AgentsPreferenceKey.syncDryRun, store: defaults)
+        _storedProject = AppStorage(wrappedValue: "", AgentsPreferenceKey.syncProjectDirectory, store: defaults)
         _vm = StateObject(wrappedValue: HarnessesViewModel(client: client))
-        let syncModel = SyncViewModel(client: client)
-        syncModel.dryRun = AgentsPreferenceKey.isSyncDryRun()
+        let syncModel = SyncViewModel(
+            client: client, projectDirectory: AgentsPreferenceKey.storedSyncProjectDirectory(in: defaults))
+        syncModel.dryRun = AgentsPreferenceKey.isSyncDryRun(in: defaults)
         _sync = StateObject(wrappedValue: syncModel)
     }
 
@@ -42,6 +54,7 @@ struct HarnessesPage: View {
         ) {
             Toggle("Dry Run", isOn: $dryRun)
                 .toggleStyle(.symairaSwitch)
+                .disabled(sync.isLiveRunning)
                 .help("Preview what a sync would write without writing it")
             Spacer()
             Button(action: refresh) { Label("Refresh", symairaIcon: .refresh) }
@@ -49,10 +62,14 @@ struct HarnessesPage: View {
                 .disabled(vm.isLoading)
             Button(action: startSync) { Label("Sync Harnesses", symairaIcon: .sync) }
                 .symairaButtonStyle(.primary)
-                .disabled(sync.isLoading)
+                .disabled(!canStartSync)
+                .help(canStartSync ? "Sync harnesses in \(sync.projectDirectory ?? "")" : syncDisabledReason)
         } content: {
-            SymairaPageState(state: pageState, loading: "Loading harnesses…", retry: refresh) { harnesses in
-                loaded(harnesses)
+            VStack(alignment: .leading, spacing: SymairaSpacing.large) {
+                syncFolderSection
+                SymairaPageState(state: pageState, loading: "Loading harnesses…", retry: refresh) { harnesses in
+                    loaded(harnesses)
+                }
             }
         }
         .task {
@@ -60,7 +77,13 @@ struct HarnessesPage: View {
             hasLoaded = true
         }
         .pageRefresh(refresh)
-        .pagePrimaryAction(PageAction("Sync Harnesses", isEnabled: !sync.isLoading, perform: startSync))
+        .pagePrimaryAction(PageAction("Sync Harnesses", isEnabled: canStartSync, perform: startSync))
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            folderCheck += 1
+        }
+        .onChange(of: storedProject) { _, value in
+            sync.selectProject(value)
+        }
         .onChange(of: dryRun) { _, value in
             sync.dryRun = value
             // Entering dry run refreshes the preview; leaving it only clears
@@ -102,7 +125,7 @@ struct HarnessesPage: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(HarnessInstallPolicy.liveSyncMessage(projectDirectory: sync.projectDirectory))
+            Text(HarnessInstallPolicy.liveSyncMessage(projectDirectory: sync.projectDirectory ?? ""))
         }
     }
 
@@ -118,12 +141,81 @@ struct HarnessesPage: View {
         Task { await vm.refresh() }
     }
 
+    /// A sync can start with an existing chosen folder and nothing running.
+    /// `folderCheck` only makes this re-evaluate after the app was active again.
+    private var canStartSync: Bool {
+        _ = folderCheck
+        return sync.canSync && !sync.isLoading
+    }
+
+    private var syncDisabledReason: String {
+        switch sync.projectStatus {
+        case .notChosen: "Choose a sync folder first"
+        case .missing: "The sync folder no longer exists; choose another"
+        case .ready: "A sync is running"
+        }
+    }
+
+    private func chooseFolder() {
+        guard !sync.isLiveRunning,
+            let path = SyncFolderPicker.choose(startingAt: sync.projectDirectory)
+        else { return }
+        // The stored value drives `selectProject` through `onChange`; the
+        // direct call keeps the model right when the value did not change.
+        if sync.selectProject(path) { storedProject = path }
+    }
+
     /// A preview runs at once; a live sync only ever starts from its alert.
     private func startSync() {
+        guard canStartSync else { return }
         if sync.canSyncImmediately {
             Task { await sync.sync() }
         } else {
             confirmLiveSync = true
+        }
+    }
+
+    // MARK: - Sync folder
+
+    /// Where Sync Harnesses writes. No default: nothing syncs, dry run
+    /// included, until the user chose an existing folder.
+    @ViewBuilder
+    private var syncFolderSection: some View {
+        let _ = folderCheck
+        let status = sync.projectStatus
+        VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
+            switch status {
+            case .notChosen:
+                SymairaNotice(
+                    title: "Choose a Sync Folder",
+                    message: "Sync Harnesses writes instruction files such as AGENTS.md and CLAUDE.md into one folder. Choose it to enable Dry Run and Sync.",
+                    tone: .warning
+                )
+            case .missing(let path):
+                SymairaNotice(
+                    title: "Sync Folder Not Found",
+                    message: "\(path) no longer exists. Choose another folder to enable Dry Run and Sync.",
+                    tone: .warning
+                )
+            case .ready:
+                EmptyView()
+            }
+            SymairaFormSection("Sync Folder", footer: "Dry Run previews and live syncs resolve their targets in this folder, never in the app's own working directory.") {
+                SymairaFormRow("Project Folder", description: folderDescription(status)) {
+                    Button(action: chooseFolder) { Text(status == .notChosen ? "Choose…" : "Change…") }
+                        .symairaButtonStyle(.secondary)
+                        .disabled(sync.isLiveRunning)
+                        .help(sync.isLiveRunning ? "A live sync is running in this folder" : "Choose the folder Sync Harnesses writes into")
+                }
+            }
+        }
+    }
+
+    private func folderDescription(_ status: SyncProjectStatus) -> String {
+        switch status {
+        case .notChosen: "No folder chosen"
+        case .missing(let path): "\(path) (not found)"
+        case .ready(let path): path
         }
     }
 
@@ -137,20 +229,20 @@ struct HarnessesPage: View {
             if !dryRun {
                 SymairaNotice(
                     title: "Live Sync Is On",
-                    message: "Sync Harnesses writes instruction files into \(sync.projectDirectory) after you confirm it. Dry Run stays off across launches until you turn it back on.",
+                    message: "Sync Harnesses writes instruction files into \(sync.projectDirectory ?? "the folder you choose") after you confirm it. Dry Run stays off across launches until you turn it back on.",
                     tone: .warning
                 )
             }
             if let result = vm.operationResult {
                 SymairaNotice(message: result, tone: .positive) { vm.operationResult = nil }
             }
-            if installable.isEmpty {
+            if harnesses.isEmpty {
                 SymairaPageEmpty(
                     icon: .terminal,
                     title: "No Harnesses Detected",
                     message: "Install a supported harness such as Claude Code, Codex or Cursor, then refresh."
                 )
-            } else {
+            } else if !installable.isEmpty {
                 SymairaFormSection("MCP Harnesses", footer: "Each harness reaches the state cores through the profile it was installed with.") {
                     ForEach(Array(installable.enumerated()), id: \.element.name) { index, harness in
                         if index > 0 { SymairaFormDivider() }

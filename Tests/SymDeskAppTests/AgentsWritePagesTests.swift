@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import SymBrainCore
 import SymairaCLIRunner
 import SymairaTheme
@@ -11,53 +13,69 @@ import XCTest
 /// What these tests pin:
 /// - the exact argv of install, uninstall, sync and profile remove,
 /// - dry run is the default, and the key is `brain.syncDryRun`,
-/// - a live sync, an install over an existing config and an uninstall cannot
-///   run without their confirmation path,
-/// - nothing writes and no sync runs when a page opens,
-/// - `symbrain sync` is always given an explicit `--project` directory and the
-///   app never passes on its own working directory (the CLI resolves its
-///   targets against it, `brain/rust/symbrain-cli/src/sync_cli.rs:118,238`),
+/// - at the policy and view-model layer: a live sync refuses to run without
+///   its confirmation, `HarnessInstallPolicy` decides which installs ask, and
+///   the confirmation verbs are fixed,
+/// - nothing writes and no sync runs when the page opens: through the view
+///   model, and through the mounted `HarnessesPage` (its `.task` runs),
+/// - `symbrain sync` is always given the explicit `--project` folder the user
+///   chose (no home default, A2.4-fix I1) and never the app's own working
+///   directory (the CLI resolves its targets against it,
+///   `brain/rust/symbrain-cli/src/sync_cli.rs:118,238`),
 /// - loading, empty, error and unreachable for both pages.
 ///
-/// Nothing here touches the user's home, real defaults or a real `symbrain`:
-/// the stubs and the "home" are temporary folders and the defaults are
-/// throw-away suites.
+/// What they do not cover: the alerts, the toolbar and ⌘N are not driven. That
+/// the page shows its alert before a live sync, and the install and uninstall
+/// alerts, is source inspection plus the policy tests, not a click-through; a
+/// running build is needed for that (see the A2.4-fix report).
+///
+/// Isolation (A2.4-fix I4): every test runs in an `IsolatedWorld`. The stub is
+/// the only binary the client can run (no bundle, PATH or Homebrew search), the
+/// child gets an isolated `HOME`/`CFFIXED_USER_HOME`, and preferences live in a
+/// defaults domain named by a path inside the world, not in the real
+/// `~/Library/Preferences`.
 @MainActor
 final class AgentsWritePagesTests: XCTestCase {
-    private var folders: [URL] = []
-    private var suites: [String] = []
+    private var world: IsolatedWorld!
 
-    override func tearDown() {
-        for folder in folders { try? FileManager.default.removeItem(at: folder) }
-        for name in suites { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
-        folders = []
-        suites = []
-        super.tearDown()
+    override func setUp() async throws {
+        try await super.setUp()
+        world = try IsolatedWorld()
+    }
+
+    override func tearDown() async throws {
+        world.cleanUp()
+        world = nil
+        try await super.tearDown()
     }
 
     // MARK: - Stubs
 
     private func makeFolder(_ name: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory
-            .appending(path: "agents-write-\(name)-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        folders.append(folder)
-        return folder
+        try world.folder(name)
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "agents-write-\(UUID().uuidString)"
-        suites.append(name)
-        return UserDefaults(suiteName: name)!
+        world.defaults()
     }
 
     private struct Stub {
         let binary: URL
         let log: URL
+        let envLog: URL
 
         /// One line per call: the arguments.
         var calls: [String] {
-            ((try? String(contentsOf: log, encoding: .utf8)) ?? "")
+            lines(log)
+        }
+
+        /// One line per call: `HOME|CFFIXED_USER_HOME|PWD` as the child saw them.
+        var environments: [String] {
+            lines(envLog)
+        }
+
+        private func lines(_ url: URL) -> [String] {
+            ((try? String(contentsOf: url, encoding: .utf8)) ?? "")
                 .split(separator: "\n").map(String.init)
         }
     }
@@ -88,18 +106,21 @@ final class AgentsWritePagesTests: XCTestCase {
     private func makeBrain(harnesses: [String] = [], profiles: String = profileJSON, failAll: Bool = false) throws -> Stub {
         let folder = try makeFolder("symbrain")
         let log = folder.appending(path: "calls.log")
+        let envLog = folder.appending(path: "env.log")
         let script = folder.appending(path: "symbrain")
         let body =
             failAll
             ? """
             #!/bin/sh
             echo "$*" >> '\(log.path)'
+            echo "$HOME|$CFFIXED_USER_HOME|$PWD" >> '\(envLog.path)'
             echo 'boom: the store is locked' >&2
             exit 1
             """
             : """
             #!/bin/sh
             echo "$*" >> '\(log.path)'
+            echo "$HOME|$CFFIXED_USER_HOME|$PWD" >> '\(envLog.path)'
             case "$1 $2" in
             "doctor --json") echo '\(Self.doctor(harnesses))' ;;
             "profile list") echo '\(profiles)' ;;
@@ -113,11 +134,12 @@ final class AgentsWritePagesTests: XCTestCase {
             """
         try body.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        return Stub(binary: script, log: log)
+        return Stub(binary: script, log: log, envLog: envLog)
     }
 
+    /// The isolated client: runs only the stub, in the isolated environment.
     private func client(_ stub: Stub?) -> SymBrainClient {
-        SymBrainClient(userOverride: stub?.binary, searchPATH: "", extraDirectories: [], bundle: nil)
+        world.client(stub: stub?.binary)
     }
 
     private func decodeHarness(_ json: String) throws -> HarnessStatus {
@@ -132,7 +154,10 @@ final class AgentsWritePagesTests: XCTestCase {
         XCTAssertEqual(AgentsPreferenceKey.syncDryRun, "brain.syncDryRun")
     }
 
-    func testDryRunIsOnByDefault() {
+    /// The helper the page reads at start-up and the one the Brain app shares.
+    /// Not the `@AppStorage` binding or a restart: this reads and writes a
+    /// suite directly.
+    func testTheDryRunHelperIsOnByDefaultAndKeepsAStoredLiveChoice() {
         let defaults = makeDefaults()
         XCTAssertTrue(AgentsPreferenceKey.isSyncDryRun(in: defaults))
         defaults.set(false, forKey: AgentsPreferenceKey.syncDryRun)
@@ -143,9 +168,21 @@ final class AgentsWritePagesTests: XCTestCase {
         XCTAssertTrue(AgentsPreferenceKey.isSyncDryRun(in: defaults), "anything but a stored false means dry run")
     }
 
+    func testTheSyncFolderKeyIsTheBrainKeyInTheDesktopDomain() {
+        XCTAssertEqual(AgentsPreferenceKey.syncProjectDirectory, "brain.syncProjectDirectory")
+        let defaults = makeDefaults()
+        XCTAssertNil(AgentsPreferenceKey.storedSyncProjectDirectory(in: defaults), "no default folder")
+        AgentsPreferenceKey.setSyncProjectDirectory("/some/folder", in: defaults)
+        XCTAssertEqual(AgentsPreferenceKey.storedSyncProjectDirectory(in: defaults), "/some/folder")
+        defaults.set("", forKey: AgentsPreferenceKey.syncProjectDirectory)
+        XCTAssertNil(AgentsPreferenceKey.storedSyncProjectDirectory(in: defaults), "empty means none")
+        AgentsPreferenceKey.setSyncProjectDirectory(nil, in: defaults)
+        XCTAssertNil(defaults.object(forKey: AgentsPreferenceKey.syncProjectDirectory))
+    }
+
     func testANewSyncModelStartsInDryRunAndRunsNothing() throws {
         let stub = try makeBrain()
-        let vm = SyncViewModel(client: client(stub))
+        let vm = SyncViewModel(client: client(stub), projectDirectory: try makeFolder("project").path)
         XCTAssertTrue(vm.dryRun)
         XCTAssertTrue(vm.canSyncImmediately)
         XCTAssertEqual(stub.calls, [], "creating the model starts no process")
@@ -155,7 +192,7 @@ final class AgentsWritePagesTests: XCTestCase {
 
     func testADryRunSyncPassesTheExplicitProjectDirectory() async throws {
         let stub = try makeBrain()
-        let home = try makeFolder("home")
+        let home = try makeFolder("project")
         let vm = SyncViewModel(client: client(stub), projectDirectory: home.path)
         await vm.sync()
         XCTAssertEqual(stub.calls, ["sync --json --dry-run --project \(home.path)"])
@@ -163,22 +200,23 @@ final class AgentsWritePagesTests: XCTestCase {
         XCTAssertNil(vm.errorMessage)
     }
 
-    func testTheDefaultProjectDirectoryIsTheHomeFolderNotTheWorkingDirectory() throws {
+    func testThereIsNoDefaultFolderAndNothingRunsWithoutOne() async throws {
         let stub = try makeBrain()
         let vm = SyncViewModel(client: client(stub))
-        XCTAssertEqual(vm.projectDirectory, NSHomeDirectory())
-        // A Finder-launched app starts in "/"; the process directory is never the answer.
-        let elsewhere = try makeFolder("cwd")
-        let saved = FileManager.default.currentDirectoryPath
-        XCTAssertTrue(FileManager.default.changeCurrentDirectoryPath(elsewhere.path))
-        defer { _ = FileManager.default.changeCurrentDirectoryPath(saved) }
-        XCTAssertEqual(SyncViewModel(client: client(stub)).projectDirectory, NSHomeDirectory())
-        XCTAssertNotEqual(vm.projectDirectory, FileManager.default.currentDirectoryPath)
+        XCTAssertNil(vm.projectDirectory)
+        XCTAssertNotEqual(vm.projectDirectory, NSHomeDirectory())
+        XCTAssertEqual(vm.projectStatus, .notChosen)
+        XCTAssertFalse(vm.canSync)
+        await vm.sync()
+        vm.dryRun = false
+        vm.confirmLiveSync()
+        await vm.sync()
+        XCTAssertEqual(stub.calls, [], "neither a dry run nor a live sync starts without a chosen folder")
     }
 
     func testTheWorkingDirectoryOfTheAppNeverReachesTheCLI() async throws {
         let stub = try makeBrain()
-        let home = try makeFolder("home")
+        let home = try makeFolder("project")
         let elsewhere = try makeFolder("cwd")
         let saved = FileManager.default.currentDirectoryPath
         XCTAssertTrue(FileManager.default.changeCurrentDirectoryPath(elsewhere.path))
@@ -190,7 +228,9 @@ final class AgentsWritePagesTests: XCTestCase {
         XCTAssertTrue(call.hasSuffix("--project \(home.path)"), call)
     }
 
-    func testNoAppSourceReadsItsOwnWorkingDirectory() throws {
+    /// Structural only: it greps for two names. It cannot see what the CLI does
+    /// with the working directory it inherits (see the known-gap test below).
+    func testNoAppSourceNamesTheProcessWorkingDirectoryAPI() throws {
         let repo = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         for relative in ["Sources/SymDeskApp/Agents", "brain/Sources/SymBrainCore/ViewModels.swift",
@@ -210,6 +250,23 @@ final class AgentsWritePagesTests: XCTestCase {
         }
     }
 
+    /// Known gap, A2.4-fix I2: `CLIRunner` (CoreKit 0.23.0) has no working
+    /// directory parameter, so the child inherits the app's. `--project` fixes
+    /// the instruction files, not the skills half, which reads `.symskills.toml`
+    /// from the working directory. This test pins the present behaviour so that
+    /// the day CoreKit adds the parameter it has to be changed on purpose.
+    func testKnownGapTheChildStillInheritsTheAppWorkingDirectory() async throws {
+        let stub = try makeBrain()
+        let project = try makeFolder("project")
+        let vm = SyncViewModel(client: client(stub), projectDirectory: project.path)
+        await vm.sync()
+        let childPWD = try XCTUnwrap(stub.environments.first?.split(separator: "|", omittingEmptySubsequences: false).last)
+        XCTAssertEqual(
+            URL(fileURLWithPath: String(childPWD)).resolvingSymlinksInPath().path,
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).resolvingSymlinksInPath().path,
+            "the child runs in the app's working directory, not in the project folder")
+    }
+
     func testAnAbsoluteReportedPathIsShownAsIsAndARelativeOneUnderTheProjectDirectory() throws {
         let vm = SyncViewModel(client: client(nil), projectDirectory: "/Users/someone")
         let decoder = JSONDecoder()
@@ -225,7 +282,7 @@ final class AgentsWritePagesTests: XCTestCase {
 
     func testALiveSyncCannotRunWithoutTheConfirmationPath() async throws {
         let stub = try makeBrain()
-        let home = try makeFolder("home")
+        let home = try makeFolder("project")
         let vm = SyncViewModel(client: client(stub), projectDirectory: home.path)
         vm.dryRun = false
         XCTAssertFalse(vm.canSyncImmediately, "the page must show its alert first")
@@ -235,8 +292,11 @@ final class AgentsWritePagesTests: XCTestCase {
     }
 
     func testAConfirmedLiveSyncRunsOnceWithoutTheDryRunFlag() async throws {
+        // The stub is the only binary this client can run: a live sync here
+        // can never reach a real `symbrain`.
+        XCTAssertEqual(client(try makeBrain()).resolveBinary()?.lastPathComponent, "symbrain")
         let stub = try makeBrain()
-        let home = try makeFolder("home")
+        let home = try makeFolder("project")
         let vm = SyncViewModel(client: client(stub), projectDirectory: home.path)
         vm.dryRun = false
         vm.confirmLiveSync()
@@ -250,7 +310,7 @@ final class AgentsWritePagesTests: XCTestCase {
 
     func testLeavingDryRunNeverSyncsAndEnteringItPreviewsOnly() async throws {
         let stub = try makeBrain()
-        let home = try makeFolder("home")
+        let home = try makeFolder("project")
         let vm = SyncViewModel(client: client(stub), projectDirectory: home.path)
         vm.dryRun = false
         await vm.dryRunChanged(to: false)
@@ -262,7 +322,7 @@ final class AgentsWritePagesTests: XCTestCase {
 
     func testAConfirmationDoesNotCarryOverToADryRunToggleBackAndForth() async throws {
         let stub = try makeBrain()
-        let home = try makeFolder("home")
+        let home = try makeFolder("project")
         let vm = SyncViewModel(client: client(stub), projectDirectory: home.path)
         vm.dryRun = false
         vm.confirmLiveSync()
@@ -275,7 +335,8 @@ final class AgentsWritePagesTests: XCTestCase {
 
     // MARK: - Opening the pages starts no write
 
-    func testOpeningHarnessesOnlyReadsAndNeverSyncsOrInstalls() async throws {
+    /// Model level: refreshing reads, and creating the sync model starts nothing.
+    func testRefreshingTheHarnessesModelOnlyReadsAndNeverSyncsOrInstalls() async throws {
         let stub = try makeBrain(harnesses: [Self.harness("claude", installed: true, profile: "personal")])
         let vm = HarnessesViewModel(client: client(stub))
         _ = SyncViewModel(client: client(stub))
@@ -284,10 +345,47 @@ final class AgentsWritePagesTests: XCTestCase {
         XCTAssertEqual(stub.calls.count, 2)
     }
 
-    func testOpeningProfilesOnlyListsProfiles() async throws {
+    func testLoadingTheProfilesModelOnlyListsProfiles() async throws {
         let stub = try makeBrain()
         await ProfilesViewModel(client: client(stub)).loadProfiles()
         XCTAssertEqual(stub.calls, ["profile list --json"])
+    }
+
+    /// Page level: the real `HarnessesPage` is mounted in a window, so its
+    /// `.task` runs. Even with Dry Run off, a chosen folder and a stored
+    /// "live" choice, opening only reads: no sync, no install, no uninstall.
+    func testMountingTheHarnessesPageRunsOnlyReadCommands() async throws {
+        let stub = try makeBrain(harnesses: [Self.harness("claude", installed: true, profile: "personal")])
+        let defaults = makeDefaults()
+        defaults.set(false, forKey: AgentsPreferenceKey.syncDryRun)
+        defaults.set(try makeFolder("project").path, forKey: AgentsPreferenceKey.syncProjectDirectory)
+        let host = NSHostingView(rootView: HarnessesPage(client: client(stub), defaults: defaults))
+        host.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<200 where Set(stub.calls) != ["doctor --json", "profile list --json"] {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        // Give a (wrongly) started sync time to show up.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(Set(stub.calls), ["doctor --json", "profile list --json"], "opening the page only reads")
+        withExtendedLifetime(window) {}
+    }
+
+    func testMountingTheProfilesPageOnlyListsProfiles() async throws {
+        let stub = try makeBrain()
+        let host = NSHostingView(rootView: ProfilesPage(client: client(stub)))
+        host.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<200 where stub.calls.isEmpty {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(stub.calls, ["profile list --json"])
+        withExtendedLifetime(window) {}
     }
 
     // MARK: - Exact argv
@@ -335,7 +433,9 @@ final class AgentsWritePagesTests: XCTestCase {
 
     // MARK: - Confirmation rules for install and uninstall
 
-    func testInstallOverAnExistingConfigNeedsTheConfirmation() throws {
+    /// The policy only: it says which installs ask. That the page shows the
+    /// alert is source inspection (`HarnessRows.install`), not exercised here.
+    func testThePolicyAsksBeforeAnInstallOverAnExistingConfig() throws {
         let table: [(HarnessStatus, Bool, String)] = [
             (try decodeHarness(Self.harness("a", config: false)), false, "no config file yet: a new one is created"),
             (try decodeHarness(Self.harness("b", config: true, installed: false)), true, "an existing config is rewritten"),
@@ -346,16 +446,17 @@ final class AgentsWritePagesTests: XCTestCase {
         }
     }
 
-    func testInstallAndUninstallConfirmationsNameTheirVerb() {
+    func testTheConfirmationVerbsAreFixed() {
         XCTAssertEqual(HarnessInstallPolicy.installVerb, "Install Profile")
         XCTAssertEqual(HarnessInstallPolicy.uninstallVerb, "Uninstall")
         XCTAssertEqual(HarnessInstallPolicy.liveSyncVerb, "Run Live Sync")
         XCTAssertEqual(ProfileDeletePolicy.verb, "Delete Profile")
     }
 
-    func testTheLiveSyncAlertNamesTheDirectoryItWritesInto() {
+    func testTheLiveSyncAlertTextNamesTheDirectoryItWritesInto() {
         let text = HarnessInstallPolicy.liveSyncMessage(projectDirectory: "/Users/someone")
         XCTAssertTrue(text.contains("/Users/someone"), text)
+        XCTAssertFalse(text.contains("home"), text)
         XCTAssertFalse(text.contains("working directory"), text)
         XCTAssertTrue(text.contains("AGENTS.md"), "it names what it writes")
     }
@@ -385,6 +486,18 @@ final class AgentsWritePagesTests: XCTestCase {
         let vm = HarnessesViewModel(client: client(stub))
         await vm.refresh()
         XCTAssertNil(vm.errorMessage)
+        XCTAssertTrue(vm.harnesses.isEmpty)
+    }
+
+    /// Only instruction-only harnesses is not "no harness detected": the page
+    /// keys its empty state on the whole list (A2.4-fix M2). The decision is the
+    /// list being empty; the model gives that list.
+    func testOnlyInstructionOnlyHarnessesIsAListThatIsNotEmpty() async throws {
+        let stub = try makeBrain(harnesses: [Self.harness("agents-md", config: false, mcp: false)])
+        let vm = HarnessesViewModel(client: client(stub))
+        await vm.refresh()
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertFalse(vm.harnesses.isEmpty)
         XCTAssertTrue(vm.harnesses.filter(\.supportsMcpInstall).isEmpty)
     }
 
@@ -406,19 +519,19 @@ final class AgentsWritePagesTests: XCTestCase {
     }
 
     func testAFailingSyncIsAnInlineErrorWithItsCause() async throws {
-        let vm = SyncViewModel(client: client(try makeBrain(failAll: true)), projectDirectory: NSTemporaryDirectory())
+        let vm = SyncViewModel(client: client(try makeBrain(failAll: true)), projectDirectory: try makeFolder("project").path)
         await vm.sync()
         XCTAssertNotNil(vm.errorMessage)
         XCTAssertNil(vm.syncSummary)
         XCTAssertFalse(vm.isBinaryNotFound)
     }
 
-    func testHarnessesWithoutTheCLIAreUnreachable() async {
+    func testHarnessesWithoutTheCLIAreUnreachable() async throws {
         let vm = HarnessesViewModel(client: client(nil))
         await vm.refresh()
         XCTAssertNotNil(vm.errorMessage)
         XCTAssertTrue(vm.harnesses.isEmpty)
-        let sync = SyncViewModel(client: client(nil), projectDirectory: NSTemporaryDirectory())
+        let sync = SyncViewModel(client: client(nil), projectDirectory: try makeFolder("project").path)
         await sync.sync()
         XCTAssertTrue(sync.isBinaryNotFound)
         XCTAssertEqual(AgentsReachability.resolve(.missing, destination: .harnesses), .notInstalled)

@@ -3,14 +3,38 @@ import Testing
 @testable import SymBrainCore
 
 /// Tests for SyncViewModel sync-mode semantics (#148, #147). The project
-/// directory is explicit and never the process's working directory (A2.4).
+/// directory is explicit, chosen by the user and never the process's working
+/// directory or the home folder (A2.4, A2.4-fix I1).
+///
+/// Isolation (A2.4-fix I4): no test here can start a real `symbrain`. The
+/// client has no bundle, no PATH and no extra directories, so it finds nothing
+/// (`theClientCanNeverLocateABinary` proves it), and every sync runs in a
+/// temporary project folder created for the test.
 @MainActor
 struct SyncViewModelTests {
-    /// A client that can never locate the CLI binary, so every sync()
-    /// attempt fails fast and observably (isBinaryNotFound/errorMessage)
-    /// without touching the filesystem.
+    /// A client that can never locate the CLI binary: no host bundle (the
+    /// default `Bundle.main` would search `Contents/Resources` of whatever
+    /// hosts the tests, which will ship `symbrain`), no PATH, no Homebrew
+    /// prefixes. Every sync() attempt fails fast and observably
+    /// (isBinaryNotFound/errorMessage) without touching the filesystem.
     private func makeClient() -> SymBrainClient {
-        SymBrainClient(searchPATH: "", extraDirectories: [])
+        SymBrainClient(searchPATH: "", extraDirectories: [], bundle: nil)
+    }
+
+    /// An existing, temporary project folder.
+    private func makeProject() throws -> String {
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "sync-vm-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url.path
+    }
+
+    @Test func theClientCanNeverLocateABinary() {
+        let client = makeClient()
+        #expect(client.resolveBinary() == nil)
+        #expect(client.locator.searchPATH.isEmpty)
+        #expect(client.locator.extraDirectories.isEmpty)
+        #expect(client.locator.userOverride == nil)
     }
 
     private func makeSummary() throws -> SyncSummary {
@@ -25,7 +49,7 @@ struct SyncViewModelTests {
     // MARK: - #148: dry-run toggle must never trigger a live sync
 
     @Test func leavingDryRunOnlyClearsPreviewAndNeverSyncs() async throws {
-        let vm = SyncViewModel(client: makeClient())
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: try makeProject())
         vm.syncSummary = try makeSummary()
 
         await vm.dryRunChanged(to: false)
@@ -40,8 +64,8 @@ struct SyncViewModelTests {
         #expect(vm.isLoading == false)
     }
 
-    @Test func enteringDryRunRefreshesPreview() async {
-        let vm = SyncViewModel(client: makeClient())
+    @Test func enteringDryRunRefreshesPreview() async throws {
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: try makeProject())
 
         await vm.dryRunChanged(to: true)
 
@@ -51,8 +75,8 @@ struct SyncViewModelTests {
         #expect(vm.isBinaryNotFound == true)
     }
 
-    @Test func everyLiveSyncRequiresItsOwnConfirmation() async {
-        let vm = SyncViewModel(client: makeClient())
+    @Test func everyLiveSyncRequiresItsOwnConfirmation() async throws {
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: try makeProject())
 
         // Dry-run previews are always safe and run immediately.
         #expect(vm.dryRun == true)
@@ -79,8 +103,8 @@ struct SyncViewModelTests {
         #expect(vm.canSyncImmediately == false)
     }
 
-    @Test func clearPreviewResetsErrorStateToo() async {
-        let vm = SyncViewModel(client: makeClient())
+    @Test func clearPreviewResetsErrorStateToo() async throws {
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: try makeProject())
         await vm.sync() // fails: binary missing
 
         #expect(vm.errorMessage != nil)
@@ -96,13 +120,72 @@ struct SyncViewModelTests {
 
     // MARK: - #147: target path display
 
-    @Test func theDefaultProjectDirectoryIsHomeNotTheWorkingDirectory() {
-        #expect(SyncViewModel(client: makeClient()).projectDirectory == NSHomeDirectory())
+    @Test func noFolderIsChosenByDefaultNeitherHomeNorTheWorkingDirectory() async {
+        let vm = SyncViewModel(client: makeClient())
+        #expect(vm.projectDirectory == nil)
+        #expect(vm.projectStatus == .notChosen)
+        #expect(!vm.canSync)
+        // Not even a dry run starts: a started attempt would surface the
+        // missing-binary error on this client.
+        await vm.sync()
+        #expect(vm.errorMessage == nil)
+        #expect(!vm.isBinaryNotFound)
+        #expect(!vm.isLoading)
+    }
+
+    @Test func aMissingFolderIsReportedAndStartsNothing() async throws {
+        let project = try makeProject()
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: project)
+        #expect(vm.projectStatus == .ready(project))
+        try FileManager.default.removeItem(atPath: project)
+        // Checked on every use: the folder vanished after it was chosen.
+        #expect(vm.projectStatus == .missing(project))
+        #expect(!vm.canSync)
+        await vm.sync()
+        #expect(!vm.isBinaryNotFound, "no attempt was made")
+    }
+
+    @Test func aFileOrARelativePathIsNotAFolder() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "sync-vm-file-\(UUID().uuidString)")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(SyncViewModel.status(of: file.path) == .missing(file.path))
+        #expect(SyncViewModel.status(of: "relative/folder") == .missing("relative/folder"))
+        #expect(SyncViewModel.status(of: "") == .notChosen)
+        #expect(SyncViewModel.status(of: nil) == .notChosen)
+        #expect(SyncViewModel.status(of: "  ") == .notChosen)
+    }
+
+    @Test func choosingAFolderClearsTheStalePreviewAndVoidsTheConfirmation() async throws {
+        let first = try makeProject()
+        let second = try makeProject()
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: first)
+        vm.syncSummary = try makeSummary()
+        vm.dryRun = false
+        vm.confirmLiveSync()
+        #expect(vm.liveSyncArmed)
+
+        #expect(vm.selectProject(second))
+
+        #expect(vm.projectDirectory == second)
+        #expect(vm.syncSummary == nil)
+        #expect(!vm.liveSyncArmed, "a confirmation for one folder does not cover another")
+        await vm.sync()
+        #expect(!vm.isBinaryNotFound, "the unconfirmed live sync did not start")
+    }
+
+    @Test func aConfirmationIsBoundToTheFolderItWasGivenFor() throws {
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: nil)
+        vm.confirmLiveSync()
+        #expect(!vm.liveSyncArmed, "nothing to confirm without a folder")
+        _ = vm.selectProject(try makeProject())
+        vm.confirmLiveSync()
+        #expect(vm.liveSyncArmed)
     }
 
     @Test func displayPathResolvesRelativeTargetsAgainstTheProjectDirectory() {
         let cwd = "/Users/example"
-        let vm = SyncViewModel(client: makeClient(), projectDirectory: cwd)
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: cwd) // not required to exist for display
 
         let rootTarget = SyncTargetStatus(
             name: "claude",
@@ -127,7 +210,7 @@ struct SyncViewModelTests {
     }
 
     @Test func displayPathPassesThroughAbsolutePaths() {
-        let vm = SyncViewModel(client: makeClient())
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: "/Users/example")
         let target = SyncTargetStatus(
             name: "agents",
             path: "/path/.agents.md",

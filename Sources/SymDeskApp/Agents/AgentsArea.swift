@@ -41,7 +41,7 @@ enum AgentsDestination: String, CaseIterable, Identifiable, Hashable {
         stored.flatMap(AgentsDestination.init(rawValue:)) ?? .overview
     }
 
-    /// Ordered entries for `SymairaCommands` (⌘1 to ⌘4 while Agents is selected).
+    /// Ordered entries for `SymairaCommands` (⌘1 to ⌘6 while Agents is selected: one per destination).
     static var commandEntries: [(value: AgentsDestination, label: String)] {
         allCases.map { (value: $0, label: $0.title) }
     }

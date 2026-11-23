@@ -168,6 +168,8 @@ Not run in A1: any build.
 
 ### A2.4 Write pages: Harnesses, Profiles
 
+**Status:** implemented on `umbau/a24-write-pages` (local). Details, confirmation table and the sync-directory finding are in `screens.md` section 7; row status is `parity.md` section 5. The old Brain app (retired in A5a) compiles the moved pages in place from `Agents/Pages` and now stores Dry Run under `brain.syncDryRun`.
+
 - Scope: `git mv` of `Pages/Harnesses` and `Pages/Profiles`; the `brain.syncDryRun` key; confirmation dialogs unchanged.
 - Acceptance: dry run on by default and after a migration; live sync, install over an existing config and uninstall each need their alert with the verb in the button; sync never runs on open; stub-script tests assert the exact argv
   (`install --harness H --profile P`, `sync --json --dry-run`, `profile remove NAME --force`) as in `SymBrainClient.swift:173-256`.
@@ -185,5 +187,5 @@ and only after the Desktop release that contains the area is published and verif
 - `Sources/SymDeskApp` is one module: `internal` names from moved pages meet more than 150 Desktop type names (152 unique names in `Sources/SymDeskApp` in the scan); the scan found only `FlowLayout`, but the check must be repeated after d3b1 lands (16 new types).
 - The `SymDesk` scheme builds the whole app for every Core test run; keep `SymBrainCoreTests` runnable from the `SymBrainCore` scheme alone for fast loops.
 - Brain's `SyncViewModel.syncWorkingDirectory` is `FileManager.default.currentDirectoryPath` (`ViewModels.swift:362`, shown in the live-sync alert at `HarnessesPage.swift:96`): the working directory of a Finder-launched
-  app is not the user's project. Check what the live sync writes where before moving the page; I did not verify the CLI's behavior.
+  app is not the user's project. **Resolved in A2.4:** the CLI resolves its instruction targets against `--project` (default: its cwd, `sync_cli.rs:118,238`); the app now always passes `--project <home folder>` (`screens.md` section 7).
 - `SymDeskApp.main` has a `--version` short-circuit (`main.swift:6-12`); keep it, `release.yml:269` depends on it.

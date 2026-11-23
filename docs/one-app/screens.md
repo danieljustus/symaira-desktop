@@ -1,9 +1,9 @@
-# One app: screen cards for the area shell and the Agents pages (packages A2.2, A2.3)
+# One app: screen cards for the area shell and the Agents pages (packages A2.2, A2.3, A2.4)
 
 Cards in the six-line form of `symaira-corekit/swift/GUIDELINES.md` section 2 (pin `0.23.0`),
 written before the code. They refine `navigation.md` sections 2, 3, 4.1 and 4.9 for what A2.2
-shipped (the shell) and A2.3 ships (Agents ▸ Overview, Memory, Skills, Activity). Harnesses and
-Profiles arrive with A2.4 and Credentials is its own area (A4): none of them is listed or linked.
+shipped (the shell), A2.3 shipped (Agents ▸ Overview, Memory, Skills, Activity) and A2.4 ships (Agents ▸
+Harnesses, Profiles; section 7). Credentials is its own area (A4): it is neither listed nor linked.
 
 ## 1. Sidebar with the area switcher (changed: `ContentSidebarView`, new `AreaSwitcher`)
 
@@ -57,9 +57,9 @@ Profiles arrive with A2.4 and Credentials is its own area (A4): none of them is 
 
 ## 2. Agents area (A2.3: sidebar, pages, unreachable state)
 
-**Sidebar.** Area switcher, header "Agents", four destination buttons (Overview, Memory, Skills,
-Activity; ids `symdesk-agents-nav-*`, icons `.dashboard`, `.productBrain`, `.library`, `.history`),
-one status line (`symdesk-agents-status`). ⌘1 to ⌘4 act on this list while Agents is selected.
+**Sidebar.** Area switcher, header "Agents", six destination buttons (Overview, Harnesses, Profiles, Memory,
+Skills, Activity; ids `symdesk-agents-nav-*`, icons `.dashboard`, `.terminal`, `.shieldCheck`, `.productBrain`, `.library`, `.history`),
+one status line (`symdesk-agents-status`). ⌘1 to ⌘6 act on this list while Agents is selected.
 The selection is `@SceneStorage("desk.destination.agents")`; an unknown stored value opens
 Overview. Topography only behind Overview (SHELL-8).
 
@@ -68,6 +68,8 @@ Overview. Topography only behind Overview (SHELL-8).
 | Page | Job (primary action) | Data | States |
 | --- | --- | --- | --- |
 | Overview | gateway health, what needs attention; "Initialize Agents" only while not initialized | `symbrain version --json`, `doctor --json`, audit log | loading "Running health checks…", doctor error with Retry, not initialized, config unreadable; CLI missing → area-level unreachable state |
+| Harnesses | keep harnesses in sync; "Sync Harnesses" (Dry Run on by default) | `symbrain doctor --json`, `profile list --json`; `sync`, `install`, `uninstall` only on demand | see section 7 |
+| Profiles | create or inspect an exposure profile; "New Profile" | `symbrain profile list/show --json`; `profile add/remove` on demand | loading, none (title, message), CLI error with Retry; delete confirmed with "Delete Profile" |
 | Memory | find, inspect, add memories; "New Memory" | `symbrain memory …` | opening the store, list loading, **list error in the list's place with Retry** (A2.3: a failed load no longer reads as "No Memories"), empty / no match; delete confirmed |
 | Skills | see library and installs; "Sync Skills" on Installs (confirmed) | `symbrain skills …` | connecting, library loading, **library error with Retry**, empty / no match / no installs |
 | Activity | find what an agent called; none | local JSONL audit log, no process | reading the log, no activity, no match; works whatever the CLI does |
@@ -79,7 +81,7 @@ module that is off starts nothing (no doctor, no binary lookup, no audit read) a
 copyable enable command.
 
 **Unreachable (STATE-4, review M5, M9).** Where `symbrain` cannot be used, the pages that need it
-(Overview, Memory, Skills) show one error state instead of starting a process. One noun: the user-facing
+(Overview, Harnesses, Profiles, Memory, Skills) show one error state instead of starting a process. One noun: the user-facing
 area is "Agents", and the binary `symbrain` appears only where the user must act. Titles (noun phrases, so
 the plural area name needs no verb): "Agents Unavailable" (install command, searched locations), "Agents Not Responding" (cause and next step)
 or "Agents Path Not Usable" (reason), each with Check Again (primary) and Open Settings. Subtitle:
@@ -90,7 +92,7 @@ never disagree. Activity is always shown. Pages keep their own missing/error sta
 **Keys, shortcuts.** ⌘R refreshes the page in front (View ▸ Refresh, only drawn while the switcher
 is). ⌘N is the page's primary action while one is published (New Memory, Sync Skills, Initialize
 Agents); a disabled page action disables ⌘N, a page without one falls back to New Note (which
-switches to the Workspace first). No harness, profile or MCP tool is touched.
+switches to the Workspace first). Opening a page changes no harness, profile or MCP tool; writes are described in section 7.
 
 ## 3. Startup gate (changed: `ContentView`, `SymDeskApp`)
 
@@ -138,7 +140,7 @@ switches to the Workspace first). No harness, profile or MCP tool is touched.
 One command group (`AreaCommands`): View menu entries "Show Workspace" (⌥⌘1), "Show Agents"
 (⌥⌘2, only when Agents is visible) and, from A2.3, "Refresh" (⌘R, the page in front; drawn only
 while the switcher is). ⌘1 to ⌘7 act on the selected area's destinations: the Workspace publishes
-its destination binding (⌘1 to ⌘7), Agents publishes its own (⌘1 to ⌘4); never both, so the
+its destination binding (⌘1 to ⌘7), Agents publishes its own (⌘1 to ⌘6); never both, so the
 numbers do not act on a list that is not on screen. ⌘N stays `CommandGroup(replacing: .newItem)`:
 it runs the primary action of the page in front when one is published (Agents ▸ Memory "New
 Memory", Skills "Sync Skills" on Installs, Overview "Initialize Agents" while not initialized) and
@@ -186,6 +188,57 @@ Workspace area. ⇧⌘N is not added (the D3b lifecycle defines no second window
   `symdesk` core, and no Workspace file except the two host files names a type of `Agents/` (those two only
   `AgentsDestination`, `AgentsSidebarView`, `AgentsAreaContent`); Workspace code reaches visibility only through
   `AgentsAreaState`.
+
+## 7. Write pages: Harnesses and Profiles (A2.4)
+
+Moved from `brain/Sources/SymBrainApp/Pages/{Harnesses,Profiles}` with `git mv`; the cards are in the file
+headers. Neither page depended on Brain's `Destination` binding, so the move changed only copy ("Agents" for
+"Symaira Brain"), the preference key, the confirmation rules below and the sync directory; Overview gained an
+optional `openHarnesses` closure (the host owns navigation, like `openActivity`).
+
+| Page | States |
+| --- | --- |
+| Harnesses | loading "Loading harnesses…"; no harness detected (message names Claude Code, Codex, Cursor); doctor or profile-list error with Retry; sync error inline ("Sync Failed"); `symbrain` missing or hung is the area's unreachable state, the page starts no process then |
+| Profiles | loading "Loading profiles…"; "No Profiles" with the New Profile action; CLI error with Retry; unreachable as above |
+
+**Writes and their confirmation (NN-8: the verb is in the button).**
+
+| Action | Command | Asks first |
+| --- | --- | --- |
+| Sync Harnesses, Dry Run on | `symbrain sync --json --dry-run --project <dir>` | never; writes nothing |
+| Sync Harnesses, Dry Run off | `symbrain sync --json --project <dir>` | always: "Run a Live Sync?" with **Run Live Sync**; the confirmation is used up by that run, the next live sync asks again (Brain asked once per session) |
+| Install or Change Profile, config file exists | `symbrain install --harness H --profile P` | "Replace the H Configuration?" with **Install Profile** (Brain asked only when `symbrain` was already installed) |
+| Install into a harness without a config file | same | no: it creates the file |
+| Uninstall | `symbrain uninstall --harness H` | "Uninstall Agents from H?" with **Uninstall** |
+| Preview Install / Uninstall | same plus `--dry-run` | never |
+| Delete Profile | `symbrain profile remove NAME --force` | "Delete Profile NAME?" with **Delete Profile** |
+
+Dry Run is `@AppStorage("brain.syncDryRun")` in the Desktop domain and is on unless a stored `false` says
+otherwise. Switching it on previews; switching it off only clears the preview and voids any pending
+confirmation. **Sync never runs when the page opens**: opening runs `doctor --json` and `profile list --json`.
+
+**The sync directory (finding, with evidence).** Brain's `SyncViewModel.syncWorkingDirectory` was the app's
+own working directory (`/` for a Finder launch) and `CLIRunner` (CoreKit 0.23.0) sets no working directory
+for its child, so the CLI inherited it. The CLI does depend on it:
+
+- `brain/rust/symbrain-cli/src/sync_cli.rs:107` usage text: `-project string  project directory (default: current directory)`;
+  `:118` `let mut project_dir = PathBuf::from(".")`; `:152-163` `-project`/`--project` (also `=` form) override it;
+  `:238-241` an empty value also means `.`.
+- `:245` `Source::new(Some(&project_dir))` reads the project instruction file
+  (`brain/rust/symbrain-instructions/src/source.rs:112-114`, `project_dir/<PROJECT_DIR_NAME>/<PROJECT_FILE_NAME>`).
+- `:294`, `:313`, `:344`, `:375` every instruction target is read and written under `project_dir`
+  (`brain/rust/symbrain-adapter/src/target.rs:86-88` `project_dir.join(relative_path)`; relative paths
+  `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/symbrain.mdc` at `:254-257`).
+- Not cwd-dependent: the skills half of the sync (`:521-549`, `skills_cli.rs:89-103`) resolves the library and
+  base under the XDG data root and the targets under the home folder.
+
+So the app passes `--project <dir>` itself (`SymBrainClient.sync(dryRun:projectDirectory:)`, a required
+argument) and `<dir>` is the user's home folder (`SyncViewModel.projectDirectory`, default `NSHomeDirectory()`).
+Run against an isolated home, the CLI printed absolute targets with `--project` and cwd-relative ones (`CLAUDE.md`) without it (`/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/a24/cli-sync-project-flag.txt`). The folder is shown in the live-sync alert, in the "Live Sync Is On" notice and in the result footer. The
+app's own working directory is never read (`AgentsWritePagesTests.testNoAppSourceReadsItsOwnWorkingDirectory`).
+Consequence for users: a live sync now writes `~/AGENTS.md`, `~/CLAUDE.md` and `~/.cursor/rules/symbrain.mdc`
+(plus `~/GEMINI.md` for Antigravity; only for the harnesses that take instruction files) instead of files in `/`; a different project folder
+needs a folder choice, which is not part of A2.4.
 
 ### CPU spin (A2.3 fix)
 

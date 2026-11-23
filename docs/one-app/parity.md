@@ -1,7 +1,7 @@
 # One app: parity list (Abgleichliste)
 
 Every feature of the Brain macOS and iOS apps, its new place in the Desktop apps, and its status. Source detail is in
-`inventory.md`; the target structure is in `navigation.md`. Section 5 tracks which rows are implemented (updated in A2.3).
+`inventory.md`; the target structure is in `navigation.md`. Section 5 tracks which rows are implemented (updated in A2.4).
 Status values:
 
 - **keep** — moves as is (the page or code is reused; copy adapted only for the new product name).
@@ -90,7 +90,7 @@ macOS: 44 rows: keep 26, merge 5, change 7, drop 5, n/a 1 (M28, the vault gap li
 iOS: 6 rows: keep 3, change 1, drop 2.
 Rows marked LOSS: M6, M23, M24, M25, M31, M34, M40, M41, M42, I5, I6 (11 rows, seven decisions in section 3).
 
-## 5. Implementation status (macOS rows; updated in package A2.3)
+## 5. Implementation status (macOS rows; updated in package A2.4)
 
 "Done" means the function exists in the Desktop app at the stated place and has tests; the disposition columns above do
 not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling the moved files in place until A5.
@@ -100,14 +100,17 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 | M1 | done (A2.3) | `Agents/Pages/Overview/OverviewSections.swift` (moved, `git mv`) |
 | M2 | done (A2.3) | Overview: "Initialize Agents" (copy renamed from "Initialize Symaira Brain"); the Settings ▸ Agents offer is open (A2.5) |
 | M3 | partial (A2.3) | External Services list moved; the vault row has no link to the Credentials area until A4 |
-| M4 | done (A2.3) | Overview ▸ Harnesses summary; its footer no longer points to a Harnesses page (A2.4 restores the pointer) |
+| M4 | done (A2.3, A2.4) | Overview ▸ Harnesses summary; since A2.4 its footer and a "Manage Harnesses" button point to the Harnesses page |
 | M5 | done (A2.3), Browse row open | `Agents/Modules/ModuleSheet.swift` and the Operate/Scope view models (moved). Probes run only from their buttons; a module that is off starts nothing. The Browse row is not added yet |
 | M6 | done (A2.3) | "Build From Source" stays in the moved sheet |
 | M7 | done (A2.3) | the enable command is shown and copyable |
 | M8 | done (A2.3) | Overview ▸ Configuration |
 | M9 | done (A2.3) | Overview ▸ Recent Activity; "Show All Activity" calls `openActivity` (host owns navigation) |
 | M10 | done (A2.3) | `AgentsArea.swift` `AgentsUnreachableView` (install command, searched locations, Check Again, Open Settings) and the page-level states; `binarySearchDiagnostic` is bundle-first since A2.2 |
-| M11–M14 | open (A2.4) | Harnesses and Profiles are not moved; the Agents list has no entry for them |
+| M11 | done (A2.4) | `Agents/Pages/Harnesses/` (moved, `git mv`); list, Install / Change Profile menu, preview sheet, Uninstall; an install into an existing config file, an uninstall and a live sync each need their alert with the verb in the button (`HarnessActionPolicy.swift`) |
+| M12 | done (A2.4) | Dry Run default on, key `brain.syncDryRun` (`AgentsPreferenceKey`); sync never runs on open; every live sync asks again; `symbrain sync` always gets an explicit `--project` (the user's home folder, shown in the alert), never the app's working directory |
+| M13 | done (A2.4) | instruction-only section moved unchanged with `HarnessesPage.swift` |
+| M14 | done (A2.4) | `Agents/Pages/Profiles/` (moved); cards, per-server exposure, Show Tools, New Profile sheet, Delete Profile confirmation (`profile remove NAME --force`) |
 | M15, M16 | done (A2.3) | `Agents/Pages/Memory/` (moved); a failed list load now shows the error with Retry instead of "No Memories" |
 | M17 | done (A2.3) | `Agents/Pages/Skills/` (moved); same error rule for the library |
 | M18 | done (A2.3) | `Agents/Pages/Activity/` (moved); works without the CLI |
@@ -129,5 +132,5 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 
 Every Brain page file that moved in A2.3 maps to a row above: `Pages/Overview` (M1–M5, M8–M10), `Pages/Memory` (M15, M16),
 `Pages/Skills` (M17), `Pages/Activity` (M18), `Modules` (M5–M7), `Shared` (all pages; `FlowLayout` is now `BadgeFlowLayout`,
-`CommandLineView` is now `CopyableCommandView`). `Pages/Harnesses` and `Pages/Profiles` (M11–M14) and `Pages/Credentials`
-(M19–M28) did not move.
+`CommandLineView` is now `CopyableCommandView`). A2.4 moved `Pages/Harnesses` (M11–M13) and `Pages/Profiles` (M14);
+`Pages/Credentials` (M19–M28) did not move.

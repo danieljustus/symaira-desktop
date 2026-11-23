@@ -81,8 +81,11 @@ struct SymDeskApp: App {
                     ContentView(vaultConfigured: vaultConfigured, missingVaultPath: missingVaultPath)
                         .id(vaultEpoch)
                         .overlay(alignment: .top) {
-                            if showDemoBanner {
-                                DemoBanner()
+                            VStack(spacing: 0) {
+                                if showDemoBanner {
+                                    DemoBanner()
+                                }
+                                BrainMigrationNoticeBanner()
                             }
                         }
                 } fallback: {

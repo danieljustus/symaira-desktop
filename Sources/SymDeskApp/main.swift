@@ -18,4 +18,11 @@ if arguments.contains("--version") {
 // that a no-op. The switch itself is never copied (DictationMigration).
 DictationMigration.migrateIfNeeded()
 
+// Copy the old Symaira Brain app's few settings (binary path, Dry Run when it was on, appearance,
+// Check on Launch) before the first scene is built, so every `@AppStorage` of the Agents area and
+// the Updates section reads them from its first frame. It only reads the Brain domain, never
+// overwrites a key set here and runs once (`brain.migration.v1`); the notice it leaves is shown by
+// the main window (`BrainMigrationNoticeBanner`).
+BrainSettingsMigration.migrateIfNeeded()
+
 SymDeskApp.main()

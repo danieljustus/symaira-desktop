@@ -367,6 +367,21 @@ final class BrainSettingsMigrationTests: XCTestCase {
         XCTAssertNotNil(defaults.object(forKey: "brain.migration.v1") as? Date, "dismissing keeps the marker")
     }
 
+    @MainActor
+    func testTheBannerModelShowsThePendingNoticeAndDismissingEndsIt() throws {
+        let world = try makeWorld()
+        let defaults = world.defaults()
+        let model = BrainMigrationNoticeModel(defaults: defaults)
+        XCTAssertNil(model.lines, "nothing pending, nothing shown")
+
+        let result = run(["syncDryRun": false], world: world, defaults: defaults)
+        let shown = BrainMigrationNoticeModel(defaults: defaults)
+        XCTAssertEqual(shown.lines, result.noticeLines)
+        shown.dismiss()
+        XCTAssertNil(shown.lines)
+        XCTAssertNil(BrainMigrationNoticeModel(defaults: defaults).lines, "a new launch shows nothing")
+    }
+
     // MARK: - The Brain domain is only read
 
     func testOnlyTheBrainDomainIsAskedAndDesktopDefaultsHoldTheOnlyWrites() throws {

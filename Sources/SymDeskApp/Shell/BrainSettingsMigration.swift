@@ -157,7 +157,7 @@ enum BrainSettingsMigration {
             result.dropped.append(
                 Dropped(
                     legacyKey: LegacyKey.binaryPathOverride,
-                    reason: "The path \(path) is no longer an executable file. "
+                    reason: "The path \(path) is not an absolute path to an executable file. "
                         + "Desktop looks for symbrain by itself; set a path in Settings ▸ Agents if you need one."))
         }
     }

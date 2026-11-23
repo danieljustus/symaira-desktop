@@ -29,7 +29,7 @@ struct BrainMigrationNoticeBanner: View {
     var body: some View {
         if let lines = model.lines {
             SymairaNotice(
-                title: "Settings Copied from Symaira Brain",
+                title: "Settings from Symaira Brain",
                 message: lines.joined(separator: "\n"),
                 tone: .informative,
                 onDismiss: { model.dismiss() }

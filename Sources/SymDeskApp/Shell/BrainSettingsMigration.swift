@@ -1,6 +1,22 @@
 import Foundation
 import SymairaTheme
 
+/// Reads one preference of the Brain app's defaults domain. Only reads: there is
+/// no write method, so the migration cannot change the old app's settings. (A
+/// separate type from the dictation migration's reader: the Agents side does not
+/// share code with the human-only side, `AgentBoundaryTests`.)
+protocol BrainPreferencesReading {
+    func value(forKey key: String, domain: String) -> Any?
+}
+
+/// The real reader. The app is not sandboxed, so `CFPreferences` reads the plist of
+/// `com.symaira.brain` (`~/Library/Preferences/com.symaira.brain.plist`).
+struct CFBrainPreferencesReader: BrainPreferencesReading {
+    func value(forKey key: String, domain: String) -> Any? {
+        CFPreferencesCopyAppValue(key as CFString, domain as CFString)
+    }
+}
+
 /// One-time copy of the old Symaira Brain app's settings into Desktop's standard
 /// defaults domain (module plan section 4, package A5a-1).
 ///
@@ -80,7 +96,7 @@ enum BrainSettingsMigration {
     @discardableResult
     static func migrateIfNeeded(
         into defaults: UserDefaults = .standard,
-        reader: some LegacyPreferencesReading = CFLegacyPreferencesReader(),
+        reader: some BrainPreferencesReading = CFBrainPreferencesReader(),
         home: String = NSHomeDirectory(),
         now: Date = Date()
     ) -> Result {

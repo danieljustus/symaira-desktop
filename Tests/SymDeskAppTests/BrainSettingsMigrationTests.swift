@@ -22,7 +22,7 @@ final class BrainSettingsMigrationTests: XCTestCase {
     // MARK: - Fixtures
 
     /// Answers from a dictionary and remembers every domain it was asked about.
-    private final class FakeReader: LegacyPreferencesReading, @unchecked Sendable {
+    private final class FakeReader: BrainPreferencesReading, @unchecked Sendable {
         let values: [String: Any]
         private(set) var domainsAsked: Set<String> = []
         init(_ values: [String: Any]) { self.values = values }
@@ -417,7 +417,7 @@ final class BrainSettingsMigrationTests: XCTestCase {
         let before = snapshot()
         // The live reader (read-only) into isolated Desktop defaults, whatever the real Mac holds.
         BrainSettingsMigration.migrateIfNeeded(
-            into: defaults, reader: CFLegacyPreferencesReader(), home: world.home.path, now: now)
+            into: defaults, reader: CFBrainPreferencesReader(), home: world.home.path, now: now)
         XCTAssertEqual(snapshot(), before, "the migration only reads the Brain domain")
         XCTAssertNotNil(defaults.object(forKey: "brain.migration.v1") as? Date)
     }

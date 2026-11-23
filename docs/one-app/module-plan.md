@@ -176,6 +176,15 @@ Not run in A1: any build.
 
 ### A2.5 Settings: Agents tab complete, Updates, About
 
+**Status:** implemented on `umbau/a25-settings-updates` (local). The three unverified items of section 5 are settled; the evidence is below.
+
+- **Release asset.** `.github/workflows/release.yml` ("Package release assets") uploads both `SymDesk-<v>.zip` (`ditto -c -k --sequesterRsrc --keepParent SymDesk.app`, after notarization and stapling of the app) and `Symaira-Desktop-<v>-macos.dmg`. `UpdateInstaller` extracts with `ditto -x -k`, so the in-app update uses the ZIP; no DMG handling was written. The DMG stays for the cask and for people. A release without the ZIP (for instance if the unified release workflow drops it) refuses Install with a pointer to the release page. A test builds a release-shaped ZIP with `ditto` and installs it into a temporary Applications folder.
+- **Team ID.** Only in the secrets (`CERTIFICATE_P12`); the repository documents it only as evidence text (`docs/rust-port/results/dist003-v0.13.2-readback.md`: Developer ID Application, Daniel Justus). The app therefore reads its own Team ID at runtime from its code signature (Security framework, `CodeSignature.teamIdentifier`) and passes it as `expectedTeamIdentifier`. An unsigned or ad-hoc build has none, so Install is refused ("no publisher to compare against"); the installer's "nil means skip the check" path is never reachable from the app. Because `TeamIdentifier` is only the certificate's OU text, `UpdateInstaller` now also requires `anchor apple generic and certificate leaf[subject.OU] = "<TEAM>"` (a chain to Apple's root) after the Team ID comparison.
+- **Homebrew.** A cask copies the app into `/Applications`, so CoreKit's path-based `InstallMethod` calls it a direct download. The app also treats a non-empty `Caskroom/symdesk-app` receipt folder as Homebrew-managed.
+- **Split.** `SymBrainCore` no longer contains update code; `SettingsViewModel` keeps only the version call. The update half moved unchanged into the old Brain app target (`BrainUpdateViewModel`), which keeps Brain's defaults until A5a removes it.
+- **Boundary.** The update and About code lives in `Sources/SymDeskApp/Updates/` (Workspace side, may name `SymDeskCore`); the `symbrain` side of About and the compatibility notice live in `Shell/` and reach the General page only as a closure (`AgentBoundaryTests` still holds).
+- **Not done.** The M2 offer "Initialize Agents" in Settings ▸ Agents, and the "Credentials service" rows of `navigation.md` 4.9 (A4).
+
 - Scope: `Sources/SymDeskApp/UI/DeskSettingsView.swift` (General: Updates, About; Agents tab: Connection already present), update wiring (section 5), `SymBrainCore/ViewModels.swift` `SettingsViewModel` split so the Brain update code is not duplicated.
 - Acceptance: a fixture release JSON drives available/skip/up-to-date; Install is refused for a Homebrew-managed app; the installer verifies the Team ID (fixture); the About block shows app, `symdesk` and `symbrain` versions and the schema version.
 

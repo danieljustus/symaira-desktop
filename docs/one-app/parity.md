@@ -90,7 +90,7 @@ macOS: 44 rows: keep 26, merge 5, change 7, drop 5, n/a 1 (M28, the vault gap li
 iOS: 6 rows: keep 3, change 1, drop 2.
 Rows marked LOSS: M6, M23, M24, M25, M31, M34, M40, M41, M42, I5, I6 (11 rows, seven decisions in section 3).
 
-## 5. Implementation status (macOS rows; updated in package A2.4)
+## 5. Implementation status (macOS rows; updated in package A2.5)
 
 "Done" means the function exists in the Desktop app at the stated place and has tests; the disposition columns above do
 not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling the moved files in place until A5.
@@ -98,7 +98,7 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 | # | Status | Where / note |
 | --- | --- | --- |
 | M1 | done (A2.3) | `Agents/Pages/Overview/OverviewSections.swift` (moved, `git mv`) |
-| M2 | done (A2.3) | Overview: "Initialize Agents" (copy renamed from "Initialize Symaira Brain"); the Settings ▸ Agents offer is open (A2.5) |
+| M2 | partial (A2.3) | Overview: "Initialize Agents" (copy renamed from "Initialize Symaira Brain"); the Settings ▸ Agents offer is still open: A2.5 did not add it (no initialization state is read in Settings; see the A2.5 notes in `module-plan.md`) |
 | M3 | partial (A2.3) | External Services list moved; the vault row has no link to the Credentials area until A4 |
 | M4 | done (A2.3, A2.4) | Overview ▸ Harnesses summary; since A2.4 its footer and a "Manage Harnesses" button point to the Harnesses page |
 | M5 | done (A2.3), Browse row open | `Agents/Modules/ModuleSheet.swift` and the Operate/Scope view models (moved). Probes run only from their buttons; a module that is off starts nothing. The Browse row is not added yet |
@@ -115,9 +115,10 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 | M17 | done (A2.3) | `Agents/Pages/Skills/` (moved); same error rule for the library |
 | M18 | done (A2.3) | `Agents/Pages/Activity/` (moved); works without the CLI |
 | M19–M28 | open (A4) | Credentials stays in the Brain app |
-| M29 | open (A2.5) | |
-| M30 | done (A2.2) | Settings ▸ Agents ▸ Connection (`Shell/AgentsSettingsPage.swift`); A2.3 fixed the captions and the `~user` message |
-| M31, M32 | open (A2.5) | |
+| M29 | done (A2.5), migration open (A5) | Desktop's existing appearance picker (Settings ▸ General, key `symdesk.appearance`) is the one picker; the one-time copy of `symbrain_appearance` is A5 |
+| M30 | done (A2.2, A2.5) | Settings ▸ Agents ▸ Connection (`Shell/AgentsSettingsPage.swift`); A2.3 fixed the captions and the `~user` message; A2.5 added the Version and JSON Schema rows (from `symbrain version --json`, `AppStatus.versionInfo`) and the non-blocking notice for a schema or release difference (`BrainCompatibility`) |
+| M31 | done (A2.5), retargeted | Settings ▸ General ▸ Updates (`Updates/DeskUpdatesAboutSections.swift`, `Updates/DeskUpdateModel.swift`): Check on Launch (default off, key `com.symaira.desktop.autoCheckEnabled`), Check for Updates, Skip This Version (`com.symaira.desktop.updateSkippedTag`), Install, progress, relaunch. Releases come from `danieljustus/symaira-desktop`; the installer is Desktop's `UpdateInstaller` on the release asset `SymDesk-<v>.zip`, not Brain's default `UpdateApplier`. Install is refused, with the reason, for a Homebrew-managed app (cask receipt or Homebrew path), a translocated copy, a copy that is not a release install, an unsigned running app, and a release without the ZIP. The new app must carry the running app's Team ID and chain to Apple's root. Brain's update code is no longer in `SymBrainCore`; the old Brain app keeps it in its own target (`brain/Sources/SymBrainApp/Settings/BrainUpdateViewModel.swift`) until A5 |
+| M32 | done (A2.5) | Settings ▸ General ▸ About: app version (build), `symdesk` and `symbrain` versions with JSON schema (each from `version --json`, each with an unavailable state; `symbrain` is not run while the Agents area is hidden) and the platform |
 | M33 | done (A2.2/A2.3) | Agents sidebar status line (`symdesk-agents-status`), one `AppStatus` for both apps; the version call is bounded and killable |
 | M34 | decided (A2.2) | no second window; ⇧⌘N is not added |
 | M35 | done (A2.3) | ⌘R (View ▸ Refresh) and ⌘N (page primary action, else New Note) in `AreaCommands` / `NewItemRouting`; the helpers are `Agents/Shared/PageActions.swift` |

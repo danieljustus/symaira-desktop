@@ -108,8 +108,8 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 | M9 | done (A2.3) | Overview ▸ Recent Activity; "Show All Activity" calls `openActivity` (host owns navigation) |
 | M10 | done (A2.3) | `AgentsArea.swift` `AgentsUnreachableView` (install command, searched locations, Check Again, Open Settings) and the page-level states; `binarySearchDiagnostic` is bundle-first since A2.2 |
 | M11 | done (A2.4) | `Agents/Pages/Harnesses/` (moved, `git mv`); list, Install / Change Profile menu, preview sheet, Uninstall; an install into an existing config file, an uninstall and a live sync each need their alert with the verb in the button (`HarnessActionPolicy.swift`) |
-| M12 | done (A2.4) | Dry Run default on, key `brain.syncDryRun` (`AgentsPreferenceKey`); sync never runs on open; every live sync asks again; `symbrain sync` always gets an explicit `--project` (the user's home folder, shown in the alert), never the app's working directory |
-| M13 | done (A2.4) | instruction-only section moved unchanged with `HarnessesPage.swift` |
+| M12 | done (A2.4, corrected by A2.4-fix) | Dry Run default on, key `brain.syncDryRun` (`AgentsPreferenceKey`); sync never runs on open; every live sync asks again, for the folder it was confirmed for; `symbrain sync` always gets an explicit `--project`: the folder the user chose (NSOpenPanel, key `brain.syncProjectDirectory`, no default, checked on every use, shown on the page, in the alert and in the result footer, Change… action). Without a chosen existing folder both Dry Run and Sync are disabled with an explanation. Syncs are serialized (a live sync is never overlapped, a newer preview supersedes an older one). **Open (needs CoreKit):** the child still inherits the app's working directory, which the CLI reads `.symskills.toml` from; see screens.md |
+| M13 | done (A2.4, A2.4-fix) | instruction-only section moved with `HarnessesPage.swift`; the empty state "No Harnesses Detected" now needs an empty harness list, so a list of instruction-only harnesses no longer shows it |
 | M14 | done (A2.4) | `Agents/Pages/Profiles/` (moved); cards, per-server exposure, Show Tools, New Profile sheet, Delete Profile confirmation (`profile remove NAME --force`) |
 | M15, M16 | done (A2.3) | `Agents/Pages/Memory/` (moved); a failed list load now shows the error with Retry instead of "No Memories" |
 | M17 | done (A2.3) | `Agents/Pages/Skills/` (moved); same error rule for the library |
@@ -122,7 +122,7 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 | M33 | done (A2.2/A2.3) | Agents sidebar status line (`symdesk-agents-status`), one `AppStatus` for both apps; the version call is bounded and killable |
 | M34 | decided (A2.2) | no second window; ⇧⌘N is not added |
 | M35 | done (A2.3) | ⌘R (View ▸ Refresh) and ⌘N (page primary action, else New Note) in `AreaCommands` / `NewItemRouting`; the helpers are `Agents/Shared/PageActions.swift` |
-| M36 | done (A2.3) | ⌘1 to ⌘4 over `AgentsDestination` while Agents is selected (the Workspace keeps ⌘1 to ⌘7) |
+| M36 | done (A2.3, six destinations since A2.4/A2.5) | ⌘1 to ⌘6 over the six `AgentsDestination` cases while Agents is selected (the Workspace keeps ⌘1 to ⌘7) |
 | M37 | done (A2.2/A2.3) | `desk.area`, `desk.destination.agents` |
 | M38 | done (A2.2) | Desktop's 840 x 560 minimum |
 | M39 | done (A2.3) | area title "Agents" |

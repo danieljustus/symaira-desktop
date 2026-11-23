@@ -198,15 +198,15 @@ optional `openHarnesses` closure (the host owns navigation, like `openActivity`)
 
 | Page | States |
 | --- | --- |
-| Harnesses | loading "Loading harnesses…"; no harness detected (message names Claude Code, Codex, Cursor); doctor or profile-list error with Retry; sync error inline ("Sync Failed"); `symbrain` missing or hung is the area's unreachable state, the page starts no process then |
-| Profiles | loading "Loading profiles…"; "No Profiles" with the New Profile action; CLI error with Retry; unreachable as above |
+| Harnesses | loading "Loading harnesses…"; "No Harnesses Detected" only when the harness list is empty (a list of instruction-only harnesses shows that section instead); doctor or profile-list error with Retry; sync error inline ("Sync Failed"); **no sync folder chosen** or **folder not found**: a warning notice, the Sync folder row with Choose… / Change…, Dry Run and Sync disabled; `symbrain` missing or hung is the area's unreachable state, the page starts no process then |
+| Profiles | loading "Loading profiles…"; "No Profiles" with a New Profile button in the empty state (and in the toolbar); CLI error with Retry; unreachable as above |
 
 **Writes and their confirmation (NN-8: the verb is in the button).**
 
 | Action | Command | Asks first |
 | --- | --- | --- |
-| Sync Harnesses, Dry Run on | `symbrain sync --json --dry-run --project <dir>` | never; writes nothing |
-| Sync Harnesses, Dry Run off | `symbrain sync --json --project <dir>` | always: "Run a Live Sync?" with **Run Live Sync**; the confirmation is used up by that run, the next live sync asks again (Brain asked once per session) |
+| Sync Harnesses, Dry Run on | `symbrain sync --json --dry-run --project <dir>` | never; writes nothing; needs a chosen existing folder |
+| Sync Harnesses, Dry Run off | `symbrain sync --json --project <dir>` | always: "Run a Live Sync?" naming the folder, with **Run Live Sync**; the confirmation is for that folder and is used up by that run, the next live sync asks again |
 | Install or Change Profile, config file exists | `symbrain install --harness H --profile P` | "Replace the H Configuration?" with **Install Profile** (Brain asked only when `symbrain` was already installed) |
 | Install into a harness without a config file | same | no: it creates the file |
 | Uninstall | `symbrain uninstall --harness H` | "Uninstall Agents from H?" with **Uninstall** |
@@ -229,16 +229,39 @@ for its child, so the CLI inherited it. The CLI does depend on it:
 - `:294`, `:313`, `:344`, `:375` every instruction target is read and written under `project_dir`
   (`brain/rust/symbrain-adapter/src/target.rs:86-88` `project_dir.join(relative_path)`; relative paths
   `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/symbrain.mdc` at `:254-257`).
-- Not cwd-dependent: the skills half of the sync (`:521-549`, `skills_cli.rs:89-103`) resolves the library and
-  base under the XDG data root and the targets under the home folder.
+- **Correction (A2.4 review I2):** the skills half is not cwd-independent. The library, base and home folders are
+  resolved without `--project`, but the disabled-target list is read from `.symskills.toml` in the process working
+  directory (`brain/rust/symbrain-cli/src/skills_cli.rs:78-85`, `skills_cli/env.rs:56-67` `go_getwd`, also
+  `env.rs:259-267`); a `PWD` only counts when it names the cwd. There is no environment override for that file.
 
-So the app passes `--project <dir>` itself (`SymBrainClient.sync(dryRun:projectDirectory:)`, a required
-argument) and `<dir>` is the user's home folder (`SyncViewModel.projectDirectory`, default `NSHomeDirectory()`).
-Run against an isolated home, the CLI printed absolute targets with `--project` and cwd-relative ones (`CLAUDE.md`) without it (`/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/a24/cli-sync-project-flag.txt`). The folder is shown in the live-sync alert, in the "Live Sync Is On" notice and in the result footer. The
-app's own working directory is never read (`AgentsWritePagesTests.testNoAppSourceReadsItsOwnWorkingDirectory`).
-Consequence for users: a live sync now writes `~/AGENTS.md`, `~/CLAUDE.md` and `~/.cursor/rules/symbrain.mdc`
-(plus `~/GEMINI.md` for Antigravity; only for the harnesses that take instruction files) instead of files in `/`; a different project folder
-needs a folder choice, which is not part of A2.4.
+**The folder (A2.4-fix I1).** The user chooses it explicitly; there is no default (the home default of A2.4 is
+withdrawn). The page has a Sync folder section (NSOpenPanel, directories only, Choose… / Change…), the choice is
+remembered under the Desktop key `brain.syncProjectDirectory` (`AgentsPreferenceKey`), and it is validated as an
+existing directory at every use (`SyncViewModel.status(of:)`, also when the app becomes active). The folder is
+shown on the page, in the live-sync alert, in the "Live Sync Is On" notice and in the result footer (of the run
+that produced it). With no folder, or a missing one, Dry Run and Sync are disabled and a notice explains why; no
+process starts. The app passes it as `--project <dir>` (`SymBrainClient.sync(dryRun:projectDirectory:)`, a
+required argument). Run against an isolated home, the CLI printed absolute targets with `--project` and
+cwd-relative ones (`CLAUDE.md`) without it (`/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/a24/cli-sync-project-flag.txt`;
+files-land-only-in-the-chosen-folder evidence: `/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/a24-fix/cli-sync-cwd-isolation.txt`).
+
+**Serialized (A2.4-fix I3).** Syncs run one at a time in `SyncViewModel`: a live sync is never overlapped or
+cancelled (a preview or a second live request during it is refused, the Dry Run switch and the folder are
+locked); a newer preview cancels an older one and the older completion is ignored (generation token). A result is
+labelled with the mode and the folder that produced it.
+
+**Open: the child's working directory (A2.4-fix I2, blocked on CoreKit).** `CLIRunner` has no working-directory
+parameter in 0.23.0, 0.24.0 or `main` (`swift/Sources/SymairaCLIRunner/CLIRunner.swift`, `execute`, sets only
+`executableURL`, `arguments`, `environment` and the pipes), and the CLI has no override for the project
+`.symskills.toml` path. So the `symbrain sync` child still inherits the app's working directory, and so does every
+other `symbrain` call of the app. Proposed CoreKit change: `currentDirectory: URL? = nil` on `run`,
+`runAllowingFailure`, `runChecked` and `runDecoding`, applied as `process.currentDirectoryURL`; then
+`SymBrainClient.sync` passes the chosen folder, which makes the cwd-relative config and `--project` agree.
+Call sites that inherit the app's cwd today: every `SymBrainClient` call (init, version, doctor, profile
+list/show/add/remove, install, uninstall, sync), `SkillsClient` (`brain/Sources/SymBrainCore/SkillsClient.swift`;
+the Skills page's `symbrain skills sync` runs through `SkillsViewModel`, `ModuleViewModels.swift:1062,1077`, and
+reads `.symskills.toml` from that cwd), `MemoryClient` and `VaultClient`. Only the skills commands and `sync`
+read the cwd on the CLI side. A Finder launch starts in `/`.
 
 ### CPU spin (A2.3 fix)
 

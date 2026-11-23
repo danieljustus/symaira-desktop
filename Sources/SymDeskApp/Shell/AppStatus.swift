@@ -19,6 +19,9 @@ final class AppStatus: ObservableObject {
     }
 
     @Published private(set) var state: State = .checking
+    /// The last `symbrain version --json` answer while the state is `.ready`
+    /// (its schema version is shown in Settings ▸ Agents); nil otherwise.
+    @Published private(set) var versionInfo: VersionInfo?
     private var probe: Task<VersionInfo, Error>?
 
     /// How long `symbrain version --json` may take before the status reads
@@ -54,15 +57,20 @@ final class AppStatus: ObservableObject {
         let timeout = timeout
         let task = Task { try await Self.version(client: client, timeout: timeout) }
         probe = task
-        if showsChecking { state = .checking }
+        if showsChecking {
+            state = .checking
+            versionInfo = nil
+        }
         do {
             let info = try await task.value
             guard probe == task else { return }
             state = .ready(version: info.version)
+            versionInfo = info
         } catch is CancellationError {
             return
         } catch {
             guard probe == task else { return }
+            versionInfo = nil
             if let cliError = error as? CLIRunnerError, case .binaryNotFound = cliError {
                 state = .missing
             } else if error is ProbeProcess.TimedOut {
@@ -78,6 +86,7 @@ final class AppStatus: ObservableObject {
     func markInvalidOverride(_ reason: String) {
         probe?.cancel()
         probe = nil
+        versionInfo = nil
         state = .invalidOverride(reason)
     }
 

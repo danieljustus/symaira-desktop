@@ -1,0 +1,201 @@
+import Foundation
+import Security
+import SymDeskCore
+import SymairaUpdateCheck
+
+/// What the app decides about a release before it lets anyone install it:
+/// which asset to download, whether this installation may be replaced at all,
+/// and which publisher the new build must be signed by. All of it is plain
+/// data and functions so it can be tested without a network, a real
+/// `/Applications` or a signed app.
+///
+/// Trust model (contract PB-2026-09-09 section 7): an update is installed only
+/// when (1) the app was not installed by Homebrew, (2) the running app is
+/// itself signed by a team, (3) the downloaded app has a valid signature, and
+/// (4) that signature carries the running app's own Team ID, chained to
+/// Apple's root (`UpdateInstaller`). A checksum is not part of that chain:
+/// it would only prove the download is the file the release page lists, not
+/// who made it.
+enum DeskUpdatePolicy {
+    static let owner = "danieljustus"
+    static let repo = "symaira-desktop"
+    /// `AppUpdateChecker` forms its keys as `<prefix>.autoCheckEnabled`.
+    static let preferencePrefix = "com.symaira.desktop"
+    static let skippedTagKey = "com.symaira.desktop.updateSkippedTag"
+    /// The cask that installs the app (`homebrew-tap/Casks/symdesk-app.rb`).
+    static let caskToken = "symdesk-app"
+    static let releasePageURL = URL(string: "https://github.com/danieljustus/symaira-desktop/releases")!
+
+    // MARK: - Asset
+
+    /// `v0.13.4` or `0.13.4` becomes `0.13.4`; anything else (a tag that is
+    /// not a plain stable version) is rejected, so no tag text ever ends up
+    /// in a file name or a URL comparison.
+    static func version(fromTag tag: String) -> String? {
+        let trimmed = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isASCIIDigit) }) else {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// The release's app archive. `release.yml` uploads `SymDesk-<version>.zip`
+    /// (`ditto -c -k --keepParent SymDesk.app`, stapled and notarized) next to
+    /// the DMG; `UpdateInstaller` extracts a ZIP with `ditto`, so the ZIP is the
+    /// installable asset. The DMG is for the cask and for people.
+    static func archiveName(forTag tag: String) -> String? {
+        version(fromTag: tag).map { "SymDesk-\($0).zip" }
+    }
+
+    /// Only a file on this repository's release downloads, over https.
+    static func isTrustedDownload(_ url: URL, tag: String) -> Bool {
+        guard url.scheme == "https", url.host == "github.com", url.query == nil, url.fragment == nil else {
+            return false
+        }
+        let prefix = "/\(owner)/\(repo)/releases/download/"
+        return url.path.hasPrefix(prefix)
+            && url.path.dropFirst(prefix.count).split(separator: "/").first.map(String.init) == tag
+    }
+
+    enum AssetChoice: Equatable {
+        case archive(URL)
+        /// The release has no app archive (for instance only the DMG).
+        case missing
+        /// An asset of that name exists but is not on this repository's release downloads.
+        case untrusted
+    }
+
+    static func installAsset(in release: ReleaseInfo) -> AssetChoice {
+        guard let name = archiveName(forTag: release.tagName),
+            let asset = release.assets.first(where: { $0.name == name })
+        else { return .missing }
+        guard let url = URL(string: asset.browserDownloadURL), isTrustedDownload(url, tag: release.tagName) else {
+            return .untrusted
+        }
+        return .archive(url)
+    }
+
+    // MARK: - Installation
+
+    /// Why this installation cannot be updated from inside the app.
+    enum Block: Equatable {
+        case homebrew
+        case translocated
+        case unsupportedInstall(InstallMethod)
+        case unsigned
+        case noArchive
+        case untrustedArchive
+
+        /// The reason and the next step, in the words shown next to the version.
+        var note: String {
+            switch self {
+            case .homebrew:
+                "Symaira Desktop was installed by Homebrew, which manages its updates. "
+                    + "Run `brew upgrade --cask \(DeskUpdatePolicy.caskToken)` instead; "
+                    + "an in-app install would replace a file Homebrew owns."
+            case .translocated:
+                "macOS is running the app from a temporary location. Move it to the Applications folder, "
+                    + "open it from there, and check again."
+            case .unsupportedInstall(let method):
+                "This copy was not installed from a release (\(method.rawValue)), so the app does not replace it. "
+                    + "Install the release from the download page."
+            case .unsigned:
+                "This build carries no developer signature, so an update cannot be checked against its publisher. "
+                    + "Install a signed release from the download page."
+            case .noArchive:
+                "This release has no app archive the updater can install. Download the disk image from the release page."
+            case .untrustedArchive:
+                "The release lists its app archive at an address outside this project's release downloads. "
+                    + "It is not downloaded."
+            }
+        }
+    }
+
+    /// Everything the install decision reads from the machine, injected so a
+    /// test never touches the real disk, Homebrew or signing identity.
+    struct Environment {
+        var appURL: URL
+        var installMethod: (String) -> InstallMethod
+        var isCaskManaged: () -> Bool
+        var teamIdentifier: () -> String?
+
+        static func live(bundleURL: URL = Bundle.main.bundleURL) -> Environment {
+            Environment(
+                appURL: bundleURL,
+                installMethod: { UpdateApplier.detectInstallMethod(at: $0) },
+                isCaskManaged: { HomebrewCask.isInstalled(token: caskToken) },
+                teamIdentifier: { CodeSignature.teamIdentifier(of: bundleURL) })
+        }
+    }
+
+    /// The first reason this release cannot be installed from the app, or nil.
+    /// Homebrew comes first: it is the case where the answer is "use brew".
+    static func block(for release: ReleaseInfo, in environment: Environment) -> Block? {
+        let path = environment.appURL.path
+        let method = environment.installMethod(path)
+        if method == .homebrew || environment.isCaskManaged() { return .homebrew }
+        if path.contains("/AppTranslocation/") { return .translocated }
+        if !UpdateApplier.isSelfUpdateSupported(method) { return .unsupportedInstall(method) }
+        if environment.teamIdentifier() == nil { return .unsigned }
+        switch installAsset(in: release) {
+        case .archive: return nil
+        case .missing: return .noArchive
+        case .untrusted: return .untrustedArchive
+        }
+    }
+}
+
+// MARK: - Homebrew cask receipts
+
+/// A Homebrew cask leaves a receipt folder in its `Caskroom`; the app itself
+/// is an ordinary copy in `/Applications`, so its path says nothing. A folder
+/// with content for the token means Homebrew considers the app its own.
+enum HomebrewCask {
+    static func roots(environment: [String: String] = ProcessInfo.processInfo.environment) -> [String] {
+        var roots = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"]
+        if let prefix = environment["HOMEBREW_PREFIX"], !prefix.isEmpty { roots.insert(prefix + "/Caskroom", at: 0) }
+        return roots
+    }
+
+    static func isInstalled(
+        token: String, roots: [String] = HomebrewCask.roots(), fileManager: FileManager = .default
+    ) -> Bool {
+        roots.contains { root in
+            let folder = root + "/" + token
+            guard let entries = try? fileManager.contentsOfDirectory(atPath: folder) else { return false }
+            return !entries.isEmpty
+        }
+    }
+}
+
+// MARK: - Code signature
+
+/// The Team ID in an app's code signature, read with the Security framework.
+/// For the running app this is the publisher an update must come from; the
+/// release workflow signs with a Developer ID certificate held as a secret
+/// (`release.yml`, "Import Developer ID certificate"), so the Team ID is not
+/// written into the source.
+enum CodeSignature {
+    /// Nil for an unsigned or ad-hoc build, for a path that cannot be read
+    /// and for any value that is not a Team ID.
+    static func teamIdentifier(of url: URL) -> String? {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, SecCSFlags(), &staticCode) == errSecSuccess,
+            let code = staticCode
+        else { return nil }
+        var information: CFDictionary?
+        guard
+            SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
+                == errSecSuccess,
+            let values = information as? [String: Any],
+            let team = values[kSecCodeInfoTeamIdentifier as String] as? String,
+            UpdateInstaller.isTeamIdentifier(team)
+        else { return nil }
+        return team
+    }
+}
+
+private extension Character {
+    var isASCIIDigit: Bool { isASCII && isNumber }
+}

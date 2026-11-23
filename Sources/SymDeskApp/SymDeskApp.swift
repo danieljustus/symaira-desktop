@@ -68,6 +68,9 @@ struct SymDeskApp: App {
         MainActor.assumeIsolated {
             DictationHost.shared.resumeIfEnabled()
             AgentsAreaState.shared.start()
+            // Only when the user switched "Check on Launch" on (default off);
+            // it never installs anything.
+            Task { await DeskUpdateModel.shared.checkOnLaunchIfEnabled() }
         }
     }
 

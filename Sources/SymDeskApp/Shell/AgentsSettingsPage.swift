@@ -58,6 +58,14 @@ struct AgentsSettingsPage: View {
         }
     }
 
+    /// A version or schema difference never blocks the pages; it is explained here.
+    private var compatibilityNotice: String? {
+        guard let info = status.versionInfo else { return nil }
+        return BrainCompatibility.notice(
+            appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
+            brainVersion: info.version, brainSchemaVersion: info.schemaVersion)
+    }
+
     private var probeSummary: String {
         if probe.isChecking { return "Checking…" }
         switch probe.outcome {
@@ -85,8 +93,22 @@ struct AgentsSettingsPage: View {
                 SymairaNotice(message: guidance, tone: .critical)
                     .padding(.bottom, SymairaSpacing.small)
             }
+            if let notice = compatibilityNotice {
+                SymairaNotice(message: notice, tone: .informative)
+                    .padding(.bottom, SymairaSpacing.small)
+            }
             SymairaFormRow("CLI Status") {
                 SymairaStatusLabel(status.label, tone: status.tone)
+            }
+            if let info = status.versionInfo {
+                SymairaFormDivider()
+                SymairaFormRow("Version", description: "From symbrain version --json.") {
+                    Text(verbatim: info.version).symairaText(.body).textSelection(.enabled)
+                }
+                SymairaFormDivider()
+                SymairaFormRow("JSON Schema", description: "The app reads schema \(BrainCompatibility.expectedSchemaVersion).") {
+                    Text(verbatim: "\(info.schemaVersion)").symairaText(.body).textSelection(.enabled)
+                }
             }
             if let path = connection.resolvedBinaryPath {
                 SymairaFormDivider()
@@ -155,6 +177,6 @@ struct DeskSettingsHost: View {
     @ObservedObject private var agents = AgentsAreaState.shared
 
     var body: some View {
-        DeskSettingsView(agentsTabVisible: agents.showsSettingsTab)
+        DeskSettingsView(agentsTabVisible: agents.showsSettingsTab, symbrainLocation: { BrainAboutLocation.live() })
     }
 }

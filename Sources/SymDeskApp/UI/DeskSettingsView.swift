@@ -17,6 +17,9 @@ struct DeskSettingsView: View {
     @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var selectedTab: DeskSettingsTab = .general
     /// The Agents tab appears together with the Agents area (`DeskSettingsHost`).
     var agentsTabVisible = false
+    /// Where `symbrain` is, for the About block. The host (the Agents side)
+    /// supplies it; this view knows nothing of the Agents connection.
+    var symbrainLocation: @MainActor () -> ToolLocation = { .notChecked("Not checked.") }
 
     private var tabs: [DeskSettingsTab] {
         DeskSettingsTab.available(agentsAvailable: agentsTabVisible)
@@ -39,7 +42,7 @@ struct DeskSettingsView: View {
     @ViewBuilder
     private func page(for tab: DeskSettingsTab) -> some View {
         switch tab {
-        case .general: GeneralSettingsPage()
+        case .general: GeneralSettingsPage(symbrainLocation: symbrainLocation)
         case .agents: AgentsSettingsPage()
         case .rules: RulesSettingsView()
         case .searchIndex: RetrievalStatusView()
@@ -61,9 +64,20 @@ private func settingsTabIcon(_ icon: SymairaIcon) -> Image {
     return Image(nsImage: image)
 }
 
-/// Appearance and vault basics.
+/// Appearance, vault basics, updates and the About block.
 private struct GeneralSettingsPage: View {
     @EnvironmentObject var core: DeskCore
+    @ObservedObject private var updates = DeskUpdateModel.shared
+    @StateObject private var about: AboutModel
+
+    init(symbrainLocation: @escaping @MainActor () -> ToolLocation) {
+        _about = StateObject(
+            wrappedValue: AboutModel(
+                locateSymdesk: {
+                    AboutLocator.symdesk(core: DeskCore.shared.tool?.location.url, isRemote: DeskCore.shared.isRemote)
+                },
+                locateSymbrain: symbrainLocation))
+    }
     @AppStorage(DeskPreferenceKey.appearance) private var appearance: SymairaAppearance = .system
     @AppStorage(MeetPreferenceKey.menuBarEnabled) private var menuBarEnabled = false
 
@@ -105,6 +119,8 @@ private struct GeneralSettingsPage: View {
                         .disabled(core.vaultPath == nil)
                     }
                 }
+                DeskUpdatesSection(model: updates)
+                DeskAboutSection(model: about)
             }
             .padding(SymairaSpacing.xLarge)
             .frame(maxWidth: SymairaMetrics.readableContentWidth, alignment: .leading)

@@ -4,7 +4,7 @@ import SymBrainCore
 
 /// Profiles: decide which state cores and tools each harness connection sees.
 ///
-/// Screen card — Destination: Profiles (3 of 7). Job: create or inspect an
+/// Screen card — Destination: Agents ▸ Profiles (3 of 6). Job: create or inspect an
 /// exposure profile; primary action New Profile. Data: `symbrain profile
 /// list` and `profile show` (on open, on selection, ⌘R). States: loading
 /// profiles, no profiles, CLI error with Retry. Density: prose column of
@@ -73,7 +73,7 @@ struct ProfilesPage: View {
             isPresented: Binding(get: { profileToDelete != nil }, set: { if !$0 { profileToDelete = nil } }),
             presenting: profileToDelete
         ) { name in
-            Button("Delete Profile", role: .destructive) {
+            Button(ProfileDeletePolicy.verb, role: .destructive) {
                 Task { _ = await vm.removeProfile(name: name) }
             }
             Button("Cancel", role: .cancel) {}

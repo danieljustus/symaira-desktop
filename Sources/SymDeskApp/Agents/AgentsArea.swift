@@ -2,12 +2,12 @@ import SwiftUI
 import SymBrainCore
 import SymairaTheme
 
-/// The destinations of the Agents area (navigation draft section 2). A2.3
-/// brings the read-mostly pages; Harnesses and Profiles follow with the
-/// write pages (A2.4) and Credentials is its own area (A4), so none of them
-/// is listed and nothing links to them.
+/// The destinations of the Agents area (navigation draft section 2): the
+/// read-mostly pages (A2.3) and the write pages Harnesses and Profiles
+/// (A2.4). Credentials is its own area (A4), so it is neither listed nor
+/// linked here.
 enum AgentsDestination: String, CaseIterable, Identifiable, Hashable {
-    case overview, memory, skills, activity
+    case overview, harnesses, profiles, memory, skills, activity
 
     var id: String { rawValue }
 
@@ -17,6 +17,8 @@ enum AgentsDestination: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .overview: "Overview"
+        case .harnesses: "Harnesses"
+        case .profiles: "Profiles"
         case .memory: "Memory"
         case .skills: "Skills"
         case .activity: "Activity"
@@ -26,6 +28,8 @@ enum AgentsDestination: String, CaseIterable, Identifiable, Hashable {
     var icon: SymairaIcon {
         switch self {
         case .overview: .dashboard
+        case .harnesses: .terminal
+        case .profiles: .shieldCheck
         case .memory: .productBrain
         case .skills: .library
         case .activity: .history
@@ -177,7 +181,10 @@ struct AgentsAreaContent: View {
         case .overview:
             OverviewPage(
                 client: connection.client, openActivity: { selection = .activity },
-                refreshStatus: { await connection.refreshStatus() })
+                refreshStatus: { await connection.refreshStatus() },
+                openHarnesses: { selection = .harnesses })
+        case .harnesses: HarnessesPage(client: connection.client)
+        case .profiles: ProfilesPage(client: connection.client)
         case .memory: MemoryPage(client: connection.client)
         case .skills: SkillsPage(client: connection.client)
         case .activity: ActivityPage(client: connection.client)

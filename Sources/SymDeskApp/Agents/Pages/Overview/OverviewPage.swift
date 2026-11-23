@@ -15,6 +15,8 @@ struct OverviewPage: View {
     let openActivity: () -> Void
     /// Re-checks the CLI status line of the host after a refresh.
     let refreshStatus: @Sendable () async -> Void
+    /// Shows the Harnesses page (the host owns navigation); `nil` hides the link.
+    let openHarnesses: (() -> Void)?
     @Environment(\.symairaTopography) private var topography
     @StateObject var vm: DashboardViewModel
     @StateObject var activity: AuditViewModel
@@ -27,11 +29,13 @@ struct OverviewPage: View {
 
     init(
         client: SymBrainClient, openActivity: @escaping () -> Void,
-        refreshStatus: @escaping @Sendable () async -> Void = {}
+        refreshStatus: @escaping @Sendable () async -> Void = {},
+        openHarnesses: (() -> Void)? = nil
     ) {
         self.client = client
         self.openActivity = openActivity
         self.refreshStatus = refreshStatus
+        self.openHarnesses = openHarnesses
         _vm = StateObject(wrappedValue: DashboardViewModel(client: client))
         _activity = StateObject(wrappedValue: AuditViewModel(client: client))
     }

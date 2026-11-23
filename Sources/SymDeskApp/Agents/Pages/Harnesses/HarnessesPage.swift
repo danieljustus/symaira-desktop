@@ -2,18 +2,21 @@ import SwiftUI
 import SymairaTheme
 import SymBrainCore
 
-/// Harnesses: connect Symaira Brain to agent harnesses and sync them.
+/// Harnesses: connect Agents to agent harnesses and sync them.
 ///
-/// Screen card — Destination: Harnesses (2 of 7). Job: keep harnesses in
-/// sync; primary action Sync Harnesses (dry run by default). Data:
-/// `symbrain doctor` harness list, `symbrain profile list`, `symbrain sync`
-/// on demand. States: loading harnesses, no harness detected, doctor error
-/// with Retry, sync error inline. Density: rows in cards. Platform: macOS;
-/// preference key `syncDryRun` unchanged.
+/// Screen card — Destination: Agents ▸ Harnesses (2 of 6). Job: keep
+/// harnesses in sync; primary action Sync Harnesses (dry run by default).
+/// Data: `symbrain doctor` harness list, `symbrain profile list`, `symbrain
+/// sync` on demand only (never on open). States: loading harnesses, no
+/// harness detected, doctor error with Retry, sync error inline; the area
+/// adds unreachable. Writes: a live sync, an install over an existing config
+/// and an uninstall each need their alert with the verb in the button.
+/// Density: rows in cards. Platform: macOS; preference key
+/// `brain.syncDryRun` (`AgentsPreferenceKey`), default on.
 struct HarnessesPage: View {
     let client: SymBrainClient
 
-    @AppStorage(PreferenceKey.syncDryRun) private var dryRun = true
+    @AppStorage(AgentsPreferenceKey.syncDryRun) private var dryRun = true
     @StateObject var vm: HarnessesViewModel
     @StateObject var sync: SyncViewModel
 
@@ -27,14 +30,14 @@ struct HarnessesPage: View {
         self.client = client
         _vm = StateObject(wrappedValue: HarnessesViewModel(client: client))
         let syncModel = SyncViewModel(client: client)
-        syncModel.dryRun = UserDefaults.standard.object(forKey: PreferenceKey.syncDryRun) as? Bool ?? true
+        syncModel.dryRun = AgentsPreferenceKey.isSyncDryRun()
         _sync = StateObject(wrappedValue: syncModel)
     }
 
     var body: some View {
         SymairaPage(
             title: "Harnesses",
-            subtitle: "Connect Symaira Brain to your agent harnesses and push instructions and skills",
+            subtitle: "Connect Agents to your harnesses and push instructions and skills",
             maxWidth: PageWidth.dashboard
         ) {
             Toggle("Dry Run", isOn: $dryRun)
@@ -73,7 +76,7 @@ struct HarnessesPage: View {
             isPresented: Binding(get: { pendingInstall != nil }, set: { if !$0 { pendingInstall = nil } }),
             presenting: pendingInstall
         ) { request in
-            Button("Install Profile", role: .destructive) {
+            Button(HarnessInstallPolicy.installVerb, role: .destructive) {
                 Task { await vm.install(harness: request.harness.name, profile: request.profile, dryRun: false) }
             }
             Button("Cancel", role: .cancel) {}
@@ -81,11 +84,11 @@ struct HarnessesPage: View {
             Text("Installing profile \(request.profile) rewrites \(request.harness.configPath).")
         }
         .alert(
-            "Uninstall Symaira Brain from \(pendingUninstall?.name ?? "")?",
+            "Uninstall Agents from \(pendingUninstall?.name ?? "")?",
             isPresented: Binding(get: { pendingUninstall != nil }, set: { if !$0 { pendingUninstall = nil } }),
             presenting: pendingUninstall
         ) { harness in
-            Button("Uninstall", role: .destructive) {
+            Button(HarnessInstallPolicy.uninstallVerb, role: .destructive) {
                 Task { await vm.uninstall(harness: harness.name, dryRun: false) }
             }
             Button("Cancel", role: .cancel) {}
@@ -93,13 +96,13 @@ struct HarnessesPage: View {
             Text("This removes the symbrain entry from \(harness.configPath).")
         }
         .alert("Run a Live Sync?", isPresented: $confirmLiveSync) {
-            Button("Run Live Sync", role: .destructive) {
+            Button(HarnessInstallPolicy.liveSyncVerb, role: .destructive) {
                 sync.confirmLiveSync()
                 Task { await sync.sync() }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Dry Run is off, so this writes instruction files into \(sync.syncWorkingDirectory) and can overwrite existing harness configuration.")
+            Text(HarnessInstallPolicy.liveSyncMessage(projectDirectory: sync.projectDirectory))
         }
     }
 
@@ -115,6 +118,7 @@ struct HarnessesPage: View {
         Task { await vm.refresh() }
     }
 
+    /// A preview runs at once; a live sync only ever starts from its alert.
     private func startSync() {
         if sync.canSyncImmediately {
             Task { await sync.sync() }
@@ -133,7 +137,7 @@ struct HarnessesPage: View {
             if !dryRun {
                 SymairaNotice(
                     title: "Live Sync Is On",
-                    message: "Sync Harnesses writes instruction files directly. Dry Run stays off across launches until you turn it back on.",
+                    message: "Sync Harnesses writes instruction files into \(sync.projectDirectory) after you confirm it. Dry Run stays off across launches until you turn it back on.",
                     tone: .warning
                 )
             }

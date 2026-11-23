@@ -538,7 +538,13 @@ struct ConfiguredBinaryContractTests {
         #expect(afterRemove.isEmpty)
 
         // sync --json --dry-run — report decode; dry-run never writes.
-        let sync = try await client.sync(dryRun: true)
+        // The project directory is explicit and temporary: a dry run writes
+        // nothing, and the app's working directory is never passed on.
+        let syncProject = FileManager.default.temporaryDirectory
+            .appending(path: "gui-contract-sync-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: syncProject, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: syncProject) }
+        let sync = try await client.sync(dryRun: true, projectDirectory: syncProject.path)
         #expect(!sync.targets.isEmpty)
         #expect(sync.targets.allSatisfy { !$0.name.isEmpty && !$0.path.isEmpty || $0.status == "skipped" })
     }

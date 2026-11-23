@@ -305,13 +305,16 @@ final class AgentsPagesTests: XCTestCase {
     // MARK: - Destinations
 
     func testTheAreaListsOnlyPagesThatExist() {
-        XCTAssertEqual(AgentsDestination.allCases.map(\.rawValue), ["overview", "memory", "skills", "activity"])
-        XCTAssertEqual(AgentsDestination.commandEntries.map(\.label), ["Overview", "Memory", "Skills", "Activity"])
-        for forbidden in ["harnesses", "profiles", "credentials"] {
-            XCTAssertNil(AgentsDestination(rawValue: forbidden), "no dead link to \(forbidden) before A2.4/A4")
-        }
+        // Harnesses and Profiles arrived with A2.4; their own tests are in AgentsWritePagesTests.
+        XCTAssertEqual(
+            AgentsDestination.allCases.map(\.rawValue),
+            ["overview", "harnesses", "profiles", "memory", "skills", "activity"])
+        XCTAssertEqual(
+            AgentsDestination.commandEntries.map(\.label),
+            ["Overview", "Harnesses", "Profiles", "Memory", "Skills", "Activity"])
+        XCTAssertNil(AgentsDestination(rawValue: "credentials"), "no dead link to credentials before A4")
         XCTAssertEqual(AgentsDestination.resolved(nil), .overview)
-        XCTAssertEqual(AgentsDestination.resolved("harnesses"), .overview, "a stored unknown page opens Overview")
+        XCTAssertEqual(AgentsDestination.resolved("credentials"), .overview, "a stored unknown page opens Overview")
         XCTAssertEqual(AgentsDestination.resolved("skills"), .skills)
         XCTAssertEqual(AgentsDestination.storageKey, "desk.destination.agents")
         XCTAssertEqual(AgentsDestination.allCases.filter(\.showsTopography), [.overview])
@@ -326,7 +329,7 @@ final class AgentsPagesTests: XCTestCase {
         XCTAssertGreaterThan(files.count, 10)
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
-            for phrase in ["Harnesses page", "Profiles page", "Credentials page", "Destination = ."] {
+            for phrase in ["Credentials page", "Destination = ."] {
                 XCTAssertFalse(text.contains(phrase), "\(file.lastPathComponent) mentions \(phrase)")
             }
         }
@@ -438,12 +441,12 @@ final class AgentsPagesTests: XCTestCase {
 // MARK: - Helpers
 
 /// A comparable view of `SymairaPageLoadState`, whose values are not Equatable.
-private enum SymairaPageLoadStateProbe: Equatable {
+enum SymairaPageLoadStateProbe: Equatable {
     case idle, loading, loaded
     case failed(String)
 }
 
-private extension SymairaPageLoadState {
+extension SymairaPageLoadState {
     var probe: SymairaPageLoadStateProbe {
         switch self {
         case .idle: .idle

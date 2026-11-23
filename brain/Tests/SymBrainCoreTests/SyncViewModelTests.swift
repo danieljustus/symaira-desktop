@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import SymBrainCore
 
-/// Tests for SyncViewModel sync-mode semantics (#148, #147).
+/// Tests for SyncViewModel sync-mode semantics (#148, #147). The project
+/// directory is explicit and never the process's working directory (A2.4).
 @MainActor
 struct SyncViewModelTests {
     /// A client that can never locate the CLI binary, so every sync()
@@ -50,23 +51,32 @@ struct SyncViewModelTests {
         #expect(vm.isBinaryNotFound == true)
     }
 
-    @Test func firstLiveSyncRequiresConfirmation() async {
+    @Test func everyLiveSyncRequiresItsOwnConfirmation() async {
         let vm = SyncViewModel(client: makeClient())
 
         // Dry-run previews are always safe and run immediately.
         #expect(vm.dryRun == true)
         #expect(vm.canSyncImmediately == true)
-        #expect(vm.liveSyncConfirmed == false)
+        #expect(vm.liveSyncArmed == false)
 
         // Leaving dry-run changes the mode only; live sync now needs
         // an explicit confirmation before it may run.
         vm.dryRun = false
         #expect(vm.canSyncImmediately == false)
 
-        // One confirmation per session unlocks live sync.
+        // Unconfirmed, a live sync is refused: no attempt, no error.
+        await vm.sync()
+        #expect(vm.errorMessage == nil)
+        #expect(vm.isBinaryNotFound == false)
+
+        // One confirmation allows one run (it fails here only because no
+        // binary exists, which proves the attempt happened) and is used up.
         vm.confirmLiveSync()
-        #expect(vm.liveSyncConfirmed == true)
-        #expect(vm.canSyncImmediately == true)
+        #expect(vm.liveSyncArmed == true)
+        await vm.sync()
+        #expect(vm.isBinaryNotFound == true)
+        #expect(vm.liveSyncArmed == false)
+        #expect(vm.canSyncImmediately == false)
     }
 
     @Test func clearPreviewResetsErrorStateToo() async {
@@ -86,9 +96,13 @@ struct SyncViewModelTests {
 
     // MARK: - #147: target path display
 
-    @Test func displayPathResolvesRelativeTargetsAgainstWorkingDirectory() {
-        let vm = SyncViewModel(client: makeClient())
-        let cwd = FileManager.default.currentDirectoryPath
+    @Test func theDefaultProjectDirectoryIsHomeNotTheWorkingDirectory() {
+        #expect(SyncViewModel(client: makeClient()).projectDirectory == NSHomeDirectory())
+    }
+
+    @Test func displayPathResolvesRelativeTargetsAgainstTheProjectDirectory() {
+        let cwd = "/Users/example"
+        let vm = SyncViewModel(client: makeClient(), projectDirectory: cwd)
 
         let rootTarget = SyncTargetStatus(
             name: "claude",

@@ -44,7 +44,7 @@ extension HarnessesPage {
         .disabled(harness.configFound && !harness.configParsed)
         .help(harness.configFound && !harness.configParsed
             ? "Fix the unreadable config first; install refuses to rewrite it"
-            : "Install Symaira Brain into \(harness.name) with a profile")
+            : "Install Agents into \(harness.name) with a profile")
         .accessibilityLabel(harness.installed ? "Change profile for \(harness.name)" : "Install into \(harness.name)")
     }
 
@@ -61,7 +61,7 @@ extension HarnessesPage {
     }
 
     private func install(_ harness: HarnessStatus, profile: String) {
-        if harness.installed {
+        if HarnessInstallPolicy.needsConfirmation(harness) {
             pendingInstall = PendingInstall(harness: harness, profile: profile)
         } else {
             Task { await vm.install(harness: harness.name, profile: profile, dryRun: false) }
@@ -99,8 +99,8 @@ extension HarnessesPage {
             SymairaFormSection(
                 sync.dryRun ? "Sync Preview" : "Last Sync",
                 footer: sync.dryRun
-                    ? "Nothing was written. Relative paths resolve against \(sync.syncWorkingDirectory)."
-                    : "Relative paths resolve against \(sync.syncWorkingDirectory)."
+                    ? "Nothing was written. Instruction files are resolved under \(sync.projectDirectory)."
+                    : "Instruction files were written under \(sync.projectDirectory)."
             ) {
                 if summary.targets.isEmpty {
                     SymairaFormRow("No Targets", description: "No harness takes instruction files from this sync.")

@@ -343,39 +343,44 @@ public final class SyncViewModel: ObservableObject {
     @Published public var isLoading = false
     @Published public var errorMessage: String?
     @Published public var errorDetail: String?
+    /// Dry run is the safe state and the default; the page persists the
+    /// user's choice under `brain.syncDryRun`.
     @Published public var dryRun = true
     @Published public var isBinaryNotFound = false
-    /// True once the user has confirmed a live (writing) sync in this
-    /// session. The first live sync always asks for confirmation; later
-    /// ones run immediately (#148).
-    @Published public private(set) var liveSyncConfirmed = false
+    /// True between the user confirming a live (writing) sync and the next
+    /// `sync()`. A live sync needs its own confirmation every time: the flag
+    /// is used up by the run it allowed, and a change of the dry-run mode
+    /// voids it.
+    @Published public private(set) var liveSyncArmed = false
 
     private let client: SymBrainClient
 
-    public init(client: SymBrainClient) {
+    /// The directory handed to `symbrain sync --project`. Never the app's own
+    /// working directory.
+    public let projectDirectory: String
+
+    /// - Parameter projectDirectory: where the sync resolves its targets. The
+    ///   default is the user's home folder; the app's working directory (`/`
+    ///   when launched from Finder) is never used.
+    public init(client: SymBrainClient, projectDirectory: String = NSHomeDirectory()) {
         self.client = client
+        self.projectDirectory = projectDirectory
     }
 
-    /// The directory `symbrain sync` resolves relative targets against.
-    /// The CLI defaults `--project` to its working directory, which the
-    /// runner inherits from this app (#147).
-    public var syncWorkingDirectory: String {
-        FileManager.default.currentDirectoryPath
-    }
-
-    /// True when pressing Sync Now may run without a confirmation alert:
-    /// dry-run previews are always safe, and a live sync only needs the
-    /// one-time confirmation per session (#148).
+    /// True when pressing Sync may run without a confirmation alert: only a
+    /// dry-run preview, which writes nothing.
     public var canSyncImmediately: Bool {
-        dryRun || liveSyncConfirmed
+        dryRun
     }
 
     /// Handles a Dry Run toggle change (#148). Entering dry-run mode
     /// refreshes the preview (safe — nothing is written). Leaving dry-run
     /// mode must NOT run a sync: it only clears the stale preview so
     /// results are shown as no longer current. Live syncs happen solely
-    /// via Sync Now.
+    /// via Sync, after the confirmation. Either way a pending confirmation
+    /// is void.
     public func dryRunChanged(to newValue: Bool) async {
+        liveSyncArmed = false
         if newValue {
             await sync()
         } else {
@@ -383,9 +388,9 @@ public final class SyncViewModel: ObservableObject {
         }
     }
 
-    /// Records that the user confirmed a live sync for this session (#148).
+    /// Records that the user confirmed the next live sync.
     public func confirmLiveSync() {
-        liveSyncConfirmed = true
+        liveSyncArmed = true
     }
 
     /// Clears the stale preview without touching the filesystem (#148).
@@ -397,20 +402,25 @@ public final class SyncViewModel: ObservableObject {
     }
 
     /// Resolves a reported target path for display. The CLI reports paths
-    /// relative to its project directory (e.g. "./CLAUDE.md"); they are
-    /// resolved against `syncWorkingDirectory` so the UI shows the real
-    /// absolute target (#147).
+    /// under the project directory it was given; a relative one is resolved
+    /// against `projectDirectory` so the UI shows the real absolute target.
     public func displayPath(for target: SyncTargetStatus) -> String {
         if target.path.hasPrefix("/") {
             return target.path
         }
-        return URL(fileURLWithPath: syncWorkingDirectory)
+        return URL(fileURLWithPath: projectDirectory)
             .appendingPathComponent(target.path)
             .standardizedFileURL
             .path
     }
 
+    /// Runs the sync in the current mode. A live run (dry run off) is refused
+    /// unless `confirmLiveSync()` was called since the last run.
     public func sync() async {
+        if !dryRun {
+            guard liveSyncArmed else { return }
+            liveSyncArmed = false
+        }
         isLoading = true
         errorMessage = nil
         errorDetail = nil
@@ -418,7 +428,7 @@ public final class SyncViewModel: ObservableObject {
         defer { isLoading = false }
 
         do {
-            syncSummary = try await client.sync(dryRun: dryRun)
+            syncSummary = try await client.sync(dryRun: dryRun, projectDirectory: projectDirectory)
         } catch {
             let friendly = formatError(error)
             errorMessage = friendly.message

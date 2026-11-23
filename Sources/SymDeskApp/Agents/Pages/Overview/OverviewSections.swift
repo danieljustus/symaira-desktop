@@ -93,12 +93,18 @@ extension OverviewPage {
     }
 
     private func harnesses(_ report: BrainDoctorReport) -> some View {
-        SymairaFormSection("Harnesses", footer: "Connecting a harness and changing its profile is done with the symbrain CLI for now (symbrain install, symbrain profile).") {
-            ForEach(Array(report.harnesses.enumerated()), id: \.element.name) { index, harness in
-                if index > 0 { SymairaFormDivider() }
-                SymairaFormRow(harness.name, description: harnessDescription(harness)) {
-                    SymairaStatusLabel(harnessStatus(harness), tone: harnessTone(harness))
+        VStack(alignment: .leading, spacing: SymairaSpacing.small) {
+            SymairaFormSection("Harnesses", footer: "Connect a harness or change its profile on the Harnesses page.") {
+                ForEach(Array(report.harnesses.enumerated()), id: \.element.name) { index, harness in
+                    if index > 0 { SymairaFormDivider() }
+                    SymairaFormRow(harness.name, description: harnessDescription(harness)) {
+                        SymairaStatusLabel(harnessStatus(harness), tone: harnessTone(harness))
+                    }
                 }
+            }
+            if let openHarnesses {
+                Button("Manage Harnesses", action: openHarnesses)
+                    .symairaButtonStyle(.secondary)
             }
         }
     }

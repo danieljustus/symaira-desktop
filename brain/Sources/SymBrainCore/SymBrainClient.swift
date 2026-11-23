@@ -254,25 +254,22 @@ public struct SymBrainClient: Sendable {
 
     // MARK: - sync --json
 
-    /// Run `symbrain sync --json` and decode the result.
-    public func sync() async throws -> SyncSummary {
-        guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
-        }
-        return try await runner.runDecoding(
-            SyncSummary.self,
-            executable: binary,
-            arguments: ["sync", "--json"]
-        )
-    }
-
-    /// Run `symbrain sync --json --dry-run` and decode the result.
-    public func sync(dryRun: Bool) async throws -> SyncSummary {
+    /// Run `symbrain sync --json [--dry-run] --project <directory>` and decode
+    /// the result.
+    ///
+    /// The CLI resolves every instruction target (`AGENTS.md`, `CLAUDE.md`,
+    /// `.cursor/rules/symbrain.mdc`) and the project instruction file against
+    /// `--project`, which defaults to the process's working directory
+    /// (`brain/rust/symbrain-cli/src/sync_cli.rs:118,238`). A GUI app's own
+    /// working directory is arbitrary (`/` when launched from Finder), so the
+    /// directory is a required argument here and is always passed explicitly.
+    public func sync(dryRun: Bool, projectDirectory: String) async throws -> SyncSummary {
         guard let binary = resolveBinary() else {
             throw CLIRunnerError.binaryNotFound(tool: "symbrain")
         }
         var args = ["sync", "--json"]
         if dryRun { args.append("--dry-run") }
+        args += ["--project", projectDirectory]
         return try await runner.runDecoding(
             SyncSummary.self,
             executable: binary,

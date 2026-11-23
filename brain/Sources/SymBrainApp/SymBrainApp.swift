@@ -36,7 +36,6 @@ final class ClientHolder: ObservableObject {
 /// Existing preference keys. They predate the redesign and must not change.
 enum PreferenceKey {
     static let binaryPathOverride = "binaryPathOverride"
-    static let syncDryRun = "syncDryRun"
     static let updatePrefix = "com.symaira.brain"
     static let updateSkippedTag = "com.symaira.brain.updateSkippedTag"
     /// Added with the AppKit workspace; the app was dark-only before.

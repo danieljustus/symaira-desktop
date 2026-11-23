@@ -16,6 +16,9 @@ Subcommands:
   verify    check an archive against the member contract (and run `version`)
   checksums write checksums.txt for every archive in a directory
   formula   render Formula/symdesk.rb from checksums.txt
+  add-app-checksums / verify-app-checksums
+            add / check the app ZIP and DMG lines in checksums.txt (the in-app
+            updater verifies `SymDesk-<v>.zip` against that line)
   verify-set  check the complete unified release set in a directory: the three
             symaira-desktop archives plus the six Brain archives (symbrain and
             symbrowse), one combined checksums.txt, nothing else
@@ -166,6 +169,60 @@ def write_checksums(directory: Path) -> Path:
     return path
 
 
+def app_asset_names(version: str) -> tuple[str, str]:
+    """The macOS app assets that `release-macos-app` publishes: the update ZIP and the DMG."""
+    return (f"SymDesk-{version}.zip", f"Symaira-Desktop-{version}-macos.dmg")
+
+
+def _read_checksum_lines(path: Path) -> dict[str, str]:
+    listed: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        digest, sep, name = line.partition("  ")
+        if not sep or len(digest) != 64 or not name or name in listed:
+            raise SystemExit(f"{path.name}: malformed or duplicate line {line!r}")
+        listed[name] = digest
+    return listed
+
+
+def add_app_checksums(version: str, checksums: Path, directory: Path) -> Path:
+    """Merge the app ZIP and DMG in `directory` into an existing checksums.txt.
+
+    The in-app updater downloads `SymDesk-<v>.zip` and checks it against its
+    `checksums.txt` line before it extracts anything, so the ZIP must be in the
+    same signed file as the nine archives. Both app assets are required; an
+    older line for either is replaced; the result stays sorted by name.
+    """
+    listed = _read_checksum_lines(checksums)
+    for name in app_asset_names(version):
+        asset = directory / name
+        if not asset.is_file():
+            raise SystemExit(f"missing app asset {asset}")
+        listed[name] = sha256(asset)
+    checksums.write_text("".join(f"{listed[n]}  {n}\n" for n in sorted(listed)))
+    return checksums
+
+
+def verify_app_checksums(version: str, checksums: Path, directory: Path) -> list[str]:
+    """Problems with the app lines of checksums.txt against the app assets in `directory`."""
+    if not checksums.is_file():
+        return ["missing checksums.txt"]
+    try:
+        listed = _read_checksum_lines(checksums)
+    except SystemExit as error:
+        return [str(error)]
+    problems = []
+    for name in app_asset_names(version):
+        if name not in listed:
+            problems.append(f"checksums.txt has no line for {name}")
+        elif not (directory / name).is_file():
+            problems.append(f"missing app asset {name}")
+        elif listed[name] != sha256(directory / name):
+            problems.append(f"{name}: checksum mismatch")
+    if sorted(listed) != list(listed):
+        problems.append("checksums.txt is not sorted by name")
+    return problems
+
+
 def unified_archive_names(version: str) -> set[str]:
     """Every tarball of one unified release: Desktop (3) plus both Brain products (6)."""
     names = {archive_name(version, os_name, arch) for os_name, arch in TARGETS}
@@ -189,9 +246,16 @@ def verify_release_set(version: str, directory: Path) -> list[str]:
             problems.append(f"checksums.txt: malformed or duplicate line {line!r}")
             continue
         listed[name] = digest
-    if set(listed) != present:
-        problems.append(f"checksums.txt lists {sorted(listed)}, directory has {sorted(present)}")
-    for name in sorted(present & set(listed)):
+    # Once `release-macos-app` has published its assets, the same file also
+    # carries the app ZIP and DMG lines; no other non-archive line is allowed.
+    app_names = set(app_asset_names(version))
+    archives = {name: digest for name, digest in listed.items() if name not in app_names}
+    if set(archives) != present:
+        problems.append(f"checksums.txt lists {sorted(archives)}, directory has {sorted(present)}")
+    for name in sorted(present & set(archives)):
+        if archives[name] != sha256(directory / name):
+            problems.append(f"{name}: checksum mismatch")
+    for name in sorted(app_names & set(listed) & {p.name for p in directory.iterdir()}):
         if listed[name] != sha256(directory / name):
             problems.append(f"{name}: checksum mismatch")
     if sorted(listed) != list(listed):
@@ -260,6 +324,16 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("directory", type=Path)
     c = sub.add_parser("checksums")
     c.add_argument("directory", type=Path)
+    aa = sub.add_parser("add-app-checksums",
+                        help="add the app ZIP and DMG of a directory to an existing checksums.txt")
+    aa.add_argument("--version", required=True)
+    aa.add_argument("--checksums", required=True, type=Path)
+    aa.add_argument("directory", type=Path)
+    va = sub.add_parser("verify-app-checksums",
+                        help="check that checksums.txt covers the app ZIP and DMG of a directory")
+    va.add_argument("--version", required=True)
+    va.add_argument("--checksums", required=True, type=Path)
+    va.add_argument("directory", type=Path)
     f = sub.add_parser("formula")
     f.add_argument("--version", required=True)
     f.add_argument("--checksums", required=True, type=Path)
@@ -289,6 +363,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"PASS {len(unified_archive_names(args.version))} archives and one combined checksums.txt for {args.version}")
     elif args.cmd == "checksums":
         print(write_checksums(args.directory))
+    elif args.cmd == "add-app-checksums":
+        print(add_app_checksums(args.version, args.checksums, args.directory))
+    elif args.cmd == "verify-app-checksums":
+        errors = verify_app_checksums(args.version, args.checksums, args.directory)
+        for error in errors:
+            print(f"FAIL {error}", file=sys.stderr)
+        if errors:
+            return 1
+        print(f"PASS checksums.txt covers {', '.join(app_asset_names(args.version))}")
     elif args.cmd == "formula":
         text = render_formula(args.version, args.checksums)
         if args.out:

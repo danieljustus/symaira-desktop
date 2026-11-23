@@ -99,6 +99,13 @@ for forbidden in "HOMEBREW_TAP_TOKEN" "Symaira-Brain" "symaira-brain" "Casks/sym
     exit 1
   fi
 done
+# The in-app updater verifies the app ZIP against checksums.txt (A2.5 review I1):
+# the app job must add both app lines, sign the file again and read it back.
+require_fixed "$WORKFLOW" 'package.py add-app-checksums --version "$VERSION"' "app ZIP and DMG lines added to checksums.txt"
+require_fixed "$WORKFLOW" 'package.py verify-app-checksums --version "$VERSION"' "app checksum lines verified against the published bytes"
+require_fixed_count "$WORKFLOW" 'cosign verify-blob' 3 "checksums.txt signature verified in the release and again in the app job"
+require_fixed "$WORKFLOW" 'gh release upload "$GITHUB_REF_NAME" --clobber "$sums/checksums.txt" "$sums/checksums.txt.sig" "$sums/checksums.txt.pem"' "extended checksums.txt re-uploaded with its signature"
+require_fixed "$WORKFLOW" 'cmp "$published/$ZIP_NAME" "dist/$ZIP_NAME"' "published ZIP bytes equal the built ZIP"
 require_fixed "$README" "cosign verify-blob" "consumer verification command"
 require_fixed "$README" "https://token.actions.githubusercontent.com" "OIDC issuer"
 

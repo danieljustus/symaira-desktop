@@ -243,6 +243,8 @@ targets:
       - package: symaira-corekit
         product: SymairaTheme
       - package: symaira-corekit
+        product: SymairaToolKit
+      - package: symaira-corekit
         product: SymairaKeychain
       - target: SymDeskMobileShare
       - target: SymDeskWidget

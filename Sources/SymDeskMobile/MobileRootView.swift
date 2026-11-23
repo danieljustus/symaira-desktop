@@ -936,6 +936,8 @@ struct MobileNoteRow: View {
 private struct MobileSettingsView: View {
     @EnvironmentObject private var vault: MobileVaultStore
     @AppStorage("appearance") private var appearance: SymairaAppearance = .system
+    /// Absent by default; the Agents row exists only for `on` (standard suite).
+    @AppStorage(MobileAgentsPreference.areaModeKey) private var agentsAreaMode: String?
     @State private var isDisconnectConfirmationPresented = false
     @State private var isImporterPresented = false
 	@State private var isServerSheetPresented = false
@@ -958,6 +960,10 @@ private struct MobileSettingsView: View {
 
                         SymairaFormSection("Appearance") {
                             SymairaAppearancePicker(selection: $appearance)
+                        }
+
+                        if MobileAgentsPreference.isAgentsVisible(rawMode: agentsAreaMode) {
+                            MobileAgentsSettingsRow()
                         }
 
                         Button {

@@ -135,3 +135,17 @@ Every Brain page file that moved in A2.3 maps to a row above: `Pages/Overview` (
 `Pages/Skills` (M17), `Pages/Activity` (M18), `Modules` (M5–M7), `Shared` (all pages; `FlowLayout` is now `BadgeFlowLayout`,
 `CommandLineView` is now `CopyableCommandView`). A2.4 moved `Pages/Harnesses` (M11–M13) and `Pages/Profiles` (M14);
 `Pages/Credentials` (M19–M28) did not move.
+
+## 6. Implementation status (iOS rows; updated in package A3)
+
+Files are under `Sources/SymDeskMobile/`. The standalone `SymBrainMobile` target and `brain/Sources/SymBrainMobile` are untouched until A5a.
+
+| # | Status | Where / note |
+| --- | --- | --- |
+| I1 | done (A3) | `MobileAgentsView.swift`: read-only notice, State Cores, How It Works; copy says "Symaira Desktop" / "Agents". Reached from Settings ▸ Agents, a row that exists only when `agents.areaMode == on` (`MobileAgentsPreference`, `MobileRootView.swift` `MobileSettingsView`) |
+| I2 | done (A3) | same screen, section "Symaira Tools" (`SymairaToolRegistry.active`, MCP badge); `SymairaToolKit` added to the `SymDeskMobile` target, CoreKit stays at exact 0.23.0 |
+| I3 | done (A3) | same screen, section "Set Up on Your Mac": six steps; each copy button has the label "Copy <step> Command" and a 44 pt frame |
+| I4 | done (A3) | no new tab; the tab bar keeps Overview, Notes, Documents, Ask, Settings |
+| I5, I6 | open (A5a / release) | unchanged |
+
+The visibility rule (absent by default, shown only for the exact value `on`, hidden for `automatic`, `off` and any other value) is covered by `Tests/SymDeskMobileTests/MobileAgentsVisibilityTests.swift` against an isolated defaults suite.

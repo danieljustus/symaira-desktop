@@ -603,6 +603,17 @@ final class DeskUpdateModelTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: installed.appending(path: "Contents/version"), encoding: .utf8), "old")
     }
 
+    /// Only the failure path: an app that does not exist is never launched, so the test starts nothing.
+    func testTheWorkspaceRelauncherThrowsWhenTheAppCannotBeLaunched() async throws {
+        let missing = try makeFolder().appending(path: "Missing.app", directoryHint: .isDirectory)
+        do {
+            try await WorkspaceAppRelauncher().relaunch(appURL: missing)
+            XCTFail("a missing app cannot be reported as started")
+        } catch {
+            // expected
+        }
+    }
+
     func testTheRequestCarriesTheRunningAppsOwnTeam() async throws {
         // A request built by the model carries the running app's own team, not a stored one.
         let box = RequestBox()
@@ -657,6 +668,10 @@ final class DeskUpdateModelTests: XCTestCase {
         XCTAssertEqual(DeskUpdatePolicy.owner, "danieljustus")
         XCTAssertEqual(DeskUpdatePolicy.repo, "symaira-desktop")
         XCTAssertEqual(DeskUpdatePolicy.preferencePrefix, "com.symaira.desktop")
+        // The identifier an update must carry is the one the Mac target is built with.
+        XCTAssertEqual(DeskUpdatePolicy.bundleIdentifier, "com.symaira.desktop")
+        let project = try String(contentsOf: Self.root.appending(path: "project.yml"), encoding: .utf8)
+        XCTAssertTrue(project.contains("PRODUCT_BUNDLE_IDENTIFIER: \(DeskUpdatePolicy.bundleIdentifier)\n"))
         XCTAssertEqual(DeskUpdatePolicy.skippedTagKey, "com.symaira.desktop.updateSkippedTag")
         let model = try code("Sources/SymDeskApp/Updates/DeskUpdateModel.swift")
         XCTAssertTrue(model.contains("UpdateInstaller.performInstall"))

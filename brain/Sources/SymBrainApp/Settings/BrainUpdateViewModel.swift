@@ -91,7 +91,7 @@ final class BrainUpdateViewModel: ObservableObject {
         case .skipped(let release):
             updateInfo = "Skipped version \(release.tagName)"
         case .installing(let progress):
-            updateInfo = "Installing... \(Int(progress * 100))%"
+            updateInfo = "Installing… \(Int(progress * 100))%"
         case .readyToRelaunch:
             updateInfo = "Update ready — relaunch to apply"
         case .error(let message):

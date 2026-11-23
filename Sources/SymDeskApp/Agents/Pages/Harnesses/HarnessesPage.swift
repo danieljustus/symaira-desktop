@@ -200,7 +200,8 @@ struct HarnessesPage: View {
             case .ready:
                 EmptyView()
             }
-            SymairaFormSection("Sync Folder", footer: "Dry Run previews and live syncs resolve their targets in this folder, never in the app's own working directory.") {
+            SymairaFormSection("Sync Folder", footer: "Instruction files such as AGENTS.md and CLAUDE.md are previewed and written in this folder, never in the app's own working directory. "
+                + "The skills part of a sync still reads its disabled-target list (.symskills.toml) from the app's working directory; that is a known limit.") {
                 SymairaFormRow("Project Folder", description: folderDescription(status)) {
                     Button(action: chooseFolder) { Text(status == .notChosen ? "Choose…" : "Change…") }
                         .symairaButtonStyle(.secondary)

@@ -144,7 +144,7 @@ Files are under `Sources/SymDeskMobile/`. The standalone `SymBrainMobile` target
 | --- | --- | --- |
 | I1 | done (A3) | `MobileAgentsView.swift`: read-only notice, State Cores, How It Works; copy says "Symaira Desktop" / "Agents". Reached from Settings ▸ Agents, a row that exists only when `agents.areaMode == on` (`MobileAgentsPreference`, `MobileRootView.swift` `MobileSettingsView`) |
 | I2 | done (A3) | same screen, section "Symaira Tools" (`SymairaToolRegistry.active`, MCP badge); `SymairaToolKit` added to the `SymDeskMobile` target, CoreKit stays at exact 0.23.0 |
-| I3 | done (A3) | same screen, section "Set Up on Your Mac": six steps; each copy button has the label "Copy <step> Command" and a 44 pt frame |
+| I3 | done (A3) | same screen, section "Set Up on Your Mac": six steps; each copy button has the accessibility label "Copy <step> Command" and a 44 pt tap area (`CopyCommandButton`; `SymairaIconButton` only taps on the glyph, see the CoreKit gap note in the A3 report) |
 | I4 | done (A3) | no new tab; the tab bar keeps Overview, Notes, Documents, Ask, Settings |
 | I5, I6 | open (A5a / release) | unchanged |
 

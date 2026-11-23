@@ -170,14 +170,33 @@ struct MobileAgentsView: View {
             }
             Spacer(minLength: 0)
             if let command = step.command {
-                SymairaIconButton("Copy \(step.title) Command", icon: .copy, size: 18) {
-                    UIPasteboard.general.string = command
-                }
-                .frame(minWidth: 44, minHeight: 44)
+                CopyCommandButton(title: "Copy \(step.title) Command", command: command)
             }
         }
         .padding(.vertical, SymairaSpacing.small)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Step \(step.id), \(step.title)")
+    }
+}
+
+/// Icon button that copies one command. `SymairaIconButton` sizes its tap area
+/// to the glyph (an outer `.frame` only adds empty space around it), so the
+/// 44 pt target (A11Y-3) is set on the label and its content shape instead.
+private struct CopyCommandButton: View {
+    let title: String
+    let command: String
+    @State private var taps = 0
+
+    var body: some View {
+        Button {
+            taps += 1
+            UIPasteboard.general.string = command
+        } label: {
+            SymairaIconView(.copy, size: 18, trigger: taps)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(title)
     }
 }

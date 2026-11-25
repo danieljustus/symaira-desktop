@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Darwin
 import Foundation
 import os
@@ -8,6 +9,7 @@ import os
 /// Only the directly spawned command is registered, not Vault's detached clearer.
 public final class VaultPromptLifetime: Sendable {
     public static let application = VaultPromptLifetime()
+    @MainActor private static let terminationObserver = application.observeTermination(in: .default)
     private static let grace: Duration = .milliseconds(250)
 
     private struct State: Sendable {
@@ -17,6 +19,18 @@ public final class VaultPromptLifetime: Sendable {
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     init() {}
+
+    /// Install once from each app entry point. The observer runs inline on
+    /// AppKit's posting thread, not in a Task that could outlive quit.
+    @MainActor public static func installApplicationTerminationObserver() {
+        _ = terminationObserver
+    }
+
+    func observeTermination(in center: NotificationCenter) -> NSObjectProtocol {
+        center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [self] _ in
+            applicationWillTerminate()
+        }
+    }
 
     func spawn(
         observe: @escaping @Sendable (VaultSuspendedLaunch.Event) -> Void,
@@ -65,7 +79,7 @@ public final class VaultPromptLifetime: Sendable {
     }
 
     /// Call synchronously before AppKit exits. This also fences late spawns.
-    public func applicationWillTerminate() {
+    private func applicationWillTerminate() {
         state.withLock { state in
             state.quitting = true
             Self.terminate(Array(state.children.keys), in: &state, graceful: true)

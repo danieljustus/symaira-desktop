@@ -33,14 +33,23 @@ public final class VaultRequestBudget {
 public final class VaultCopyRecovery {
     public static let application = VaultCopyRecovery(defaults: .standard)
     private static let defaultsKey = "vaultOutstandingCopyID"
-    private let defaults: UserDefaults?
+    private let saveID: (String?) -> Void
+    private let wallNow: () -> Date
     private var copyID: String?
     private var recoveredOnLaunch = false
     private var deadlineTask: Task<Void, Never>?
 
-    public init(defaults: UserDefaults? = nil) {
-        self.defaults = defaults
-        self.copyID = defaults?.string(forKey: Self.defaultsKey).flatMap { VaultValueClient.validCopyID($0) ? $0 : nil }
+    public convenience init(defaults: UserDefaults? = nil) {
+        self.init(storedID: defaults?.string(forKey: Self.defaultsKey)) { id in
+            if let id { defaults?.set(id, forKey: Self.defaultsKey) }
+            else { defaults?.removeObject(forKey: Self.defaultsKey) }
+        }
+    }
+
+    init(storedID: String?, wallNow: @escaping () -> Date = { Date() }, saveID: @escaping (String?) -> Void) {
+        self.copyID = storedID.flatMap { VaultValueClient.validCopyID($0) ? $0 : nil }
+        self.wallNow = wallNow
+        self.saveID = saveID
     }
 
     public func recoverOnLaunch(using client: any VaultClipboardOperating) async {
@@ -53,18 +62,22 @@ public final class VaultCopyRecovery {
     func record(_ receipt: VaultCopyReceipt, using client: any VaultClipboardOperating) {
         guard VaultValueClient.validCopyID(receipt.copyID) else { return }
         copyID = receipt.copyID
-        defaults?.set(receipt.copyID, forKey: Self.defaultsKey)
+        saveID(receipt.copyID)
         deadlineTask?.cancel()
         deadlineTask = nil
         // Vault normally schedules and owns this. If spawning its clearer
         // failed, issue only the same guarded state command at the deadline.
         if !receipt.clearerStarted {
-            let delay = min(30, max(0, receipt.expiresAt.timeIntervalSinceNow))
+            let delay = fallbackDelay(for: receipt)
             deadlineTask = Task { @MainActor [weak self] in
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                 await self?.clear(receipt.copyID, using: client)
             }
         }
+    }
+
+    func fallbackDelay(for receipt: VaultCopyReceipt) -> Double {
+        min(30, max(0, receipt.expiresAt.timeIntervalSince(wallNow())))
     }
 
     private func clear(_ expectedID: String, using client: any VaultClipboardOperating) async {
@@ -80,7 +93,7 @@ public final class VaultCopyRecovery {
         }
         guard copyID == expectedID else { return }
         copyID = nil
-        defaults?.removeObject(forKey: Self.defaultsKey)
+        saveID(nil)
     }
 }
 #endif

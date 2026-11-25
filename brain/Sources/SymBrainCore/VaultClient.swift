@@ -44,10 +44,31 @@ public struct VaultClient: Sendable {
     /// The pinned provenance policy (design §4.2.9, §7.4 D1).
     public let pin: VaultBinaryPin
     public let runner: CLIRunner
+    typealias SensitiveCommand = @Sendable (URL, [String], Data?, Double) async throws -> Data
+    private let sensitiveCommand: SensitiveCommand
 
     public init(pin: VaultBinaryPin = VaultBinaryPin(), runner: CLIRunner = CLIRunner()) {
+        self.init(pin: pin, runner: runner) { executable, arguments, input, timeout in
+            if let input, #available(macOS 27, *) {
+                // An interim CLI can still attempt presence when status did
+                // not declare it. Own even the typed unlock's prompt child.
+                guard let binary = pin.resolve().binary, binary.url == executable else {
+                    throw VaultValueError.bindingRejected
+                }
+                let result = try await VaultBoundValueRunner().run(binary: binary, arguments: arguments, stdin: input, timeout: timeout)
+                guard result.exitCode == 0, !result.isTruncated else {
+                    throw VaultValueError.cli(code: "unlock_failed", exitCode: result.exitCode)
+                }
+                return Data()
+            }
+            return try await runner.runChecked(executable, arguments: arguments, stdin: input, timeout: timeout)
+        }
+    }
+
+    init(pin: VaultBinaryPin, runner: CLIRunner = CLIRunner(), sensitiveCommand: @escaping SensitiveCommand) {
         self.pin = pin
         self.runner = runner
+        self.sensitiveCommand = sensitiveCommand
     }
 
     // MARK: - Binary resolution
@@ -133,12 +154,12 @@ public struct VaultClient: Sendable {
         ttl: String = "15m",
         profile: String? = nil
     ) async throws {
+        var input = Data((passphrase + "\n").utf8)
+        defer { input.resetBytes(in: 0..<input.count) }
         do {
-            _ = try await runner.runChecked(
+            _ = try await sensitiveCommand(
                 try executable(),
-                arguments: arguments(profile: profile, command: ["unlock", "--ttl", ttl, "--no-pipe-warning"]),
-                stdin: Data((passphrase + "\n").utf8),
-                timeout: 60
+                arguments(profile: profile, command: ["unlock", "--ttl", ttl, "--no-pipe-warning"]), input, 60
             )
         } catch is CancellationError {
             throw CancellationError()
@@ -253,13 +274,20 @@ public struct VaultClient: Sendable {
     /// and never calls an `access` value operation or returns a value.
     public func approvalDecide(id: String, approve: Bool, profile: String? = nil) async throws -> VaultApprovalOutcome {
         guard Self.validApprovalID(id) else { throw CLIRunnerError.invalidJSON(description: "invalid approval request id: expected apr- followed by 12 lowercase hexadecimal characters") }
-        let data = try await runner.runChecked(try executable(), arguments: arguments(profile: profile, command: ["approval", "decide", id, approve ? "--approve" : "--deny", "--output", "json"]), timeout: 30)
         do {
+            var data = try await sensitiveCommand(try executable(), arguments(profile: profile, command: ["approval", "decide", id, approve ? "--approve" : "--deny", "--output", "json"]), nil, 30)
+            defer { data.resetBytes(in: 0..<data.count) }
             struct Response: Decodable { let outcome: VaultApprovalOutcome }
             let outcome = try JSONDecoder().decode(Response.self, from: data).outcome
-            guard outcome.id == id, outcome.status == (approve ? "approved" : "denied") else { throw CLIRunnerError.invalidJSON(description: "approval outcome did not match requested request") }
-            return outcome
-        } catch let error as CLIRunnerError { throw error }
+            guard outcome.id == id, outcome.status == (approve ? "approved" : "denied") else {
+                throw CLIRunnerError.invalidJSON(description: "approval outcome did not match requested request")
+            }
+            let date = outcome.decidedAt.flatMap(parseModuleTimestamp)
+            guard outcome.decidedAt == nil || date != nil else {
+                throw CLIRunnerError.invalidJSON(description: "invalid approval decision timestamp")
+            }
+            return VaultApprovalOutcome(id: id, status: outcome.status, decidedAt: date?.ISO8601Format())
+        } catch is CancellationError { throw CancellationError() }
         catch { throw CLIRunnerError.invalidJSON(description: "invalid approval decision response") }
     }
 

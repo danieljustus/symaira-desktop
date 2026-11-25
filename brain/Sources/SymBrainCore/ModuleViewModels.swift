@@ -457,8 +457,8 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
 
     /// D3: a control is enabled only for an `enabled` handshake whose gate is
     /// `required`, whose approval method is an OS dialog and whose matching
-    /// capability is advertised. Copy is advertised by a later CLI slice; it
-    /// stays out of the UI until `capabilities.copy` is true.
+    /// capability is advertised. Copy stays out of the UI until
+    /// `capabilities.copy` is true.
     public func valueControlReason(_ operation: VaultValueOperation) -> String? {
         valuePolicyReason(operation) ?? valueBusyReason
     }
@@ -777,7 +777,8 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             approvalOutcome = outcome
             approvalSnapshot = nil
             approvalRequests.removeAll { $0.id == outcome.id }
-            statusMessage = approve ? "Approval granted by the vault service." : "Approval denied by the vault service."
+            statusMessage = approve ? "Agent approval recorded. No credential value was released."
+                                    : "Agent denial recorded. No credential value was released."
         } catch is CancellationError {
             return
         } catch {

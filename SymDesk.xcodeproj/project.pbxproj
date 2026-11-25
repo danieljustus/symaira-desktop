@@ -177,6 +177,7 @@
 		6AF48B7EFACD0CDF228B1209 /* SymMeetParakeet in Frameworks */ = {isa = PBXBuildFile; productRef = CFC4A8551DE90AD90DB866C0 /* SymMeetParakeet */; };
 		6AF9B6FF1F42DB3767F71A6C /* MobileAgentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44092C804DABFCB82AE51895 /* MobileAgentsView.swift */; };
 		6B73103C2097D1655E0BB1B7 /* RetrievalStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9BAB2ADA2A1F0FDAFA121EF /* RetrievalStatusTests.swift */; };
+		6CAF4E9A11CF72C874375426 /* VaultPromptLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62D27936673C2E5371C3693 /* VaultPromptLifecycleTests.swift */; };
 		6E19A037568AB27A20163D2C /* VaultBoundValueRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0779D51530258389CCDEDEB7 /* VaultBoundValueRunner.swift */; };
 		6E590402856D2491045A5C95 /* MobileSearchIndexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BFB5C11ABF9660DEC6F4CB1 /* MobileSearchIndexTests.swift */; };
 		6F2C2AB3F563B8089400FF53 /* VaultRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6C5A97D0123DAB847C4D86 /* VaultRegistry.swift */; };
@@ -242,6 +243,7 @@
 		8F73A29BCD5CE339DDFB340D /* MobileFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ED4910C2AAB0E28F8439A27 /* MobileFallbackTests.swift */; };
 		8F889B6BC4C79B2CD50D56FF /* BrainSettingsMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56694BDF4451C64D1DDD17D5 /* BrainSettingsMigrationTests.swift */; };
 		8F9961D39DCEFE670F2BCCE6 /* AudioOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA90D714EDFDB61E00133A5E /* AudioOverview.swift */; };
+		9074139E7CB1A6BC82D5F1CF /* VaultDesktopAccessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87484D20FCF2D0732EDDD4C9 /* VaultDesktopAccessTests.swift */; };
 		9137F4866B45AB38C2F9893B /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60D11F75DE8FA2F92A29F275 /* ShareViewController.swift */; };
 		93AB4112A5820CC47B45DB2E /* AsyncActionTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBD01F47531831816ECBBC9 /* AsyncActionTracker.swift */; };
 		948BD7889E83F590617FC30A /* MobileScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D129D44067038FA7246871A0 /* MobileScanView.swift */; };
@@ -676,6 +678,7 @@
 		83A0DE0654F68709A6FD0620 /* OverviewPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewPage.swift; sourceTree = "<group>"; };
 		83D9A9D5A06473CC244100C1 /* PaperlessImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaperlessImportView.swift; sourceTree = "<group>"; };
 		84DC693940DE25AA4055E681 /* CoreBinaryDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreBinaryDiscovery.swift; sourceTree = "<group>"; };
+		87484D20FCF2D0732EDDD4C9 /* VaultDesktopAccessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultDesktopAccessTests.swift; sourceTree = "<group>"; };
 		87E0D92670D59C75BE6A2EA6 /* DictationHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHost.swift; sourceTree = "<group>"; };
 		8948F04EC3090C19864630CC /* AsyncActionTrackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncActionTrackerTests.swift; sourceTree = "<group>"; };
 		894BE31814E42F68B3630CC2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -723,6 +726,7 @@
 		A385C79A5970CEA674B78CB0 /* DeskCoreReOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeskCoreReOCR.swift; sourceTree = "<group>"; };
 		A545700BC1442130B2E04486 /* BrainConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainConnection.swift; sourceTree = "<group>"; };
 		A60D1BDE16EFA4EF064577CB /* TranscriptTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptTimelineView.swift; sourceTree = "<group>"; };
+		A62D27936673C2E5371C3693 /* VaultPromptLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultPromptLifecycleTests.swift; sourceTree = "<group>"; };
 		A68D64871B4AA84AF8340744 /* MobileVaultParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileVaultParserTests.swift; sourceTree = "<group>"; };
 		A726A751CC6C7762A829A4D9 /* DictationSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationSettingsSection.swift; sourceTree = "<group>"; };
 		A936F22C03C3BB7F68DE7F85 /* AgentsAreaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentsAreaViews.swift; sourceTree = "<group>"; };
@@ -1402,9 +1406,11 @@
 				29F1344EDCC9A08DF2A613B7 /* TestTemporaryDirectory.swift */,
 				B416898BEAE50A2CCD0080EE /* VaultAccessHandshakeTests.swift */,
 				B2465B307B2ADC92393380C9 /* VaultBoundStatusRunnerTests.swift */,
+				87484D20FCF2D0732EDDD4C9 /* VaultDesktopAccessTests.swift */,
 				C13CB4E3DDB6B34630384E3C /* VaultIntakeDecodingTests.swift */,
 				0CC5AB87B60F3DF86AC0F32E /* VaultIntakeStateMachineTests.swift */,
 				E1841A15A657E0FAB4668DF8 /* VaultMetadataReadTests.swift */,
+				A62D27936673C2E5371C3693 /* VaultPromptLifecycleTests.swift */,
 				B07757CD0DAB428AC8A03E84 /* VaultTestSupport.swift */,
 				4D8B60FCD7CD2C5056902DC8 /* VaultValueReleaseTests.swift */,
 			);
@@ -2326,9 +2332,11 @@
 				224DC01022043B804C9FA4B9 /* TestTemporaryDirectory.swift in Sources */,
 				35434E0B76A6C586B5F42CF5 /* VaultAccessHandshakeTests.swift in Sources */,
 				44ADBC50AD22C56A7ABDB19A /* VaultBoundStatusRunnerTests.swift in Sources */,
+				9074139E7CB1A6BC82D5F1CF /* VaultDesktopAccessTests.swift in Sources */,
 				68B519126E178BF1A81F80F7 /* VaultIntakeDecodingTests.swift in Sources */,
 				460D797D024B471DEC50CD4D /* VaultIntakeStateMachineTests.swift in Sources */,
 				818A08322A13F611A6DBD1FE /* VaultMetadataReadTests.swift in Sources */,
+				6CAF4E9A11CF72C874375426 /* VaultPromptLifecycleTests.swift in Sources */,
 				84BE59422E4F52B640DFE17B /* VaultTestSupport.swift in Sources */,
 				32E781064AD5A52076FBA144 /* VaultValueReleaseTests.swift in Sources */,
 			);

@@ -60,15 +60,12 @@ struct CredentialEditor: View {
                 }
                 Section {
                     if vm.isAwaitingValue {
-                        Text("Waiting for approval in Symaira Vault…").symairaText(.secondary)
-                        Button("Cancel Request") { vm.cancelValueRequest() }
-                            .help("Terminate this pending Symaira Vault request.")
-                            .accessibilityLabel("Cancel value request")
+                        CredentialApprovalPending(cancel: vm.cancelValueRequest)
                     }
                     if let error = vm.errorMessage {
                         SymairaNotice(message: [error, vm.errorDetail].compactMap { $0 }.joined(separator: "\n"), tone: .critical)
                     }
-                    if let reason { Text(reason).symairaText(.caption) }
+                    if !vm.isAwaitingValue, let reason { Text(reason).symairaText(.caption) }
                 }
             }
             .formStyle(.grouped)
@@ -140,7 +137,7 @@ struct CredentialEditor: View {
                     .help(clearReason ?? "Remove \(field.name) after confirmation.")
                     .accessibilityLabel(clearReason.map { "Clear \(field.name) unavailable: \($0)" } ?? "Clear \(field.name)")
             }
-            if let reason = clearReason ?? revealReason { Text(reason).symairaText(.caption) }
+            if !vm.isAwaitingValue, let reason = clearReason ?? revealReason { Text(reason).symairaText(.caption) }
         }
     }
 

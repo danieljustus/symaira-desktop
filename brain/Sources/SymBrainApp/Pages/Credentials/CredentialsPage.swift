@@ -7,8 +7,8 @@ import SymBrainCore
 /// approved one-time reveal/TOTP display.
 ///
 /// Screen card — Destination: Credentials (6 of 7). Job: find a credential and
-/// confirm its structure; primary action Delete Credential, while Create stays
-/// in the vault CLI until slice D4. Data: the separate `symvault` process —
+/// confirm its structure, or create and edit it through the separate
+/// `symvault` process. Data:
 /// `access status` for the value-surface decision, `list` and path-scoped
 /// `search` for the entries, `access fields` for one entry's names and kinds
 /// (never a value), `delete` for removal, plus approvals and intake. Values

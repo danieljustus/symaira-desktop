@@ -15,7 +15,7 @@ struct VaultValueReleaseTests {
 
     // MARK: - Fakes
 
-    private final class RecordingLogger: VaultValueLogging, Sendable {
+    final class RecordingLogger: VaultValueLogging, Sendable {
         private let records = Mutex<[String]>([])
         var messages: [String] { records.withLock { $0 } }
         func record(_ event: VaultValueEvent) { records.withLock { $0.append(event.message) } }
@@ -58,31 +58,35 @@ struct VaultValueReleaseTests {
     }
 
     @MainActor
-    private final class EnabledHandshake: VaultAccessChecking {
+    final class EnabledHandshake: VaultAccessChecking {
         let status: VaultAccessStatus
         init(capabilities: Set<VaultAccessCapability> = VaultAccessCapability.required,
-             method: String = "touch_id", available: Bool = true, gate: String = "required") {
+             method: String = "touch_id", available: Bool = true, gate: String = "required", presence: Bool = false) {
             status = VaultAccessStatus(
                 schemaVersion: 1, valueGate: gate, approvalMethod: method,
-                approvalAvailable: available, capabilities: capabilities, hardeningState: nil
+                approvalAvailable: available, capabilities: capabilities, hardeningState: nil, presenceConfigured: presence
             )
         }
         func perform(profile: String?) async -> VaultValueAccess { .enabled(status) }
     }
 
     @MainActor
-    private final class MetadataClient: VaultClientProtocol {
+    final class MetadataClient: VaultClientProtocol {
         let detail: VaultEntryDetail
         var locked = false
+        var fieldReads = 0
+        var unlockCommand: ((String, String, String?) async throws -> Void)?
         init(_ detail: VaultEntryDetail) { self.detail = detail }
         var isInstalled: Bool { true }
         func availability(profile: String?) async -> VaultAvailability { locked ? .locked : .ready }
         func version(profile: String?) async throws -> String { "fixture" }
-        func unlock(passphrase: String, ttl: String, profile: String?) async throws {}
+        func unlock(passphrase: String, ttl: String, profile: String?) async throws {
+            try await unlockCommand?(passphrase, ttl, profile)
+        }
         func lock(profile: String?) async throws { locked = true }
         func list(profile: String?) async throws -> [VaultEntrySummary] { [] }
         func searchPaths(query: String, profile: String?) async throws -> [VaultEntrySummary] { [] }
-        func fields(path: String, profile: String?) async throws -> VaultEntryDetail { detail }
+        func fields(path: String, profile: String?) async throws -> VaultEntryDetail { fieldReads += 1; return detail }
         func delete(path: String, profile: String?) async throws -> VaultDeleteConfirmation {
             VaultDeleteConfirmation(submittedPath: path, confirmedPath: path, confirmedAbsent: true)
         }
@@ -216,7 +220,7 @@ struct VaultValueReleaseTests {
         }
     }
 
-    private static func acceptingPin() -> VaultBinaryPin {
+    static func acceptingPin() -> VaultBinaryPin {
         VaultBinaryPin(
             candidates: ["/pinned/symvault"],
             entryStatus: { _ in .present },
@@ -262,7 +266,7 @@ struct VaultValueReleaseTests {
             do {
                 _ = try await runner.run(
                     binary: binary,
-                    arguments: ["-c", "printf \(VaultValueReleaseTests.canary) > \(marker.path); printf '\(VaultValueReleaseTests.canary)'"],
+                    arguments: ["-c", "printf fixture > \"$1\"; printf fixture", "sh", marker.path],
                     timeout: 5
                 )
                 Issue.record("a rejected child must not produce a result")
@@ -372,7 +376,7 @@ struct VaultValueReleaseTests {
         await ready.refreshValueAccess()
         #expect(ready.canUseValue(.reveal))
         #expect(ready.canUseValue(.totp))
-        #expect(ready.canCopyValue) // the control is gated; the CLI copy command is later
+        #expect(ready.canCopyValue)
     }
 
     @MainActor
@@ -383,13 +387,10 @@ struct VaultValueReleaseTests {
         let vm = await makeViewModel(client: client, logger: logger, clock: { now })
         await vm.requestValue(.reveal, path: Self.path, field: "password", version: Self.version)
         #expect(vm.visibleValue?.text == VaultValueReleaseTests.canary)
-        var wall = Date(timeIntervalSince1970: 1_800_000_000)
-        let originalWall = wall
         now += .seconds(29)
         vm.valueClockDidTick()
         #expect(vm.visibleValue != nil)
-        wall = wall.addingTimeInterval(-3600)
-        #expect(wall < originalWall)
+
         now += .seconds(1)
         vm.valueClockDidTick()
         #expect(vm.visibleValue == nil)

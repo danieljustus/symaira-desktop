@@ -2,17 +2,19 @@ import SwiftUI
 import SymairaTheme
 import SymBrainCore
 
-extension CredentialsPage {
-    /// The only pending state a value request shows. There is no retry after
-    /// denial, cancellation or timeout: each approved value is one explicit click.
-    var approvalWaiting: some View {
+/// Both entry and editor contexts use the same pending state. The entries
+/// context does not render it when the editor owns the sheet.
+struct CredentialApprovalPending: View {
+    let cancel: () -> Void
+
+    var body: some View {
         HStack(spacing: SymairaSpacing.small) {
             ProgressView()
                 .controlSize(.small)
                 .accessibilityHidden(true)
             Text("Waiting for approval in Symaira Vault…").symairaText(.bodyEmphasized)
             Spacer()
-            Button("Cancel") { vm.cancelValueRequest() }
+            Button("Cancel", action: cancel)
                 .symairaButtonStyle(.secondary)
                 .help("Stop waiting and terminate the pending Symaira Vault command.")
                 .accessibilityLabel("Cancel value request")
@@ -20,10 +22,12 @@ extension CredentialsPage {
         .symairaCard()
         .accessibilityElement(children: .contain)
     }
+}
 
+extension CredentialsPage {
     /// D3 controls are shown per field. Every disabled control carries its
     /// reason as help, caption and accessibility label (GUIDELINES STATE-6,
-    /// A11Y-1). Values never go into the pasteboard from this slice.
+    /// A11Y-1). Only the Vault CLI can copy a credential value.
     @ViewBuilder
     func valueControls(_ field: VaultFieldDescriptor, path: String) -> some View {
         if field.kind == "totp" || field.name == VaultValueClient.totpField {
@@ -41,6 +45,7 @@ extension CredentialsPage {
                 .disabled(reason != nil)
                 .help(reason ?? "Copy this field through Symaira Vault after system approval.")
                 .accessibilityLabel(reason.map { "Copy unavailable: \($0)" } ?? "Copy \(field.name)")
+            if !vm.isAwaitingValue, let reason { disabledReason(reason) }
         }
     }
 
@@ -61,7 +66,7 @@ extension CredentialsPage {
                     .help(reason ?? "Reveal this field after approval in Symaira Vault.")
                     .accessibilityLabel(reason.map { "Reveal unavailable: \($0)" } ?? "Reveal \(field.name)")
             }
-            if let reason { disabledReason(reason) }
+            if !vm.isAwaitingValue, let reason { disabledReason(reason) }
         }
         if visible, let remaining = vm.remainingSeconds {
             Text("Visible for \(remaining)s").symairaText(.caption)
@@ -92,7 +97,7 @@ extension CredentialsPage {
                     .help(reason ?? "Generate a code after approval in Symaira Vault.")
                     .accessibilityLabel(reason.map { "Code unavailable: \($0)" } ?? "Generate a TOTP code")
             }
-            if let reason { disabledReason(reason) }
+            if !vm.isAwaitingValue, let reason { disabledReason(reason) }
         }
         if visible, let remaining = vm.remainingSeconds {
             Text("Remaining \(remaining)s · a new code needs a new approval")

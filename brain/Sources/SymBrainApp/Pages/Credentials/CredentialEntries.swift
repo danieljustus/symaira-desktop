@@ -7,7 +7,7 @@ extension CredentialsPage {
 
     var entriesSection: some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
-            if vm.isAwaitingValue && editor == nil { approvalWaiting }
+            if vm.isAwaitingValue && editor == nil { CredentialApprovalPending(cancel: vm.cancelValueRequest) }
             if let receipt = vm.copyReceipt {
                 SymairaNotice(
                     title: "Copied by Symaira Vault",
@@ -30,7 +30,7 @@ extension CredentialsPage {
                         .accessibilityLabel(reason.map { "Create unavailable: \($0)" } ?? "Create Credential")
                 }
             }
-            if vm.valueControlsAvailable, let reason = vm.writeControlReason(.create) {
+            if vm.valueControlsAvailable, !vm.isAwaitingValue, let reason = vm.writeControlReason(.create) {
                 Text(reason).symairaText(.caption)
             }
             if vm.isLoading && vm.entries.isEmpty {

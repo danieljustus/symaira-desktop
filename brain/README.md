@@ -85,10 +85,18 @@ code that also reaps these children would invalidate this design.
 The check requires macOS 27's atomically close-on-exec anonymous pipes. On
 older macOS versions it leaves the value gate closed rather than using a
 pathname or briefly inheritable descriptor; metadata operations do not depend
-on this check. This is a value-free status boundary, not the authorization
-path for future value release: the dynamic signature requirement pins Team,
-identifier and Apple anchor, but the static cdhash is not a kernel proof of
-the mapped build.
+on this check. This is a value-free status boundary: a static cdhash alone
+does not prove the identity of the mapped build. Before resuming a child for
+credential access, the value runner evaluates Team, identifier, Apple anchor
+and the pinned cdhash together with `SecCodeCheckValidity` on the running
+`SecCode` guest. The additional process-path check is not the loaded-image
+proof; the runner does not query dynamic attributes on a static-code copy.
+
+The clipboard value and detached clearer belong to `symvault`. The app
+retains only the copy ID for a guarded clear on the next launch. Cancelling a
+pending value operation or quitting reaps only the app's directly owned child,
+not the detached clearer. A queue decision on the Requests tab records an
+agent approval or denial; it does not release a value or verify human presence.
 
 ### symbrain vs. the guard layer
 

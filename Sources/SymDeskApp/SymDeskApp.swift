@@ -1,5 +1,6 @@
 import SwiftUI
 import SymairaTheme
+import SymBrainCore
 import SymDeskCore
 
 struct SymDeskApp: App {
@@ -33,6 +34,10 @@ struct SymDeskApp: App {
     /// Bumped when the vault is reset, so a window kept up for Agents starts
     /// the next vault with a fresh `ContentView` and model.
     @State private var vaultEpoch = 0
+
+    init() {
+        VaultPromptLifetime.installApplicationTerminationObserver()
+    }
 
     private var menuBarInserted: Binding<Bool> {
         Binding(

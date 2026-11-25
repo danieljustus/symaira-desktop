@@ -43,15 +43,8 @@ enum PreferenceKey {
     static let appearance = "symbrain_appearance"
 }
 
-final class BrainVaultAppDelegate: NSObject, NSApplicationDelegate {
-    func applicationWillTerminate(_ notification: Notification) {
-        VaultPromptLifetime.application.applicationWillTerminate()
-    }
-}
-
 @main
 struct SymBrainApp: App {
-    @NSApplicationDelegateAdaptor(BrainVaultAppDelegate.self) private var vaultLifecycle
     @FocusedValue(\.brainDestination) private var destination
     @AppStorage(PreferenceKey.binaryPathOverride) private var binaryPathOverride = ""
     @AppStorage(PreferenceKey.appearance) private var appearance: SymairaAppearance = .system
@@ -60,6 +53,7 @@ struct SymBrainApp: App {
     @StateObject private var status = AppStatus()
 
     init() {
+        VaultPromptLifetime.installApplicationTerminationObserver()
         let stored = UserDefaults.standard.string(forKey: PreferenceKey.binaryPathOverride) ?? ""
         _clientHolder = StateObject(wrappedValue: ClientHolder(binaryPathOverride: stored))
     }

@@ -151,13 +151,9 @@ private struct StubVaultClient: VaultClientProtocol {
     func list(profile: String?) async throws -> [VaultEntrySummary] { [] }
     func searchPaths(query: String, profile: String?) async throws -> [VaultEntrySummary] { [] }
     func fields(path: String, profile: String?) async throws -> VaultEntryDetail { result }
-    func create(path: String, value: String, profile: String?) async throws -> VaultCreateConfirmation {
-        VaultCreateConfirmation(submittedPath: path, confirmedPath: path, confirmedFieldCount: result.fieldCount)
-    }
     func delete(path: String, profile: String?) async throws -> VaultDeleteConfirmation {
         VaultDeleteConfirmation(submittedPath: path, confirmedPath: path, confirmedAbsent: true)
     }
-    func generatePassword(length: Int, symbols: Bool, profile: String?) async throws -> String { "generated-fixture" }
     func intakePreview(files: [URL], profile: String?) async throws -> VaultIntakeResponse { VaultIntakeResponse(importID: nil, results: []) }
     func intakeStage(files: [URL], ocrTexts: [URL: URL], moveToTrash: Bool, profile: String?) async throws -> VaultIntakeResponse { VaultIntakeResponse(importID: "fixture", results: []) }
     func intakeReviewBatches(profile: String?) async throws -> [String] { ["fixture"] }
@@ -214,13 +210,9 @@ private final class ControlledVaultClient: VaultClientProtocol {
         }
     }
 
-    func create(path: String, value: String, profile: String?) async throws -> VaultCreateConfirmation {
-        VaultCreateConfirmation(submittedPath: path, confirmedPath: path, confirmedFieldCount: 1)
-    }
     func delete(path: String, profile: String?) async throws -> VaultDeleteConfirmation {
         VaultDeleteConfirmation(submittedPath: path, confirmedPath: path, confirmedAbsent: true)
     }
-    func generatePassword(length: Int, symbols: Bool, profile: String?) async throws -> String { "generated-fixture" }
     func intakePreview(files: [URL], profile: String?) async throws -> VaultIntakeResponse { VaultIntakeResponse(importID: nil, results: []) }
     func intakeStage(files: [URL], ocrTexts: [URL: URL], moveToTrash: Bool, profile: String?) async throws -> VaultIntakeResponse { VaultIntakeResponse(importID: "fixture", results: []) }
     func intakeReviewBatches(profile: String?) async throws -> [String] { ["fixture"] }
@@ -274,42 +266,6 @@ func waitUntil(timeout: Duration = .seconds(10), _ condition: @MainActor () -> B
 
 @MainActor
 extension ModuleViewModelSkeletonTests {
-    @Test func createEntryClearsCompleteDraftAfterSuccessfulCreate() async {
-        let vm = VaultViewModel(
-            client: StubVaultClient(result: VaultEntryDetail(path: "work/new", version: "v1", fieldCount: 2, fields: [])),
-            handshake: StubHandshake()
-        )
-        vm.availability = .ready
-        vm.createPath = "work/new"
-        vm.createValue = "do-not-retain"
-        vm.createType = "basic_auth"
-        vm.createUsername = "alice"
-        vm.createURL = "https://example.invalid"
-        vm.createNotes = "fixture note"
-        vm.createUsageHint = "fixture hint"
-        vm.createAutoRotate = true
-        vm.createExpiresAt = "2030-01-01T00:00:00Z"
-        vm.createTOTPSecret = "totp-fixture"
-        vm.createTOTPIssuer = "Example"
-        vm.createTOTPAccount = "alice@example.invalid"
-
-        await vm.createEntry()
-
-        #expect(vm.createPath.isEmpty)
-        #expect(vm.createValue.isEmpty)
-        #expect(vm.createType == "password")
-        #expect(vm.createUsername.isEmpty)
-        #expect(vm.createURL.isEmpty)
-        #expect(vm.createNotes.isEmpty)
-        #expect(vm.createUsageHint.isEmpty)
-        #expect(vm.createAutoRotate == false)
-        #expect(vm.createExpiresAt.isEmpty)
-        #expect(vm.createTOTPSecret.isEmpty)
-        #expect(vm.createTOTPIssuer.isEmpty)
-        #expect(vm.createTOTPAccount.isEmpty)
-        #expect(vm.createConfirmation?.submittedPath == "work/new")
-        #expect(vm.createConfirmation?.confirmedFieldCount == 2)
-    }
 
 @Test func theCapabilityCheckRunsOnLoadAndAgainAfterAnUpdate() async {
         let handshake = CountingHandshake()
@@ -389,55 +345,6 @@ extension ModuleViewModelSkeletonTests {
         #expect(vm.detail == nil)
     }
 
-
-    @Test func vaultClientSubprocessRejectsMultilineBeforeDispatch() async throws {
-        let dir = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let marker = dir.appendingPathComponent("invoked")
-        let script = "#!/bin/sh\ntouch \"\(marker.path)\"\n"
-        let binary = try scriptedVaultBinary(script, in: dir)
-        let client = scriptedVaultClient(binary)
-        for value in ["line-one\nline-two", "line-one\rline-two", "line-one\r\nline-two"] {
-            await #expect(throws: CLIRunnerError.self) {
-                _ = try await client.create(path: "work/item", value: value)
-            }
-        }
-        #expect(!FileManager.default.fileExists(atPath: marker.path))
-    }
-
-
-    @Test func vaultClientCreateRejectsCRLFCRAndLFBeforeDispatch() async throws {
-        let dir = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let marker = dir.appendingPathComponent("invoked")
-        let script = "#!/bin/sh\ntouch \"\(marker.path)\"\ncase \"$3\" in add) cat >/dev/null; exit 0;; access) printf '%s' '{\"schema_version\":1,\"path\":\"work/item\",\"version\":\"v1\",\"field_count\":1,\"fields\":[{\"name\":\"password\",\"kind\":\"string\",\"revealable\":true}]}'; exit 0;; esac\nexit 1\n"
-        let binary = try scriptedVaultBinary(script, in: dir)
-        let client = scriptedVaultClient(binary)
-
-        // Mutation-negative control: this fixture reliably marks a dispatched command.
-        _ = try await client.create(path: "work/item", value: "control")
-        #expect(FileManager.default.fileExists(atPath: marker.path))
-        try FileManager.default.removeItem(at: marker)
-
-        for value in ["line-one\r\nline-two", "line-one\rline-two", "line-one\nline-two"] {
-            do {
-                _ = try await client.create(path: "work/item", value: value)
-                Issue.record("create accepted a multiline secret")
-            } catch let error as CLIRunnerError {
-                if case .invalidJSON(let description) = error {
-                    #expect(description == "multiline secret values are not supported")
-                } else {
-                    Issue.record("create returned the wrong CLIRunnerError: \(error)")
-                }
-            } catch {
-                Issue.record("create returned a non-CLI error: \(error)")
-            }
-            #expect(!FileManager.default.fileExists(atPath: marker.path))
-        }
-    }
-
 }
 
 #endif
@@ -460,56 +367,6 @@ extension ModuleViewModelSkeletonTests {
     } catch {
         Issue.record("wrong error type for multiple OCR inputs: \(error)")
     }
-}
-
-
-@Test func vaultClientCreateUsesMetadataAndOrderedTOTPStdinAndRejectsPaymentCreation() async throws {
-    let dir = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let argsFile = dir.appendingPathComponent("args")
-    let stdinFile = dir.appendingPathComponent("stdin")
-    let marker = dir.appendingPathComponent("payment-invoked")
-    let script = "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"\(argsFile.path)\"\nif [ \"$3\" = add ]; then cat > \"\(stdinFile.path)\"; exit 0; fi\nif [ \"$3\" = access ] && [ \"$4\" = fields ]; then printf '%s' '{\"schema_version\":1,\"path\":\"work/basic\",\"version\":\"v1\",\"field_count\":2,\"fields\":[{\"name\":\"basic_auth\",\"kind\":\"string\",\"revealable\":true},{\"name\":\"username\",\"kind\":\"string\",\"revealable\":true}]}'; exit 0; fi\ntouch \"\(marker.path)\"; exit 1\n"
-    let binary = try scriptedVaultBinary(script, in: dir)
-    let client = scriptedVaultClient(binary)
-    let secret = String(repeating: "s", count: 19)
-    let totp = String(repeating: "t", count: 16)
-
-    let confirmation = try await client.create(draft: VaultCredentialDraft(
-        path: "work/basic", type: "basic_auth", secret: secret, username: "alice",
-        url: "https://example.invalid", notes: "fixture notes", usageHint: "fixture hint",
-        autoRotate: true, expiresAt: "2030-01-01T00:00:00Z", totpSecret: totp,
-        totpIssuer: "Example", totpAccount: "alice@example.invalid"))
-    #expect(confirmation.confirmedPath == "work/basic")
-
-    let args = try String(contentsOf: argsFile).split(separator: "\n").map(String.init)
-    #expect(Array(args.prefix(23)) == [
-        "--color", "never", "add", "work/basic", "--stdin-value", "--type", "basic_auth",
-        "--username", "alice", "--url", "https://example.invalid", "--notes", "fixture notes",
-        "--usage-hint", "fixture hint", "--expires-at", "2030-01-01T00:00:00Z", "--auto-rotate",
-        "--stdin-totp-secret", "--totp-issuer", "Example", "--totp-account", "alice@example.invalid"
-    ])
-    let stdin = try Data(contentsOf: stdinFile)
-    let records = stdin.split(separator: 0x0A, omittingEmptySubsequences: false)
-    #expect(records.count == 3)
-    #expect(records[0].count == 19)
-    #expect(records[1].count == 16)
-    #expect(records[2].isEmpty)
-
-    do {
-        _ = try await client.create(draft: VaultCredentialDraft(path: "work/payment", type: "payment", secret: secret))
-        Issue.record("payment creation was accepted")
-    } catch let error as CLIRunnerError {
-        guard case .invalidJSON(let description) = error else {
-            Issue.record("payment creation returned the wrong error: \(error)")
-            return
-        }
-        #expect(description == "invalid credential path or type")
-    } catch {
-        Issue.record("payment creation returned a non-CLI error: \(error)")
-    }
-    #expect(!FileManager.default.fileExists(atPath: marker.path))
 }
 
 @MainActor
@@ -553,9 +410,7 @@ private final class DelayedApprovalClient: VaultClientProtocol {
     func fields(path: String, profile: String?) async throws -> VaultEntryDetail {
         VaultEntryDetail(path: path, version: "v1", fieldCount: 0, fields: [])
     }
-    func create(path: String, value: String, profile: String?) async throws -> VaultCreateConfirmation { VaultCreateConfirmation(submittedPath: path, confirmedPath: path, confirmedFieldCount: 0) }
     func delete(path: String, profile: String?) async throws -> VaultDeleteConfirmation { VaultDeleteConfirmation(submittedPath: path, confirmedPath: path, confirmedAbsent: true) }
-    func generatePassword(length: Int, symbols: Bool, profile: String?) async throws -> String { "generated" }
     func intakePreview(files: [URL], profile: String?) async throws -> VaultIntakeResponse { VaultIntakeResponse(importID: nil, results: []) }
     func intakeStage(files: [URL], ocrTexts: [URL: URL], moveToTrash: Bool, profile: String?) async throws -> VaultIntakeResponse { VaultIntakeResponse(importID: nil, results: []) }
     func intakeReviewBatches(profile: String?) async throws -> [String] { [] }
@@ -668,5 +523,156 @@ private final class DelayedApprovalClient: VaultClientProtocol {
     #expect(vm.isLoadingApprovals == false)
 }
 
+// MARK: - D1 access generation (review B4) and delete cancellation (B8)
+
+/// Hands out answers on demand: with `holdAll` it suspends every call so a
+/// test can decide which answer arrives first.
+private final class GatedHandshake: VaultAccessChecking, @unchecked Sendable {
+    private let holdAll = Mutex(true)
+    private let pending = Mutex<[CheckedContinuation<VaultValueAccess, Never>]>([])
+    private let calls = Mutex(0)
+    var fallback: VaultValueAccess = .disabled(.statusUnreadable)
+
+    init(holdAll: Bool = true) {
+        self.holdAll.withLock { $0 = holdAll }
+    }
+
+    var callCount: Int { calls.withLock { $0 } }
+    var pendingCount: Int { pending.withLock { $0.count } }
+
+    func setHoldAll(_ value: Bool) { holdAll.withLock { $0 = value } }
+
+    func perform(profile: String?) async -> VaultValueAccess {
+        calls.withLock { $0 += 1 }
+        guard holdAll.withLock({ $0 }) else { return fallback }
+        return await withCheckedContinuation { continuation in
+            pending.withLock { $0.append(continuation) }
+        }
+    }
+
+    /// Completes the `index`-th suspended call, in arrival order.
+    func resolve(_ index: Int = 0, with access: VaultValueAccess) {
+        let continuation = pending.withLock { $0.isEmpty ? nil : $0.remove(at: index) }
+        continuation?.resume(returning: access)
+    }
+}
+
+private func enabledAccessFixture() -> VaultValueAccess {
+    .enabled(
+        VaultAccessStatus(
+            schemaVersion: 1, valueGate: "required", approvalMethod: "touch_id",
+            approvalAvailable: true, capabilities: VaultAccessCapability.required,
+            hardeningState: "unavailable"
+        )
+    )
+}
+
+@MainActor
+@Test func anOlderHandshakeCannotRepublishAnEnabledValueSurface() async {
+    let handshake = GatedHandshake()
+    let vm = VaultViewModel(
+        client: StubVaultClient(result: VaultEntryDetail(path: "work/x", version: "v1", fieldCount: 0, fields: [])),
+        handshake: handshake
+    )
+
+    let older = Task { await vm.refreshValueAccess() }
+    for _ in 0..<200 { if handshake.pendingCount == 1 { break }; await Task.yield() }
+    let newer = Task { await vm.refreshValueAccess() }
+    for _ in 0..<200 { if handshake.pendingCount == 2 { break }; await Task.yield() }
+    #expect(handshake.pendingCount == 2)
+
+    // The newer request refuses, then the older one arrives enabled.
+    handshake.resolve(1, with: .disabled(.statusUnreadable))
+    await newer.value
+    #expect(vm.valueControlsAvailable == false)
+
+    handshake.resolve(0, with: enabledAccessFixture())
+    await older.value
+
+    #expect(vm.valueControlsAvailable == false)
+    #expect(vm.valueAccess == .disabled(.statusUnreadable))
+}
+
+@MainActor
+@Test func theValueSurfaceIsWithdrawnWhileAHandshakeIsInFlight() async {
+    let handshake = GatedHandshake(holdAll: false)
+    handshake.fallback = enabledAccessFixture()
+    let vm = VaultViewModel(
+        client: StubVaultClient(result: VaultEntryDetail(path: "work/x", version: "v1", fieldCount: 0, fields: [])),
+        handshake: handshake
+    )
+    await vm.refreshValueAccess()
+    #expect(vm.valueControlsAvailable)
+
+    handshake.setHoldAll(true)
+    let refresh = Task { await vm.refreshValueAccess() }
+    for _ in 0..<200 { if handshake.pendingCount == 1 { break }; await Task.yield() }
+
+    // Unknown status: the previous enablement must not survive it.
+    #expect(vm.valueAccess.isChecking)
+    #expect(vm.valueControlsAvailable == false)
+
+    handshake.resolve(0, with: enabledAccessFixture())
+    await refresh.value
+    #expect(vm.valueControlsAvailable)
+}
+
+/// A full page refresh withdraws the value surface before it awaits the new
+/// status, so a revalidation cannot leave the previous enablement usable.
+@MainActor
+@Test func aPageRefreshWithdrawsTheValueSurfaceWhileTheHandshakeRuns() async {
+    let handshake = GatedHandshake(holdAll: false)
+    handshake.fallback = enabledAccessFixture()
+    let vm = VaultViewModel(
+        client: StubVaultClient(result: VaultEntryDetail(path: "work/x", version: "v1", fieldCount: 0, fields: [])),
+        handshake: handshake
+    )
+    await vm.refreshValueAccess()
+    #expect(vm.valueControlsAvailable)
+
+    handshake.setHoldAll(true)
+    let refresh = Task { await vm.refresh() }
+    for _ in 0..<200 { if handshake.pendingCount == 1 { break }; await Task.yield() }
+    #expect(vm.valueAccess.isChecking)
+    #expect(vm.valueControlsAvailable == false)
+
+    handshake.resolve(0, with: .disabled(.approvalUnavailable("unavailable")))
+    await refresh.value
+    #expect(vm.valueControlsAvailable == false)
+    #expect(vm.valueAccess == .disabled(.approvalUnavailable("unavailable")))
+}
+
+/// B8: cancelling the delete task terminates the child; that is not a vault
+/// failure and must not be reported as one.
+private struct CancellingDeleteClient: VaultClientProtocol {
+    var isInstalled: Bool { true }
+    func availability(profile: String?) async -> VaultAvailability { .ready }
+    func version(profile: String?) async throws -> String { "test" }
+    func unlock(passphrase: String, ttl: String, profile: String?) async throws {}
+    func lock(profile: String?) async throws {}
+    func list(profile: String?) async throws -> [VaultEntrySummary] { [] }
+    func searchPaths(query: String, profile: String?) async throws -> [VaultEntrySummary] { [] }
+    func fields(path: String, profile: String?) async throws -> VaultEntryDetail {
+        VaultEntryDetail(path: path, version: "v1", fieldCount: 0, fields: [])
+    }
+    func delete(path: String, profile: String?) async throws -> VaultDeleteConfirmation {
+        throw CancellationError()
+    }
+    func intakePreview(files: [URL], profile: String?) async throws -> VaultIntakeResponse { VaultIntakeResponse(importID: nil, results: []) }
+    func intakeStage(files: [URL], ocrTexts: [URL: URL], moveToTrash: Bool, profile: String?) async throws -> VaultIntakeResponse { VaultIntakeResponse(importID: nil, results: []) }
+    func intakeReviewBatches(profile: String?) async throws -> [String] { [] }
+    func intakePromote(importID: String, overwrite: Bool, profile: String?) async throws {}
+}
+
+@MainActor
+@Test func aCancelledDeleteIsNotReportedAsAFailure() async {
+    let vm = VaultViewModel(client: CancellingDeleteClient(), handshake: StubHandshake())
+    vm.availability = .ready
+    await vm.deleteEntry(path: "work/x")
+
+    #expect(vm.errorMessage == nil)
+    #expect(vm.statusMessage == "Delete cancelled.")
+    #expect(vm.isDeleting == false)
+}
 
 #endif

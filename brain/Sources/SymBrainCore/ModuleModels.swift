@@ -361,43 +361,6 @@ public struct VaultEntryDetail: Decodable, Sendable, Equatable {
     }
 }
 
-/// Non-secret fields accepted by the documented `symvault add` and `set` surfaces.
-/// Secret material is kept separate and is never included in confirmations.
-public struct VaultCredentialDraft: Sendable, Equatable {
-    public var path: String
-    public var type: String
-    public var secret: String
-    public var username: String
-    public var url: String
-    public var notes: String
-    public var usageHint: String
-    public var autoRotate: Bool
-    public var expiresAt: String
-    public var totpSecret: String
-    public var totpIssuer: String
-    public var totpAccount: String
-
-    public init(path: String, type: String = "password", secret: String = "", username: String = "", url: String = "", notes: String = "", usageHint: String = "", autoRotate: Bool = false, expiresAt: String = "", totpSecret: String = "", totpIssuer: String = "", totpAccount: String = "") {
-        self.path = path; self.type = type; self.secret = secret; self.username = username; self.url = url
-        self.notes = notes; self.usageHint = usageHint; self.autoRotate = autoRotate; self.expiresAt = expiresAt
-        self.totpSecret = totpSecret; self.totpIssuer = totpIssuer; self.totpAccount = totpAccount
-    }
-}
-
-/// Submitted and service-confirmed metadata remain distinguishable; no secret
-/// value is retained or returned.
-public struct VaultCreateConfirmation: Sendable, Equatable {
-    public let submittedPath: String
-    public let confirmedPath: String
-    public let confirmedFieldCount: Int
-
-    public init(submittedPath: String, confirmedPath: String, confirmedFieldCount: Int) {
-        self.submittedPath = submittedPath
-        self.confirmedPath = confirmedPath
-        self.confirmedFieldCount = confirmedFieldCount
-    }
-}
-
 /// Sanitized result of a human-initiated delete operation.
 public struct VaultDeleteConfirmation: Sendable, Equatable {
     public let submittedPath: String

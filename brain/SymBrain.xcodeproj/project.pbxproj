@@ -46,7 +46,6 @@
 		76E8895721D92EA46A646520 /* ViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB797B558BCC85838B09E52D /* ViewModels.swift */; };
 		7B8B462DD361B6B165D18C13 /* FocusedActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47443B2DCCCC694F3675786 /* FocusedActions.swift */; };
 		7CC6B65310B53E95751F24A1 /* ProbeProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0BC22D995E24F71B754E507 /* ProbeProcess.swift */; };
-		82A1D045FA7F349F12E30BB8 /* CredentialSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB065E219277083B0893A1D5 /* CredentialSheets.swift */; };
 		83714B3CC1282A0765E58F4A /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FBD3F0F9378282E7AC6067E /* ModelTests.swift */; };
 		86E28AB43B482873EE749E7B /* VaultIntakeDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6FE2438036AB8FAF4D86116 /* VaultIntakeDecodingTests.swift */; };
 		88F815E297A143A76D791C88 /* ScopeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0529C6F14F35336A10B3AAE /* ScopeViewModel.swift */; };
@@ -74,6 +73,7 @@
 		C0EB2ED4B65CF4EB45E107F9 /* OverviewTopography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60303C9CED359F3847832558 /* OverviewTopography.swift */; };
 		C1DCF68E5A8903202EAEE2BE /* SymBrainClientSearchPathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 783071E136AD70FA1A5175DA /* SymBrainClientSearchPathTests.swift */; };
 		CA67637219D56C8661B2C74C /* VaultMetadataReadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A98FF93DE4953F0458192BE /* VaultMetadataReadTests.swift */; };
+		CC14F2C3621F6D8F633D2CA9 /* VaultBoundStatusRunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E6A78884D7EB82967CC434A /* VaultBoundStatusRunnerTests.swift */; };
 		CD250E4C8A9FD4980F2393E6 /* ProfilesPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8350EE15A6E610604AC75A5 /* ProfilesPage.swift */; };
 		D147D323A0B2486C0E7F495A /* ModuleSourceBuild.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08097C23D3DBA1E9D8DAFAA6 /* ModuleSourceBuild.swift */; };
 		D2E0E68125EF98E00CD5006D /* VaultAccessHandshakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC9D7DC9379BF50ADDF83D5 /* VaultAccessHandshakeTests.swift */; };
@@ -86,6 +86,7 @@
 		E3FE7C3980C572D225ADF320 /* PageActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A1947C22555324C3278F5CE /* PageActions.swift */; };
 		E4553DB010C1ED985BA42905 /* CredentialEntries.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7223ED157439A4D1CD16BBC7 /* CredentialEntries.swift */; };
 		E46708EDA658D5631C9910B2 /* BrainBinaryOverride.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AE641444BE98252F247104D /* BrainBinaryOverride.swift */; };
+		E76726D65B737F43604C9908 /* VaultBoundStatusRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21F50914A07A5EFD3D03C14B /* VaultBoundStatusRunner.swift */; };
 		E883704FA2BE6D816550B49D /* BrainWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68369A3E099CB963598C2CF /* BrainWorkspace.swift */; };
 		E8C7A8584EB099EA03D99F73 /* SymairaTheme in Frameworks */ = {isa = PBXBuildFile; productRef = 0EFDD552CB42AFE785E795E8 /* SymairaTheme */; };
 		EB0D1094A70AB7DA4B099139 /* VaultTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98A34FD0CC1637D8933431F6 /* VaultTestSupport.swift */; };
@@ -125,6 +126,7 @@
 		13903858B2205FD0DDF314A0 /* VaultAccessStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultAccessStatus.swift; sourceTree = "<group>"; };
 		15AAC2C6738F79F00ED9913B /* SymBrainCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SymBrainCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1CE75AC9D1C9265838D2A466 /* ActivityPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityPage.swift; sourceTree = "<group>"; };
+		21F50914A07A5EFD3D03C14B /* VaultBoundStatusRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultBoundStatusRunner.swift; sourceTree = "<group>"; };
 		2DDFA6201EBE1C20A656FE31 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		361B90BF9C8858C0A72C8762 /* SymBrainClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SymBrainClient.swift; sourceTree = "<group>"; };
 		36DDD4ED7FF76000A7B51499 /* OverviewSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewSections.swift; sourceTree = "<group>"; };
@@ -147,6 +149,7 @@
 		77E5A9F53EAB3A22F60A60A4 /* HarnessPreviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarnessPreviewSheet.swift; sourceTree = "<group>"; };
 		7821000E983981B623C94545 /* HarnessRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarnessRows.swift; sourceTree = "<group>"; };
 		783071E136AD70FA1A5175DA /* SymBrainClientSearchPathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SymBrainClientSearchPathTests.swift; sourceTree = "<group>"; };
+		7E6A78884D7EB82967CC434A /* VaultBoundStatusRunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultBoundStatusRunnerTests.swift; sourceTree = "<group>"; };
 		82EC880D47C997D944E3DB9C /* MemoryPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryPage.swift; sourceTree = "<group>"; };
 		869D0CBE32A51B5ED19DC01D /* VaultBinaryPin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultBinaryPin.swift; sourceTree = "<group>"; };
 		8A01D85EB05083180A8648B9 /* OverviewPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewPage.swift; sourceTree = "<group>"; };
@@ -192,7 +195,6 @@
 		F4DDCAA1296AD5FFC38A606F /* SkillsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsPage.swift; sourceTree = "<group>"; };
 		F5AE2DC101366BB5786738DF /* ModuleSourceBuildTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleSourceBuildTests.swift; sourceTree = "<group>"; };
 		F68369A3E099CB963598C2CF /* BrainWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainWorkspace.swift; sourceTree = "<group>"; };
-		FB065E219277083B0893A1D5 /* CredentialSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialSheets.swift; sourceTree = "<group>"; };
 		FB25C751770FF552A574E5CE /* MemoryClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryClient.swift; sourceTree = "<group>"; };
 		FB797B558BCC85838B09E52D /* ViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewModels.swift; sourceTree = "<group>"; };
 		FFB0B6ECD3BBB68966B69AC2 /* BrainUpdateViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainUpdateViewModel.swift; sourceTree = "<group>"; };
@@ -322,7 +324,6 @@
 			children = (
 				7223ED157439A4D1CD16BBC7 /* CredentialEntries.swift */,
 				F39B2673CFC2FC2B8F733F94 /* CredentialRequests.swift */,
-				FB065E219277083B0893A1D5 /* CredentialSheets.swift */,
 				65680D92463E28565A7EFE28 /* CredentialsPage.swift */,
 			);
 			path = Credentials;
@@ -353,6 +354,7 @@
 				E3738C2274CBF0C920813692 /* SyncViewModelTests.swift */,
 				C171C21BAFD3C232CE72CCC0 /* TestTemporaryDirectory.swift */,
 				AAC9D7DC9379BF50ADDF83D5 /* VaultAccessHandshakeTests.swift */,
+				7E6A78884D7EB82967CC434A /* VaultBoundStatusRunnerTests.swift */,
 				D6FE2438036AB8FAF4D86116 /* VaultIntakeDecodingTests.swift */,
 				6BA4B3D6BA95C2B0343233E7 /* VaultIntakeStateMachineTests.swift */,
 				5A98FF93DE4953F0458192BE /* VaultMetadataReadTests.swift */,
@@ -445,6 +447,7 @@
 				E73BE736E11957D322956076 /* VaultAccessHandshake.swift */,
 				13903858B2205FD0DDF314A0 /* VaultAccessStatus.swift */,
 				869D0CBE32A51B5ED19DC01D /* VaultBinaryPin.swift */,
+				21F50914A07A5EFD3D03C14B /* VaultBoundStatusRunner.swift */,
 				00315C0CA03EEE1EE29ABD08 /* VaultClient.swift */,
 				FB797B558BCC85838B09E52D /* ViewModels.swift */,
 			);
@@ -697,7 +700,6 @@
 				E883704FA2BE6D816550B49D /* BrainWorkspace.swift in Sources */,
 				E4553DB010C1ED985BA42905 /* CredentialEntries.swift in Sources */,
 				228D4C922C0AF0D1EFB767CA /* CredentialRequests.swift in Sources */,
-				82A1D045FA7F349F12E30BB8 /* CredentialSheets.swift in Sources */,
 				FF6268B4760B5BE7CD926F9A /* CredentialsPage.swift in Sources */,
 				8EA39F6E785C3480C8DBBC5B /* Destination.swift in Sources */,
 				7B8B462DD361B6B165D18C13 /* FocusedActions.swift in Sources */,
@@ -744,6 +746,7 @@
 				F22733E3CAE501C16E32FA80 /* SyncViewModelTests.swift in Sources */,
 				59293C2017EF55064FF036F8 /* TestTemporaryDirectory.swift in Sources */,
 				D2E0E68125EF98E00CD5006D /* VaultAccessHandshakeTests.swift in Sources */,
+				CC14F2C3621F6D8F633D2CA9 /* VaultBoundStatusRunnerTests.swift in Sources */,
 				86E28AB43B482873EE749E7B /* VaultIntakeDecodingTests.swift in Sources */,
 				263C4CD15FA59655855FD872 /* VaultIntakeStateMachineTests.swift in Sources */,
 				CA67637219D56C8661B2C74C /* VaultMetadataReadTests.swift in Sources */,
@@ -770,6 +773,7 @@
 				F61C341E58E95E8D00418013 /* VaultAccessHandshake.swift in Sources */,
 				6FAFB812BEAB9DAE19114BB7 /* VaultAccessStatus.swift in Sources */,
 				624A04A4C13DA0052D32F033 /* VaultBinaryPin.swift in Sources */,
+				E76726D65B737F43604C9908 /* VaultBoundStatusRunner.swift in Sources */,
 				17388265342DF0FED40D14C6 /* VaultClient.swift in Sources */,
 				76E8895721D92EA46A646520 /* ViewModels.swift in Sources */,
 			);

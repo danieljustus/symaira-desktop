@@ -304,22 +304,13 @@ public protocol VaultClientProtocol: Sendable {
     func searchPaths(query: String, profile: String?) async throws -> [VaultEntrySummary]
     /// `access fields`: the ungated metadata projection of one entry.
     func fields(path: String, profile: String?) async throws -> VaultEntryDetail
-    func create(path: String, value: String, profile: String?) async throws -> VaultCreateConfirmation
-    func create(draft: VaultCredentialDraft, profile: String?) async throws -> VaultCreateConfirmation
     func delete(path: String, profile: String?) async throws -> VaultDeleteConfirmation
-    func generatePassword(length: Int, symbols: Bool, profile: String?) async throws -> String
     func intakePreview(files: [URL], profile: String?) async throws -> VaultIntakeResponse
     func approvalList(profile: String?) async throws -> [VaultApprovalRequest]
     func approvalDecide(id: String, approve: Bool, profile: String?) async throws -> VaultApprovalOutcome
     func intakeStage(files: [URL], ocrTexts: [URL: URL], moveToTrash: Bool, profile: String?) async throws -> VaultIntakeResponse
     func intakeReviewBatches(profile: String?) async throws -> [String]
     func intakePromote(importID: String, overwrite: Bool, profile: String?) async throws
-}
-
-public extension VaultClientProtocol {
-    func create(draft: VaultCredentialDraft, profile: String?) async throws -> VaultCreateConfirmation {
-        try await create(path: draft.path, value: draft.secret, profile: profile)
-    }
 }
 
 public extension VaultClientProtocol {
@@ -342,8 +333,8 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     }
     @Published public var versionLine: String?
     /// The D1 decision. Conservative until the first handshake answers:
-    /// value controls stay hidden while this is `.disabled`.
-    @Published public private(set) var valueAccess: VaultValueAccess = .disabled(.binaryMissing)
+    /// value controls stay hidden while this is `.checking` or `.disabled`.
+    @Published public private(set) var valueAccess: VaultValueAccess = .checking
     @Published public var entries: [VaultEntrySummary] = []
     @Published public var selectedPath: String?
     @Published public var detail: VaultEntryDetail?
@@ -352,20 +343,6 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     @Published public var searchText = ""
     @Published public var passphrase = ""
     @Published public var sessionTTL = "15m"
-    @Published public var createPath = ""
-    @Published public var createValue = ""
-    @Published public var createType = "password"
-    @Published public var createUsername = ""
-    @Published public var createURL = ""
-    @Published public var createNotes = ""
-    @Published public var createUsageHint = ""
-    @Published public var createAutoRotate = false
-    @Published public var createExpiresAt = ""
-    @Published public var createTOTPSecret = ""
-    @Published public var createTOTPIssuer = ""
-    @Published public var createTOTPAccount = ""
-    @Published public var createConfirmation: VaultCreateConfirmation?
-    @Published public var isCreating = false
     @Published public var isDeleting = false
     @Published public var deleteConfirmation: VaultDeleteConfirmation?
     @Published public var approvalRequests: [VaultApprovalRequest] = []
@@ -397,9 +374,11 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     private let auditReader = AuditLogReader()
     private let clipboardWriter: @MainActor (String, Bool) -> Void
     private var generation = 0
+    /// D1's access generation. Every refresh, lock or update invalidates the
+    /// ones before it, so an older handshake result can never republish an
+    /// enabled value surface (review B4).
+    private var accessGeneration = 0
     private var approvalGeneration = 0
-    private var generationTask: Task<Void, Never>?
-    private var generationWorkTask: Task<String, Error>?
     private var intakeGeneration = 0
 
     public init(
@@ -438,8 +417,15 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         defer { isLoading = false }
 
         // D1: the capability check runs on entering Credentials and after any
-        // update, before anything offers a value control.
-        valueAccess = await handshake.perform(profile: nil)
+        // update, before anything offers a value control. The surface is
+        // disabled while the answer is unknown and an answer that belongs to an
+        // older request is dropped.
+        valueAccess = .checking
+        accessGeneration &+= 1
+        let accessRequest = accessGeneration
+        let decision = await handshake.perform(profile: nil)
+        if accessRequest == accessGeneration { valueAccess = decision }
+
         availability = await client.availability(profile: nil)
         await loadActivity()
 
@@ -456,37 +442,24 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     }
 
     /// Re-runs the D1 capability check after an update (design §7.4 D1: "on
-    /// entering Credentials and after any update"). The decision is published
-    /// before anything that depends on it can render.
+    /// entering Credentials and after any update").
+    ///
+    /// The previous decision is withdrawn before the await, so a value control
+    /// can never stay usable while the new status is unknown; the result is
+    /// published only when it still belongs to the newest request.
     public func refreshValueAccess() async {
-        valueAccess = await handshake.perform(profile: nil)
+        valueAccess = .checking
+        accessGeneration &+= 1
+        let accessRequest = accessGeneration
+        let decision = await handshake.perform(profile: nil)
+        guard accessRequest == accessGeneration else { return }
+        valueAccess = decision
     }
 
-    public func generatePassword(length: Int, symbols: Bool) async {
-        generationTask?.cancel()
-        generationWorkTask?.cancel()
-        let requestGeneration = generation
-        isGenerating = true
-        defer {
-            if generation == requestGeneration { isGenerating = false }
-            generatedPassword = ""
-            generationTask = nil
-            generationWorkTask = nil
-        }
-        generationWorkTask = Task { try await client.generatePassword(length: length, symbols: symbols, profile: nil) }
-        let task = generationWorkTask!
-        generationTask = Task { @MainActor in
-            do {
-                let password = try await task.value
-                guard !Task.isCancelled, generation == requestGeneration else { return }
-                generatedPassword = password
-                createValue = password
-                statusMessage = "Password generated by the vault service."
-            } catch is CancellationError {
-                return
-            } catch { report(error) }
-        }
-        await generationTask?.value
+    /// Withdraws the value surface and ignores every handshake still in flight.
+    private func invalidateValueAccess() {
+        accessGeneration &+= 1
+        valueAccess = .checking
     }
 
     public func setIntakeFiles(_ files: [URL]) {
@@ -598,48 +571,6 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         )
     }
 
-    public func createEntry() async {
-        let path = createPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty, !createValue.isEmpty else {
-            errorMessage = "Enter an entry path and secret value."
-            return
-        }
-        isCreating = true
-        clearError()
-        defer {
-            isCreating = false
-            createValue = ""
-            createTOTPSecret = ""
-        }
-        do {
-            let draft = VaultCredentialDraft(path: path, type: createType, secret: createValue, username: createUsername, url: createURL, notes: createNotes, usageHint: createUsageHint, autoRotate: createAutoRotate, expiresAt: createExpiresAt, totpSecret: createTOTPSecret, totpIssuer: createTOTPIssuer, totpAccount: createTOTPAccount)
-            let confirmation = try await client.create(draft: draft, profile: nil)
-            createConfirmation = confirmation
-            resetCreateDraft()
-            statusMessage = "Secret created and confirmed by the vault service."
-            await loadEntries()
-            await refreshValueAccess()
-            if selectedPath == nil { await select(path: confirmation.confirmedPath) }
-        } catch {
-            report(error)
-        }
-    }
-
-    private func resetCreateDraft() {
-        createPath = ""
-        createValue = ""
-        createType = "password"
-        createUsername = ""
-        createURL = ""
-        createNotes = ""
-        createUsageHint = ""
-        createAutoRotate = false
-        createExpiresAt = ""
-        createTOTPSecret = ""
-        createTOTPIssuer = ""
-        createTOTPAccount = ""
-    }
-
     public func deleteEntry(path: String) async {
         isDeleting = true; clearError(); invalidatePendingDetail()
         defer { isDeleting = false }
@@ -647,6 +578,11 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             deleteConfirmation = try await client.delete(path: path, profile: nil)
             entries.removeAll { $0.path == path }; selectedPath = nil; detail = nil
             statusMessage = "Secret deleted and absence confirmed by the vault service."
+            await refreshValueAccess()
+        } catch is CancellationError {
+            // Cancelling the task terminates the child; that is not a failure
+            // of the vault, so it must not surface as one.
+            statusMessage = "Delete cancelled."
             await refreshValueAccess()
         } catch { report(error) }
     }
@@ -781,13 +717,7 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
 
     public func lock() async {
         generation &+= 1
-        generationTask?.cancel()
-        generationWorkTask?.cancel()
-        generationTask = nil
-        generationWorkTask = nil
-        isGenerating = false
-        generatedPassword = ""
-        createValue = ""
+        invalidateValueAccess()
         invalidateIntake()
         invalidatePendingDetail()
         invalidateApprovalReview()

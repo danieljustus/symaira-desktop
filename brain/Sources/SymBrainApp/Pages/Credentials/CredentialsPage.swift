@@ -2,15 +2,20 @@ import SwiftUI
 import SymairaTheme
 import SymBrainCore
 
-/// Credentials: the secrets in Symaira Vault, masked until revealed.
+/// Credentials: the metadata of the secrets in Symaira Vault.
 ///
-/// Screen card — Destination: Credentials (6 of 7). Job: find, reveal,
-/// create and maintain credentials; primary action New Credential (Entries).
-/// Data: the separate `symvault` process (status, list/find, entry, set,
-/// delete, approvals, intake), loaded on open and ⌘R; revealed fields expire
-/// after 30 seconds. States: connecting, symvault not installed, locked,
-/// error with Retry, no entries / no match. Density: sortable table with a
-/// detail column. Platform: macOS workspace. Broker calls moved to Activity.
+/// Screen card — Destination: Credentials (6 of 7). Job: find a credential and
+/// confirm its structure; primary action Delete Credential, while Create stays
+/// in the vault CLI until slice D4. Data: the separate `symvault` process —
+/// `access status` for the value-surface decision, `list` and path-scoped
+/// `search` for the entries, `access fields` for one entry's names and kinds
+/// (never a value), `delete` for removal, plus approvals and intake. Values
+/// themselves (reveal, copy, one-time codes) arrive with slices D3/D4, so every
+/// field row is masked and no control is offered that could read one. States:
+/// connecting, symvault not installed, locked, error with retry, no entries /
+/// no match, value surface refused with the "Update Symaira Vault" notice.
+/// Density: sortable table with a detail column. Platform: macOS workspace.
+/// Broker calls moved to Activity.
 struct CredentialsPage: View {
     enum Section: String, CaseIterable, Hashable {
         case entries, requests, importing
@@ -26,8 +31,8 @@ struct CredentialsPage: View {
 
     @StateObject var vm = VaultViewModel()
     @State var section: Section = .entries
-    @State var showNewCredential = false
     @State var deletePath: String?
+    @State var deleteTask: Task<Void, Never>?
     @State var entrySort = [KeyPathComparator(\VaultEntrySummary.path)]
     @FocusState private var passphraseFocused: Bool
 
@@ -45,33 +50,29 @@ struct CredentialsPage: View {
                 )
             }
             Spacer()
+            if vm.isLoading {
+                // STATE-6: the disabled Refresh says why it cannot be pressed.
+                Text("Refreshing…").symairaText(.caption)
+            }
             if vm.isReady {
                 Button(action: { Task { await vm.lock() } }) { Label("Lock Vault", symairaIcon: .lock) }
                     .symairaButtonStyle(.secondary)
             }
             SymairaIconButton("Refresh", icon: .refresh, action: refresh)
                 .disabled(vm.isLoading)
-            if vm.isReady && section == .entries && vm.valueControlsAvailable {
-                Button(action: { showNewCredential = true }) { Label("New Credential", symairaIcon: .add) }
-                    .symairaButtonStyle(.primary)
-            }
+                .help(vm.isLoading ? "Refreshing the vault status." : "Re-run the vault status check.")
         } content: {
             content
         }
         .task { await vm.refresh() }
         .pageRefresh(refresh)
-        .pagePrimaryAction(vm.isReady && section == .entries && vm.valueControlsAvailable ? PageAction("New Credential") { showNewCredential = true } : nil)
-        .sheet(isPresented: $showNewCredential) {
-            NewCredentialSheet(vm: vm) { showNewCredential = false }
-                .frame(width: 620, height: 680)
-        }
         .confirmationDialog(
             "Delete \(deletePath ?? "")?",
             isPresented: Binding(get: { deletePath != nil }, set: { if !$0 { deletePath = nil } }),
             presenting: deletePath
         ) { path in
             Button("Delete Credential", role: .destructive) {
-                Task { await vm.deleteEntry(path: path) }
+                deleteTask = Task { await vm.deleteEntry(path: path) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in

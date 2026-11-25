@@ -215,62 +215,6 @@ public struct VaultClient: Sendable {
         }
     }
 
-    /// Create an entry using symvault's stdin-only value flag, then confirm the
-    /// stored metadata from `access fields`.
-    ///
-    /// The confirmation is structural: the path and the field set. Reading a
-    /// value back is not a verification the V1 contract allows (design §7.2);
-    /// `access create` receipts replace this path in slice D4.
-    public func create(path: String, value: String, profile: String? = nil) async throws -> VaultCreateConfirmation {
-        guard Self.validPath(path) else { throw CLIRunnerError.invalidJSON(description: "invalid vault entry path") }
-        try Self.validateSingleLine(value)
-        _ = try await runner.runChecked(
-            try executable(),
-            arguments: arguments(profile: profile, command: ["add", path, "--stdin-value"]),
-            stdin: Data((value + "\n").utf8),
-            timeout: 60
-        )
-        return try await confirmMetadata(path: path, profile: profile)
-    }
-
-    /// Create an entry with the documented non-secret metadata flags.
-    public func create(draft: VaultCredentialDraft, profile: String? = nil) async throws -> VaultCreateConfirmation {
-        guard Self.validType(draft.type), Self.validPath(draft.path) else {
-            throw CLIRunnerError.invalidJSON(description: "invalid credential path or type")
-        }
-        try Self.validateMetadata(draft)
-        try Self.validateSingleLine(draft.secret)
-        var command = ["add", draft.path, "--stdin-value", "--type", draft.type]
-        Self.append("--username", value: draft.username, to: &command)
-        Self.append("--url", value: draft.url, to: &command)
-        Self.append("--notes", value: draft.notes, to: &command)
-        Self.append("--usage-hint", value: draft.usageHint, to: &command)
-        Self.append("--expires-at", value: draft.expiresAt, to: &command)
-        if draft.autoRotate { command.append("--auto-rotate") }
-        var input = draft.secret + "\n"
-        if !draft.totpSecret.isEmpty {
-            try Self.validateSingleLine(draft.totpSecret)
-            command.append("--stdin-totp-secret")
-            Self.append("--totp-issuer", value: draft.totpIssuer, to: &command)
-            Self.append("--totp-account", value: draft.totpAccount, to: &command)
-            input += draft.totpSecret + "\n"
-        }
-        _ = try await runner.runChecked(try executable(), arguments: arguments(profile: profile, command: command), stdin: Data(input.utf8), timeout: 60)
-        return try await confirmMetadata(path: draft.path, profile: profile)
-    }
-
-    public func generatePassword(length: Int, symbols: Bool, profile: String? = nil) async throws -> String {
-        guard (1...1024).contains(length) else {
-            throw CLIRunnerError.invalidJSON(description: "password length must be between 1 and 1024")
-        }
-        var command = ["generate", "--length", String(length)]
-        if symbols { command.append("--symbols") }
-        let data = try await runner.runChecked(try executable(), arguments: arguments(profile: profile, command: command), timeout: 10)
-        let password = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !password.isEmpty else { throw CLIRunnerError.invalidJSON(description: "symvault returned an empty generated password") }
-        return password
-    }
-
     /// Delete an entry with symvault's explicit non-interactive confirmation flag, then verify absence.
     public func delete(path: String, profile: String? = nil) async throws -> VaultDeleteConfirmation {
         _ = try await runner.runChecked(try executable(), arguments: arguments(profile: profile, command: ["delete", path, "--yes"]), timeout: 60)
@@ -328,27 +272,10 @@ public struct VaultClient: Sendable {
 
     // MARK: - Private
 
-    /// Confirms a write from the metadata projection only.
-    private func confirmMetadata(path: String, profile: String?) async throws -> VaultCreateConfirmation {
-        let confirmed = try await fields(path: path, profile: profile)
-        return VaultCreateConfirmation(
-            submittedPath: path,
-            confirmedPath: confirmed.path.isEmpty ? path : confirmed.path,
-            confirmedFieldCount: confirmed.fieldCount
-        )
-    }
-
     private static func validApprovalID(_ id: String) -> Bool {
         guard id.count == 16, id.hasPrefix("apr-") else { return false }
         return id.dropFirst(4).unicodeScalars.allSatisfy {
             ("0"..."9").contains($0) || ("a"..."f").contains($0)
-        }
-    }
-
-    private static func validateSingleLine(_ value: String) throws {
-        guard !value.isEmpty else { throw CLIRunnerError.invalidJSON(description: "secret value is empty") }
-        guard !value.unicodeScalars.contains(where: { $0.value == 0x0A || $0.value == 0x0D }) else {
-            throw CLIRunnerError.invalidJSON(description: "multiline secret values are not supported")
         }
     }
 
@@ -358,26 +285,6 @@ public struct VaultClient: Sendable {
         return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
             !$0.isEmpty && $0 != "." && $0 != ".."
         }
-    }
-
-    private static func validType(_ type: String) -> Bool {
-        ["api_key", "bearer_token", "basic_auth", "ssh_key", "password", "certificate", "database_url", "totp_seed", "custom"].contains(type)
-    }
-
-    private static func validateMetadata(_ draft: VaultCredentialDraft) throws {
-        for value in [draft.username, draft.url, draft.notes, draft.usageHint, draft.expiresAt, draft.totpIssuer, draft.totpAccount] {
-            guard !value.unicodeScalars.contains(where: { $0.value < 0x0A || ($0.value > 0x0D && $0.value < 0x20) || $0.value == 0x7F }) else {
-                throw CLIRunnerError.invalidJSON(description: "credential metadata contains a control character")
-            }
-        }
-        if !draft.expiresAt.isEmpty && ISO8601DateFormatter().date(from: draft.expiresAt) == nil {
-            throw CLIRunnerError.invalidJSON(description: "expiration must be an RFC3339 timestamp")
-        }
-    }
-
-    private static func append(_ flag: String, value: String, to command: inout [String]) {
-        guard !value.isEmpty else { return }
-        command += [flag, value]
     }
 
     private func decodeList<E: Decodable>(

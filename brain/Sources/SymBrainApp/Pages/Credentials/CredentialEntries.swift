@@ -23,7 +23,7 @@ extension CredentialsPage {
                     icon: .key,
                     title: vm.searchText.isEmpty ? "No Credentials" : "No Matching Credentials",
                     message: vm.searchText.isEmpty
-                        ? "The vault is empty. Use New Credential, or import files on the Import section."
+                        ? "The vault is empty. Import files on the Import section; creating a credential from here returns with slice D4."
                         : "Nothing matches this search. Try part of the path instead."
                 )
             } else {
@@ -92,6 +92,16 @@ extension CredentialsPage {
                         Button("Delete…", role: .destructive) { deletePath = detail.path }
                             .symairaButtonStyle(.secondary)
                             .disabled(vm.isDeleting)
+                            .help(vm.isDeleting ? "Deleting this credential." : "Delete this credential after a confirmation.")
+                        if vm.isDeleting {
+                            // STATE-6/ACTION-7: the disabled Delete states what
+                            // it is doing and the long mutation can be cancelled.
+                            ProgressView("Deleting…")
+                                .controlSize(.small)
+                            Button("Cancel") { deleteTask?.cancel() }
+                                .symairaButtonStyle(.secondary)
+                                .help("Stop waiting and terminate the symvault delete.")
+                        }
                     }
                     .padding(.top, SymairaSpacing.small)
                 }

@@ -35,10 +35,6 @@ struct SymDeskApp: App {
     /// the next vault with a fresh `ContentView` and model.
     @State private var vaultEpoch = 0
 
-    init() {
-        VaultPromptLifetime.installApplicationTerminationObserver()
-    }
-
     private var menuBarInserted: Binding<Bool> {
         Binding(
             get: {
@@ -71,6 +67,7 @@ struct SymDeskApp: App {
         // grants what it needs, re-armed here, at app level and not from a view, so it keeps
         // working with every window closed. It never prompts for a permission at launch.
         MainActor.assumeIsolated {
+            VaultPromptLifetime.installApplicationTerminationObserver()
             DictationHost.shared.resumeIfEnabled()
             AgentsAreaState.shared.start()
             // Only when the user switched "Check on Launch" on (default off);

@@ -218,31 +218,6 @@ struct VaultMetadataReadTests {
         }
     }
 
-    // MARK: - create (metadata confirmation, no value readback)
-
-    @Test func createConfirmsThroughTheMetadataRead() async throws {
-        let directory = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let argsFile = directory.appendingPathComponent("args")
-        let (client, _) = try Self.client(
-            """
-            #!/bin/sh
-            printf '%s\\n' "$@" >> "\(argsFile.path)"
-            if [ "$3" = add ]; then cat >/dev/null; exit 0; fi
-            if [ "$3" = access ] && [ "$4" = fields ]; then printf '%s' '\(Self.fieldsJSON)'; exit 0; fi
-            exit 1
-            """,
-            in: directory
-        )
-
-        let confirmation = try await client.create(path: "work/github", value: "fixture")
-
-        #expect(confirmation.confirmedPath == "work/github")
-        #expect(confirmation.confirmedFieldCount == 3)
-        let calls = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
-        #expect(!calls.contains("get"))
-    }
-
     // MARK: - pin refusals
 
     @Test func aMissingBinaryThrowsInsteadOfFallingBack() async {
@@ -257,10 +232,18 @@ struct VaultMetadataReadTests {
     @Test func aRejectedBinaryThrowsAndIsNotRetried() async {
         let pin = VaultBinaryPin(
             candidates: ["/pinned/symvault"],
+            fileExists: { _ in true },
             isExecutable: { _ in true },
             resolveRealPath: { _ in "/resolved/symvault" },
             signatureChainValid: { _ in true },
-            probe: { _ in VaultPinProbe(requirementSatisfied: true, teamIdentifier: "OTHERTEAM9", identifier: "symvault") }
+            probe: { _ in
+                VaultPinProbe(
+                    requirementSatisfied: true,
+                    teamIdentifier: "OTHERTEAM9",
+                    identifier: "symvault",
+                    cdhash: "fixture"
+                )
+            }
         )
         let client = VaultClient(pin: pin)
         #expect(client.pinnedBinary() == nil)

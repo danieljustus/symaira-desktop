@@ -24,10 +24,15 @@ public struct VaultPinnedBinary: Sendable, Equatable {
     public let path: String
     /// The candidate that was found, before symlink resolution.
     public let requestedPath: String
+    /// What the static check actually validated: the code identity (`cdhash`)
+    /// of the file at `path`. The running child must report the same identity
+    /// before its output may be used.
+    public let identity: VaultCodeIdentity?
 
-    public init(path: String, requestedPath: String) {
+    public init(path: String, requestedPath: String, identity: VaultCodeIdentity? = nil) {
         self.path = path
         self.requestedPath = requestedPath
+        self.identity = identity
     }
 
     public var url: URL { URL(fileURLWithPath: path) }
@@ -57,11 +62,21 @@ public struct VaultPinProbe: Sendable, Equatable {
     public let requirementSatisfied: Bool
     public let teamIdentifier: String?
     public let identifier: String?
+    /// The static code directory hash (`kSecCodeInfoUnique`) of exactly the
+    /// file that was checked. `nil` when the identity could not be read, which
+    /// refuses the candidate: there is nothing to bind a running child to.
+    public let cdhash: String?
 
-    public init(requirementSatisfied: Bool, teamIdentifier: String?, identifier: String?) {
+    public init(
+        requirementSatisfied: Bool,
+        teamIdentifier: String?,
+        identifier: String?,
+        cdhash: String? = nil
+    ) {
         self.requirementSatisfied = requirementSatisfied
         self.teamIdentifier = teamIdentifier
         self.identifier = identifier
+        self.cdhash = cdhash
     }
 }
 
@@ -89,6 +104,7 @@ public struct VaultBinaryPin: Sendable {
     public let identifier: String
 
     private let isExecutable: @Sendable (String) -> Bool
+    private let fileExists: @Sendable (String) -> Bool
     private let resolveRealPath: @Sendable (String) -> String
     private let signatureChainValid: @Sendable (String) -> Bool
     private let probe: @Sendable (String) -> VaultPinProbe
@@ -97,6 +113,7 @@ public struct VaultBinaryPin: Sendable {
         candidates: [String] = VaultBinaryPin.pinnedCandidates,
         team: String = VaultBinaryPin.teamIdentifier,
         identifier: String = VaultBinaryPin.toolIdentifier,
+        fileExists: @escaping @Sendable (String) -> Bool = VaultBinaryPin.defaultFileExists,
         isExecutable: @escaping @Sendable (String) -> Bool = VaultBinaryPin.defaultIsExecutable,
         resolveRealPath: @escaping @Sendable (String) -> String = VaultBinaryPin.defaultRealPath,
         signatureChainValid: @escaping @Sendable (String) -> Bool = VaultBinaryPin.defaultSignatureChainValid,
@@ -105,20 +122,30 @@ public struct VaultBinaryPin: Sendable {
         self.candidates = candidates
         self.team = team
         self.identifier = identifier
+        self.fileExists = fileExists
         self.isExecutable = isExecutable
         self.resolveRealPath = resolveRealPath
         self.signatureChainValid = signatureChainValid
         self.probe = probe
     }
 
-    /// Resolves the first pinned candidate that exists and checks the code
-    /// requirement on its real path.
+    /// Resolves the first pinned candidate whose filesystem entry exists and
+    /// checks the code requirement on its real path.
     ///
-    /// The first existing candidate decides: a refusal is final for this
-    /// resolution, so a tampered Homebrew link cannot be bypassed by a
-    /// second location.
+    /// The first *existing* candidate decides: a candidate that is present but
+    /// not an executable regular file is a refusal, not an absence, so a
+    /// stripped wrapper cannot be bypassed by falling through to Homebrew. Only
+    /// a genuinely absent candidate advances to the next pinned path. A refusal
+    /// is final for this resolution.
     public func resolve() -> VaultBinaryResolution {
-        for candidate in candidates where isExecutable(candidate) {
+        for candidate in candidates where fileExists(candidate) {
+            guard isExecutable(candidate) else {
+                return .rejected(
+                    requestedPath: candidate,
+                    realPath: resolveRealPath(candidate),
+                    reason: .notExecutable
+                )
+            }
             let real = resolveRealPath(candidate)
             guard signatureChainValid(real) else {
                 return .rejected(requestedPath: candidate, realPath: real, reason: .requirementUnsatisfied)
@@ -139,12 +166,33 @@ public struct VaultBinaryPin: Sendable {
                     reason: .wrongIdentifier(actual: truth.identifier)
                 )
             }
-            return .pinned(VaultPinnedBinary(path: real, requestedPath: candidate))
+            guard let cdhash = truth.cdhash, !cdhash.isEmpty else {
+                return .rejected(
+                    requestedPath: candidate, realPath: real,
+                    reason: .identityUnreadable
+                )
+            }
+            return .pinned(
+                VaultPinnedBinary(
+                    path: real,
+                    requestedPath: candidate,
+                    identity: VaultCodeIdentity(
+                        path: real,
+                        cdhash: cdhash,
+                        teamIdentifier: truth.teamIdentifier,
+                        identifier: identifier
+                    )
+                )
+            )
         }
         return .missing
     }
 
     // MARK: - Default probes
+
+    public static let defaultFileExists: @Sendable (String) -> Bool = { path in
+        FileManager.default.fileExists(atPath: path)
+    }
 
     public static let defaultIsExecutable: @Sendable (String) -> Bool = { path in
         FileManager.default.isExecutableFile(atPath: path)
@@ -185,14 +233,9 @@ public struct VaultBinaryPin: Sendable {
             return VaultPinProbe(requirementSatisfied: false, teamIdentifier: nil, identifier: nil)
         }
 
-        let requirementText = "identifier \"\(identifier)\" and anchor apple generic"
-            + " and certificate leaf[subject.OU] = \"\(team)\""
-        var requirement: SecRequirement?
-        let requirementStatus = SecRequirementCreateWithString(
-            requirementText as CFString, [], &requirement
-        )
+        let requirement = VaultCodeRequirement.make(identifier: identifier, team: team)
         let satisfied: Bool
-        if requirementStatus == errSecSuccess, let requirement {
+        if let requirement {
             satisfied = SecStaticCodeCheckValidity(
                 staticCode,
                 SecCSFlags(rawValue: kSecCSCheckAllArchitectures),
@@ -205,17 +248,20 @@ public struct VaultBinaryPin: Sendable {
         var signingInfo: CFDictionary?
         var teamIdentifierFound: String?
         var identifierFound: String?
+        var cdhashFound: String?
         if SecCodeCopySigningInformation(
             staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &signingInfo
         ) == errSecSuccess, let info = signingInfo as? [String: Any] {
             teamIdentifierFound = info[kSecCodeInfoTeamIdentifier as String] as? String
             identifierFound = info[kSecCodeInfoIdentifier as String] as? String
+            cdhashFound = VaultCodeRequirement.cdhashString(info[kSecCodeInfoUnique as String])
         }
 
         return VaultPinProbe(
             requirementSatisfied: satisfied,
             teamIdentifier: teamIdentifierFound,
-            identifier: identifierFound
+            identifier: identifierFound,
+            cdhash: cdhashFound
         )
     }
 }

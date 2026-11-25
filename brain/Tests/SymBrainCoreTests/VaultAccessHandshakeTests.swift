@@ -4,22 +4,24 @@ import Testing
 import SymairaCLIRunner
 @testable import SymBrainCore
 
-/// D1 (design r9 §7.4): the handshake and the binary pin.
+/// D1 (design r9 §7.4): the handshake, the binary pin and the execution binding.
 ///
-/// Every state is exercised with a fake process runner and a fake signature
-/// probe, so nothing here touches a real vault or a real signed binary.
+/// Every state is exercised with a fake runner and a fake signature probe, so
+/// nothing here touches a real vault or a real signed binary.
 struct VaultAccessHandshakeTests {
 
     // MARK: - Fixtures
 
     /// Records the invocations and answers with a fixed outcome.
-    private final class FakeRunner: VaultCommandRunner, Sendable {
+    private final class FakeRunner: VaultPinnedRunning, Sendable {
         enum Outcome: Sendable {
-            case result(stdout: String, exitCode: Int32)
-            case failure(CLIRunnerError)
+            case result(stdout: String, exitCode: Int32, isTruncated: Bool = false)
+            case failure(any Error)
         }
 
         private struct Recorded: Sendable {
+            let path: String
+            let cdhash: String?
             let arguments: [String]
             let timeout: Double
         }
@@ -37,12 +39,32 @@ struct VaultAccessHandshakeTests {
 
         var timeout: Double { invocations.withLock { $0.first?.timeout ?? 0 } }
 
-        func run(executable: URL, arguments: [String], timeout: Double) async throws -> CLIResult {
-            invocations.withLock { $0.append(Recorded(arguments: arguments, timeout: timeout)) }
+        var binaryPath: String? { invocations.withLock { $0.first?.path } }
+
+        var binaryCDHash: String? { invocations.withLock { $0.first?.cdhash } }
+
+        func run(
+            binary: VaultPinnedBinary,
+            arguments: [String],
+            timeout: Double
+        ) async throws -> CLIResult {
+            invocations.withLock {
+                $0.append(
+                    Recorded(
+                        path: binary.path,
+                        cdhash: binary.identity?.cdhash,
+                        arguments: arguments,
+                        timeout: timeout
+                    )
+                )
+            }
             switch outcome {
-            case .result(let stdout, let exitCode):
+            case .result(let stdout, let exitCode, let isTruncated):
                 return CLIResult(
-                    stdout: Data(stdout.utf8), stderr: Data(), exitCode: exitCode
+                    stdout: Data(stdout.utf8),
+                    stderr: Data(),
+                    exitCode: exitCode,
+                    isTruncated: isTruncated
                 )
             case .failure(let error):
                 throw error
@@ -50,16 +72,20 @@ struct VaultAccessHandshakeTests {
         }
     }
 
+    static let fixtureCDHash = "9f2c0d1c1b7a6e5d4c3b2a190817263544556677"
+
     /// A pin that accepts one existing path and reports the pinned identity.
     private static func acceptingPin(
         path: String = "/pinned/symvault",
         team: String = VaultBinaryPin.teamIdentifier,
         identifier: String = VaultBinaryPin.toolIdentifier,
         requirementSatisfied: Bool = true,
-        chainValid: Bool = true
+        chainValid: Bool = true,
+        cdhash: String? = fixtureCDHash
     ) -> VaultBinaryPin {
         VaultBinaryPin(
             candidates: [path],
+            fileExists: { _ in true },
             isExecutable: { _ in true },
             resolveRealPath: { _ in "/resolved/symvault" },
             signatureChainValid: { _ in chainValid },
@@ -67,7 +93,8 @@ struct VaultAccessHandshakeTests {
                 VaultPinProbe(
                     requirementSatisfied: requirementSatisfied,
                     teamIdentifier: team,
-                    identifier: identifier
+                    identifier: identifier,
+                    cdhash: cdhash
                 )
             }
         )
@@ -77,11 +104,13 @@ struct VaultAccessHandshakeTests {
         schema: Int = 1,
         gate: String = "required",
         approval: String = "touch_id",
+        approvalJSON: String? = nil,
         capabilities: [String] = VaultAccessCapability.allCases.map(\.rawValue)
     ) -> String {
         let capabilityJSON = capabilities.map { "\"\($0)\":true" }.joined(separator: ",")
+        let approvalField = approvalJSON ?? "\"\(approval)\""
         return """
-        {"schema_version":\(schema),"value_gate":"\(gate)","approval":"\(approval)",\
+        {"schema_version":\(schema),"value_gate":"\(gate)","approval":\(approvalField),\
         "idle_lock":"none","hardening_state":"unavailable",\
         "capabilities":{\(capabilityJSON)},\
         "keychain":{"hardening":"unavailable","origin":"unknown","passphrase_presence":"absent",\
@@ -96,11 +125,24 @@ struct VaultAccessHandshakeTests {
         await VaultAccessHandshake(pin: pin, runner: runner).perform(profile: nil)
     }
 
-    // MARK: - The nine D1 states
+    /// The exact document the CLI now emits (`v1/s8b-capabilities`): a method
+    /// string, and a capability object whose members can be `false`.
+    static let realCapabilitiesDocument = """
+    {"schema_version":1,"value_gate":"required","approval":"unavailable",\
+    "idle_lock":"none","hardening_state":"unavailable",\
+    "capabilities":{"fields":true,"reveal":true,"copy":false,"totp":true,"set":false,"create":false},\
+    "keychain":{"hardening":"unavailable","origin":"unknown","passphrase_presence":"absent",\
+    "presence_slots":0,"generation":0,"rotation":"none","legacy_pending":0}}
+    """
+
+    // MARK: - The D1 states
 
     @Test func aMissingBinaryDisablesValuesWithoutRunningAnything() async {
         let runner = FakeRunner(.result(stdout: Self.document(), exitCode: 0))
-        let pin = VaultBinaryPin(candidates: ["/definitely/not/installed/symvault"])
+        let pin = VaultBinaryPin(
+            candidates: ["/definitely/not/installed/symvault"],
+            fileExists: { _ in false }
+        )
         let access = await Self.perform(pin: pin, runner: runner)
 
         #expect(access == .disabled(.binaryMissing))
@@ -145,12 +187,53 @@ struct VaultAccessHandshakeTests {
         #expect(runner.callCount == 0)
     }
 
+    /// B1: a candidate whose code identity cannot be read has nothing to bind a
+    /// running child to, so it is refused rather than accepted on the pathname.
+    @Test func aCandidateWithoutACodeIdentityIsRejected() async {
+        let runner = FakeRunner(.result(stdout: Self.document(), exitCode: 0))
+        let access = await Self.perform(pin: Self.acceptingPin(cdhash: nil), runner: runner)
+
+        #expect(access == .disabled(.binaryRejected(.identityUnreadable)))
+        #expect(runner.callCount == 0)
+    }
+
     @Test func aTimedOutStatusCheckDisablesAndIsNotRetried() async {
-        let runner = FakeRunner(.failure(.timeout(seconds: 5)))
+        let runner = FakeRunner(.failure(CLIRunnerError.timeout(seconds: 5)))
         let access = await Self.perform(pin: Self.acceptingPin(), runner: runner)
 
         #expect(access == .disabled(.statusTimeout))
         #expect(runner.timeout == 5)
+        #expect(runner.callCount == 1)
+    }
+
+    /// B1: the runner refuses to hand over the answer when the running child is
+    /// not the validated code object. The output must be discarded.
+    @Test func aBindingFailureDiscardsTheStatusAnswerAndDisables() async {
+        let runner = FakeRunner(.failure(VaultBindingError.bindingRejected))
+        let access = await Self.perform(pin: Self.acceptingPin(), runner: runner)
+
+        #expect(access == .disabled(.binaryBindingFailed))
+        #expect(access.status == nil)
+        #expect(access.updateHint?.contains("could not be verified") == true)
+        #expect(runner.callCount == 1)
+    }
+
+    @Test func aChildThatCannotBeStartedDisablesWithoutAnAnswer() async {
+        let runner = FakeRunner(.failure(VaultBindingError.spawnFailed(13)))
+        let access = await Self.perform(pin: Self.acceptingPin(), runner: runner)
+
+        #expect(access == .disabled(.binaryUnlaunchable))
+        #expect(runner.callCount == 1)
+    }
+
+    /// B6: a truncated answer is not a document, even when the prefix parses.
+    @Test func aTruncatedStatusAnswerDisables() async {
+        let runner = FakeRunner(
+            .result(stdout: Self.document(), exitCode: 0, isTruncated: true)
+        )
+        let access = await Self.perform(pin: Self.acceptingPin(), runner: runner)
+
+        #expect(access == .disabled(.statusTruncated))
         #expect(runner.callCount == 1)
     }
 
@@ -193,32 +276,92 @@ struct VaultAccessHandshakeTests {
         #expect(access == .disabled(.valueGateOff("off")))
     }
 
+    /// §6.3: only the two OS-dialog methods can release a value for Desktop.
     @Test func anUnavailableApprovalMethodDisables() async {
-        for method in ["none", "unavailable", "passphrase_tty"] {
+        for method in ["none", "unavailable", "passphrase_tty", "osascript", ""] {
             let runner = FakeRunner(.result(stdout: Self.document(approval: method), exitCode: 0))
             let access = await Self.perform(pin: Self.acceptingPin(), runner: runner)
             #expect(access == .disabled(.approvalUnavailable(method)), "method \(method)")
         }
+        for method in ["touch_id", "device_password"] {
+            let runner = FakeRunner(.result(stdout: Self.document(approval: method), exitCode: 0))
+            let access = await Self.perform(pin: Self.acceptingPin(), runner: runner)
+            #expect(access.isEnabled, "method \(method)")
+        }
     }
 
-    @Test func theApprovalObjectFormIsUnderstood() async {
-        let accepted = """
-        {"schema_version":1,"value_gate":"required","approval":{"available":true,"method":"touch_id"},\
-        "capabilities":{"fields":true,"reveal":true,"copy":true,"totp":true,"set":true,"create":true}}
-        """
-        let access = await Self.perform(
-            pin: Self.acceptingPin(), runner: FakeRunner(.result(stdout: accepted, exitCode: 0))
-        )
-        #expect(access.isEnabled)
+    /// B2: the object form requires a recognised method **and** an explicit
+    /// `available: true`; it can never admit `none`, TTY or an unknown method.
+    @Test func theApprovalObjectFormRequiresAKnownMethodAndExplicitAvailability() async {
+        let refused: [String] = [
+            #"{"available":true,"method":"none"}"#,
+            #"{"available":true,"method":"passphrase_tty"}"#,
+            #"{"available":true,"method":"unavailable"}"#,
+            #"{"available":true,"method":"osascript"}"#,
+            #"{"available":true,"method":"TOUCH_ID"}"#,
+            #"{"available":true}"#,
+            #"{"available":"true","method":"touch_id"}"#,
+            #"{"method":"touch_id"}"#,
+            #"{"available":false,"method":"device_password"}"#,
+        ]
+        for approval in refused {
+            let access = await Self.perform(
+                pin: Self.acceptingPin(),
+                runner: FakeRunner(
+                    .result(stdout: Self.document(approvalJSON: approval), exitCode: 0)
+                )
+            )
+            #expect(!access.isEnabled, "approval \(approval) must not enable values")
+        }
 
-        let refused = """
-        {"schema_version":1,"value_gate":"required","approval":{"available":false,"method":"device_password"},\
+        for approval in [#"{"available":true,"method":"touch_id"}"#,
+                         #"{"available":true,"method":"device_password"}"#] {
+            let access = await Self.perform(
+                pin: Self.acceptingPin(),
+                runner: FakeRunner(
+                    .result(stdout: Self.document(approvalJSON: approval), exitCode: 0)
+                )
+            )
+            #expect(access.isEnabled, "approval \(approval) must enable values")
+        }
+    }
+
+    @Test func aCapabilitySetToFalseCountsAsNotOffered() async {
+        let access = await Self.perform(
+            pin: Self.acceptingPin(),
+            runner: FakeRunner(.result(stdout: Self.realCapabilitiesDocument, exitCode: 0))
+        )
+        #expect(access == .disabled(.missingCapabilities([.copy, .create, .set])))
+    }
+
+    /// The exact document `symvault access status --json` emits on
+    /// `v1/s8b-capabilities` (coordinator fact, 2026-11-25).
+    @Test func theEmittedCapabilitiesDocumentIsDecodedWithoutGuessing() throws {
+        let status = try VaultAccessStatus.parse(Data(Self.realCapabilitiesDocument.utf8))
+        #expect(status.schemaVersion == 1)
+        #expect(status.valueGate == "required")
+        #expect(status.approvalMethod == "unavailable")
+        #expect(status.approvalAvailable == false)
+        #expect(status.capabilities == [.fields, .reveal, .totp])
+        #expect(status.hardeningState == "unavailable")
+    }
+
+    /// A document without an `approval` member fails closed instead of erroring
+    /// open, and a non-string/non-object value is unavailable too.
+    @Test func aDocumentWithoutAnApprovalMemberCannotEnableValues() throws {
+        let withoutApproval = """
+        {"schema_version":1,"value_gate":"required",\
         "capabilities":{"fields":true,"reveal":true,"copy":true,"totp":true,"set":true,"create":true}}
         """
-        let refusedAccess = await Self.perform(
-            pin: Self.acceptingPin(), runner: FakeRunner(.result(stdout: refused, exitCode: 0))
-        )
-        #expect(refusedAccess == .disabled(.approvalUnavailable("device_password")))
+        let status = try VaultAccessStatus.parse(Data(withoutApproval.utf8))
+        #expect(status.approvalAvailable == false)
+        #expect(status.approvalMethod == "unavailable")
+
+        let numeric = """
+        {"schema_version":1,"value_gate":"required","approval":7,\
+        "capabilities":{"fields":true,"reveal":true,"copy":true,"totp":true,"set":true,"create":true}}
+        """
+        #expect(try VaultAccessStatus.parse(Data(numeric.utf8)).approvalAvailable == false)
     }
 
     @Test func theCapabilityArrayFormIsUnderstood() async {
@@ -245,6 +388,10 @@ struct VaultAccessHandshakeTests {
         // D1's command and bound.
         #expect(runner.arguments == ["--color", "never", "access", "status", "--json"])
         #expect(runner.timeout == 5)
+        // B1: the runner receives the binary the pin validated, including the
+        // code identity the running child has to match.
+        #expect(runner.binaryPath == "/resolved/symvault")
+        #expect(runner.binaryCDHash == Self.fixtureCDHash)
     }
 
     @Test func theProfileFlagPrecedesTheAccessGroup() {
@@ -258,9 +405,9 @@ struct VaultAccessHandshakeTests {
         )
     }
 
-    /// ADR 0045 ("What S8 does not close", item 4): today's CLI prints the S4
-    /// document — a method string and no capability object. D1 must read that as
-    /// "not ready" rather than fail open, and must say what is missing.
+    /// ADR 0045 ("What S8 does not close", item 4): the S4 document has no
+    /// capability object. D1 must read that as "not ready" rather than fail
+    /// open, and must say what is missing.
     @Test func theShippingStatusDocumentKeepsTheValueSurfaceClosed() async {
         let shipping = """
         {"schema_version":1,"value_gate":"required","approval":"touch_id","idle_lock":"none",\
@@ -287,18 +434,22 @@ struct VaultBinaryPinTests {
     private static func pin(
         candidates: [String],
         existing: Set<String>,
+        executable: Set<String>? = nil,
         chainValid: Bool = true,
+        cdhash: String? = VaultAccessHandshakeTests.fixtureCDHash,
         probe: @escaping @Sendable (String) -> VaultPinProbe = { _ in
             VaultPinProbe(
                 requirementSatisfied: true,
                 teamIdentifier: VaultBinaryPin.teamIdentifier,
-                identifier: VaultBinaryPin.toolIdentifier
+                identifier: VaultBinaryPin.toolIdentifier,
+                cdhash: VaultAccessHandshakeTests.fixtureCDHash
             )
         }
     ) -> VaultBinaryPin {
         VaultBinaryPin(
             candidates: candidates,
-            isExecutable: { existing.contains($0) },
+            fileExists: { existing.contains($0) },
+            isExecutable: { (executable ?? existing).contains($0) },
             resolveRealPath: { "real:" + $0 },
             signatureChainValid: { _ in chainValid },
             probe: probe
@@ -324,6 +475,9 @@ struct VaultBinaryPinTests {
         }
         #expect(binary.requestedPath == "/opt/homebrew/bin/symvault")
         #expect(binary.path == "real:/opt/homebrew/bin/symvault")
+        #expect(binary.identity?.path == "real:/opt/homebrew/bin/symvault")
+        #expect(binary.identity?.cdhash == VaultAccessHandshakeTests.fixtureCDHash)
+        #expect(binary.identity?.teamIdentifier == VaultBinaryPin.teamIdentifier)
     }
 
     @Test func theFirstExistingCandidateDecidesWithoutFallingThrough() {
@@ -340,6 +494,53 @@ struct VaultBinaryPinTests {
         }
         #expect(requested == "/wrapper/symvault")
         #expect(reason == .requirementUnsatisfied)
+    }
+
+    /// B5: a present but non-executable wrapper must not silently fall through
+    /// to the Homebrew binary behind it.
+    @Test func aNonExecutableCandidateRefusesInsteadOfFallingThrough() {
+        let pin = Self.pin(
+            candidates: ["/wrapper/symvault", "/opt/homebrew/bin/symvault"],
+            existing: ["/wrapper/symvault", "/opt/homebrew/bin/symvault"],
+            executable: ["/opt/homebrew/bin/symvault"]
+        )
+        guard case .rejected(let requested, _, let reason) = pin.resolve() else {
+            Issue.record("a stripped wrapper must refuse, not fall through")
+            return
+        }
+        #expect(requested == "/wrapper/symvault")
+        #expect(reason == .notExecutable)
+        #expect(reason.reason.contains("not an executable file"))
+    }
+
+    /// A wrong file type at the pinned path (a directory) refuses as well.
+    @Test func aDirectoryAtThePinnedPathRefuses() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("symvault-pin-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let pin = VaultBinaryPin(
+            candidates: [directory.path, "/opt/homebrew/bin/symvault"],
+            fileExists: { $0 == directory.path },
+            isExecutable: { _ in false },
+            resolveRealPath: { $0 },
+            signatureChainValid: { _ in true },
+            probe: { _ in
+                VaultPinProbe(
+                    requirementSatisfied: true,
+                    teamIdentifier: VaultBinaryPin.teamIdentifier,
+                    identifier: VaultBinaryPin.toolIdentifier,
+                    cdhash: VaultAccessHandshakeTests.fixtureCDHash
+                )
+            }
+        )
+        guard case .rejected(let requested, _, let reason) = pin.resolve() else {
+            Issue.record("a directory must refuse")
+            return
+        }
+        #expect(requested == directory.path)
+        #expect(reason == .notExecutable)
     }
 
     @Test func anAbsentCandidateFallsThroughToTheNextPinnedPath() {

@@ -13,6 +13,7 @@ import Foundation
 func scriptedVaultPin(_ binary: URL) -> VaultBinaryPin {
     VaultBinaryPin(
         candidates: [binary.path],
+        fileExists: { FileManager.default.fileExists(atPath: $0) },
         isExecutable: { FileManager.default.isExecutableFile(atPath: $0) },
         resolveRealPath: { $0 },
         signatureChainValid: { _ in true },
@@ -20,7 +21,8 @@ func scriptedVaultPin(_ binary: URL) -> VaultBinaryPin {
             VaultPinProbe(
                 requirementSatisfied: true,
                 teamIdentifier: VaultBinaryPin.teamIdentifier,
-                identifier: VaultBinaryPin.toolIdentifier
+                identifier: VaultBinaryPin.toolIdentifier,
+                cdhash: "scripted-fixture-cdhash"
             )
         }
     )

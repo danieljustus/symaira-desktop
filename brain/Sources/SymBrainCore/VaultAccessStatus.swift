@@ -7,11 +7,17 @@
 // available. Anything else keeps list, path search, delete and import working
 // and hides the value controls — there is no fallback to `get`.
 //
-// The shipping CLI (ADR 0045, "What S8 does not close" item 4) prints the S4
-// document: `approval` is a method *string* and there is no `capabilities`
-// object yet. The parser accepts both spellings so the consumer is ready when
-// the CLI adds the object, and the gate stays closed against today's binary
-// because the required capabilities are absent. Nothing here reads a value.
+// `approval` is a method **string** — `touch_id`, `device_password`,
+// `passphrase_tty`, `none` or `unavailable` (§6.3, §6.6). A value can only be
+// released through an OS dialog, so `passphrase_tty`, `none`, `unavailable` and
+// every unknown string mean "no approval available". An interim object form is
+// still decoded, but only a recognised method string together with an explicit
+// `available: true` can admit it — no method, an unknown method or a
+// non-Boolean `available` all close the gate.
+//
+// The `capabilities` object is what the CLI now emits; a capability that is
+// absent, `false` or unreadable counts as not offered. Nothing here reads a
+// value.
 
 #if os(macOS)
 import Foundation
@@ -79,22 +85,7 @@ public extension VaultAccessStatus {
             throw VaultAccessStatusError.invalidJSON
         }
 
-        let (method, available): (String, Bool)
-        switch root["approval"] {
-        case let text as String:
-            method = text
-            available = valueApprovalMethods.contains(text)
-        case let object as [String: Any]:
-            method = object["method"] as? String
-                ?? (object["available"] as? Bool == true ? "unknown" : "unavailable")
-            available = object["available"] as? Bool
-                ?? valueApprovalMethods.contains(method)
-        case nil:
-            // §6.6 makes `approval` a required member of the document.
-            throw VaultAccessStatusError.invalidJSON
-        default:
-            throw VaultAccessStatusError.invalidJSON
-        }
+        let (method, available) = Self.approval(from: root["approval"])
 
         return VaultAccessStatus(
             schemaVersion: schema,
@@ -104,6 +95,32 @@ public extension VaultAccessStatus {
             capabilities: capabilities(from: root["capabilities"]),
             hardeningState: root["hardening_state"] as? String
         )
+    }
+
+    /// Decodes `approval` (§6.3, §6.6).
+    ///
+    /// The document emits a method string. Only the two OS-dialog methods
+    /// (`touch_id`, `device_password`) can approve a value for Desktop;
+    /// `passphrase_tty` "does not count for MCP or Desktop", and `none`,
+    /// `unavailable` and every unknown string cannot approve anything.
+    ///
+    /// The interim object form requires **both** a recognised method string and
+    /// an explicit `available: true`. A missing method, an unknown or
+    /// non-dialog method and a non-Boolean `available` are all unavailable, so
+    /// the object form can never admit `none`, TTY or an unknown method.
+    static func approval(from raw: Any?) -> (method: String, available: Bool) {
+        switch raw {
+        case let text as String:
+            return (text, valueApprovalMethods.contains(text))
+        case let object as [String: Any]:
+            guard let method = object["method"] as? String else {
+                return ("unavailable", false)
+            }
+            let explicit = object["available"] as? Bool == true
+            return (method, explicit && valueApprovalMethods.contains(method))
+        default:
+            return ("unavailable", false)
+        }
     }
 
     /// Reads a capability object (`{"fields": true, …}`) or the array form
@@ -129,6 +146,13 @@ public enum VaultBinaryRejection: Equatable, Sendable {
     /// The signature chain is invalid or does not satisfy the pinned
     /// requirement.
     case requirementUnsatisfied
+    /// The first candidate that exists is not an executable regular file.
+    /// §7.4 D1: only a genuinely absent candidate may advance to the next
+    /// pinned path, so this refuses instead of falling through.
+    case notExecutable
+    /// The code identity (`cdhash`) of the candidate could not be read, so the
+    /// running process could not be bound to what was validated.
+    case identityUnreadable
     case wrongTeam(actual: String?)
     case wrongIdentifier(actual: String?)
 
@@ -137,6 +161,10 @@ public enum VaultBinaryRejection: Equatable, Sendable {
         switch self {
         case .requirementUnsatisfied:
             return "its code signature does not satisfy the pinned requirement"
+        case .notExecutable:
+            return "it is present but not an executable file"
+        case .identityUnreadable:
+            return "its code identity could not be read"
         case .wrongTeam(let actual):
             return "it was signed by team \(actual ?? "unknown") instead of the Symaira team"
         case .wrongIdentifier(let actual):
@@ -150,9 +178,17 @@ public enum VaultBinaryRejection: Equatable, Sendable {
 public enum VaultValueAccessBlocker: Equatable, Sendable {
     case binaryMissing
     case binaryRejected(VaultBinaryRejection)
+    /// The running child could not be bound to the code object the pin
+    /// validated, so its output was discarded (D1 provenance boundary).
+    case binaryBindingFailed
+    /// The pinned binary exists and passed the pin but could not be started.
+    case binaryUnlaunchable
     case statusTimeout
     case statusFailed(exitCode: Int32)
     case statusUnreadable
+    /// The answer was cut off by the output limit; a parseable prefix is not a
+    /// complete document.
+    case statusTruncated
     case unknownSchema(Int)
     case missingCapabilities([VaultAccessCapability])
     case valueGateOff(String)
@@ -166,12 +202,18 @@ public enum VaultValueAccessBlocker: Equatable, Sendable {
             return "Symaira Vault is not installed."
         case .binaryRejected(let rejection):
             return "The installed symvault binary was not accepted: \(rejection.reason)."
+        case .binaryBindingFailed:
+            return "The running Symaira Vault process could not be verified as the signed binary, so its answer was discarded."
+        case .binaryUnlaunchable:
+            return "Symaira Vault could not be started from its pinned location."
         case .statusTimeout:
             return "Symaira Vault did not answer the capability check in time."
         case .statusFailed(let exitCode):
             return "Symaira Vault refused the capability check (exit \(exitCode))."
         case .statusUnreadable:
             return "Symaira Vault answered with a capability document this app cannot read."
+        case .statusTruncated:
+            return "Symaira Vault answered with a capability document that was cut off."
         case .unknownSchema(let schema):
             return "Symaira Vault answered with schema \(schema); this app understands schema 1."
         case .missingCapabilities(let missing):
@@ -187,9 +229,19 @@ public enum VaultValueAccessBlocker: Equatable, Sendable {
 
 /// The D1 outcome: either the value surface is usable, or it is not and the
 /// reason names what has to change.
+///
+/// `.checking` is the conservative state while a handshake is in flight: an
+/// unknown answer is never an enabled surface, so a stale decision cannot keep
+/// a value control alive across a revalidation.
 public enum VaultValueAccess: Sendable, Equatable {
+    case checking
     case enabled(VaultAccessStatus)
     case disabled(VaultValueAccessBlocker)
+
+    public var isChecking: Bool {
+        if case .checking = self { return true }
+        return false
+    }
 
     public var isEnabled: Bool {
         if case .enabled = self { return true }

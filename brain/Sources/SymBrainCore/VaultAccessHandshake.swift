@@ -2,36 +2,23 @@
 //
 // Design r9 §7.4 D1: `symvault access status --json` with a 5 s timeout, run on
 // entering Credentials and after any update. The value surface is enabled only
-// when the command exits 0, the document parses, its `schema_version` is known,
-// every required capability is advertised, `value_gate` is `required` and an
-// approval method is available. Any other answer — including a missing or
-// rejected binary — disables the value features for this refresh: no retry and
-// no fallback to `get`.
+// when the command exits 0, the document is complete, parses, its
+// `schema_version` is known, every required capability is advertised,
+// `value_gate` is `required` and an approval method is available. Any other
+// answer — including a missing or rejected binary — disables the value features
+// for this refresh: no retry and no fallback to `get`.
 //
-// The command runner is a protocol so every state is unit-testable with a fake
-// process; production uses SymairaToolKit's `CLIRunner`.
+// The answer is used only when the **running child** was bound to the code
+// object the pin validated (`VaultBoundStatusRunner`). A binding failure
+// discards the output before it is parsed, so no decision is ever made from code
+// that was not the signed binary (review B1).
+//
+// Both the pin and the runner are protocols so every state is unit-testable with
+// fakes; production uses `VaultBinaryPin` and `VaultBoundStatusRunner`.
 
 #if os(macOS)
 import Foundation
 import SymairaCLIRunner
-
-/// One CLI invocation, as far as the handshake and the client need it.
-public protocol VaultCommandRunner: Sendable {
-    func run(executable: URL, arguments: [String], timeout: Double) async throws -> CLIResult
-}
-
-/// The production runner: the shared, exact-pinned `CLIRunner`.
-public struct VaultCLIRunner: VaultCommandRunner {
-    public let runner: CLIRunner
-
-    public init(runner: CLIRunner = CLIRunner()) {
-        self.runner = runner
-    }
-
-    public func run(executable: URL, arguments: [String], timeout: Double) async throws -> CLIResult {
-        try await runner.run(executable, arguments: arguments, timeout: timeout)
-    }
-}
 
 /// The D1 handshake.
 public struct VaultAccessHandshake: Sendable {
@@ -39,11 +26,11 @@ public struct VaultAccessHandshake: Sendable {
     public static let statusTimeout: Double = 5
 
     public let pin: VaultBinaryPin
-    public let runner: any VaultCommandRunner
+    public let runner: any VaultPinnedRunning
 
     public init(
         pin: VaultBinaryPin = VaultBinaryPin(),
-        runner: any VaultCommandRunner = VaultCLIRunner()
+        runner: any VaultPinnedRunning = VaultBoundStatusRunner()
     ) {
         self.pin = pin
         self.runner = runner
@@ -65,10 +52,17 @@ public struct VaultAccessHandshake: Sendable {
         let result: CLIResult
         do {
             result = try await runner.run(
-                executable: binary.url,
+                binary: binary,
                 arguments: Self.arguments(profile: profile),
                 timeout: Self.statusTimeout
             )
+        } catch let error as VaultBindingError {
+            switch error {
+            case .identityUnavailable, .bindingRejected:
+                return .disabled(.binaryBindingFailed)
+            case .spawnFailed:
+                return .disabled(.binaryUnlaunchable)
+            }
         } catch let error as CLIRunnerError {
             switch error {
             case .timeout:
@@ -76,7 +70,7 @@ public struct VaultAccessHandshake: Sendable {
             case .executionFailed(let code, _):
                 return .disabled(.statusFailed(exitCode: code))
             case .outputTruncated:
-                return .disabled(.statusUnreadable)
+                return .disabled(.statusTruncated)
             case .binaryNotFound, .invalidJSON, .schemaMismatch:
                 return .disabled(.statusFailed(exitCode: -1))
             }
@@ -84,6 +78,10 @@ public struct VaultAccessHandshake: Sendable {
             return .disabled(.statusFailed(exitCode: -1))
         }
 
+        // A cut-off answer is not a document, even when its prefix parses.
+        guard !result.isTruncated else {
+            return .disabled(.statusTruncated)
+        }
         guard result.exitCode == 0 else {
             return .disabled(.statusFailed(exitCode: result.exitCode))
         }

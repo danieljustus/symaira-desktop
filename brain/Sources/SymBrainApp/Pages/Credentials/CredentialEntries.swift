@@ -77,30 +77,18 @@ extension CredentialsPage {
             ScrollView {
                 VStack(alignment: .leading, spacing: SymairaSpacing.small) {
                     Text(verbatim: detail.path).symairaText(.heading).textSelection(.enabled)
-                    if let modified = detail.formattedModified {
-                        Text("Modified \(modified)").symairaText(.caption)
+                    if let type = summary(for: detail.path)?.type, !type.isEmpty {
+                        DetailRow(label: "Type", value: type)
                     }
-                    Text("Fields hide again 30 seconds after you reveal them.").symairaText(.caption)
-                    if let totp = detail.totp {
-                        SymairaFormDivider()
-                        HStack(spacing: SymairaSpacing.medium) {
-                            Text(verbatim: totp.code).font(SymairaTypography.readout).foregroundStyle(SymairaTokens.ink)
-                            if let remaining = totp.remaining {
-                                Text("\(remaining) s left").symairaText(.monoSmall)
-                            }
-                            Spacer()
-                            SymairaIconButton("Copy One-Time Code", icon: .copy, size: 16) { vm.copyTOTP() }
-                        }
-                        .accessibilityElement(children: .contain)
+                    if let hint = summary(for: detail.path)?.usageHint, !hint.isEmpty {
+                        DetailRow(label: "Usage", value: hint)
                     }
+                    DetailRow(label: "Fields", value: "\(detail.fieldCount)")
                     SymairaFormDivider()
-                    ForEach(detail.sortedFields, id: \.key) { field in
+                    ForEach(detail.sortedFields) { field in
                         fieldRow(field)
                     }
                     HStack(spacing: SymairaSpacing.medium) {
-                        Button("Edit…") { showEditCredential = true }
-                            .symairaButtonStyle(.secondary)
-                            .disabled(vm.isEditing)
                         Button("Delete…", role: .destructive) { deletePath = detail.path }
                             .symairaButtonStyle(.secondary)
                             .disabled(vm.isDeleting)
@@ -113,17 +101,12 @@ extension CredentialsPage {
         } else if let summary = vm.entries.first(where: { $0.path == vm.selectedPath }) {
             VStack(alignment: .leading, spacing: SymairaSpacing.small) {
                 Text(verbatim: summary.path).symairaText(.heading).textSelection(.enabled)
-                Text("Secret values stay hidden until you reveal this credential.").symairaText(.secondary)
+                Text("Values are released one at a time by an approval in Symaira Vault.").symairaText(.secondary)
                 SymairaFormDivider()
                 if let type = summary.type, !type.isEmpty { DetailRow(label: "Type", value: type) }
                 if let hint = summary.usageHint, !hint.isEmpty { DetailRow(label: "Usage", value: hint) }
                 if let count = summary.fieldCount { DetailRow(label: "Fields", value: "\(count)") }
                 if let autoRotate = summary.autoRotate { DetailRow(label: "Auto-Rotate", value: autoRotate ? "On" : "Off") }
-                Button(action: { Task { await vm.revealSelectedEntry() } }) {
-                    Label("Reveal Credential", symairaIcon: .visible)
-                }
-                .symairaButtonStyle(.secondary)
-                .padding(.top, SymairaSpacing.small)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .symairaCard()
@@ -131,44 +114,31 @@ extension CredentialsPage {
             SymairaEmptyState(
                 icon: .sidebar,
                 title: "No Credential Selected",
-                message: "Select a credential to see its fields. Secrets stay masked until you reveal them."
+                message: "Select a credential to see its fields. Values are released one at a time by an approval in Symaira Vault."
             )
             .symairaCard()
         }
     }
 
-    private func fieldRow(_ field: (key: String, value: String, isSensitive: Bool)) -> some View {
-        let revealed = vm.isRevealed(field: field.key)
-        return HStack(alignment: .firstTextBaseline, spacing: SymairaSpacing.small) {
-            Text(verbatim: field.key)
+    private func summary(for path: String) -> VaultEntrySummary? {
+        vm.entries.first { $0.path == path }
+    }
+
+    /// One field row: the name, the kind and a masked placeholder.
+    ///
+    /// D2 models carry no value and no length, so a row cannot show more than
+    /// this until the approved reveal of D3 lands.
+    private func fieldRow(_ field: VaultFieldDescriptor) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: SymairaSpacing.small) {
+            Text(verbatim: field.name)
                 .symairaText(.secondary)
                 .frame(width: 100, alignment: .leading)
-            Group {
-                if field.isSensitive && !revealed {
-                    // Masked values are not selectable, so nothing can be
-                    // dragged out of a row that looks hidden.
-                    Text(verbatim: String(repeating: "•", count: 12))
-                        .accessibilityLabel("Hidden value")
-                } else {
-                    Text(verbatim: field.value).textSelection(.enabled)
-                }
-            }
-            .symairaText(.monoSmall)
-            .foregroundStyle(SymairaTokens.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if field.isSensitive {
-                SymairaIconButton(revealed ? "Hide \(field.key)" : "Show \(field.key)", icon: revealed ? .hidden : .visible, size: 16) {
-                    vm.toggleReveal(field: field.key)
-                }
-            }
-            SymairaIconButton(
-                field.isSensitive && !revealed ? "Show \(field.key) before copying" : "Copy \(field.key)",
-                icon: .copy, size: 16
-            ) {
-                vm.copyField(field.key)
-            }
-            .disabled(field.isSensitive && !revealed)
+            Text(verbatim: String(repeating: "•", count: 12))
+                .accessibilityLabel("Hidden value")
+                .symairaText(.monoSmall)
+                .foregroundStyle(SymairaTokens.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: field.kind).symairaText(.caption)
         }
     }
 }

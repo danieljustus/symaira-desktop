@@ -1,0 +1,237 @@
+// VaultBinaryPin — D1's pinned binary and its code requirement.
+//
+// Design r9 §7.4 D1 / §4.2.9: the app resolves `symvault` from a **pinned
+// list only** — no user override, no `PATH` entry, no app-bundle or
+// executable-directory guess — and checks the code requirement on the
+// **resolved real path** with Team `M4744F3TAA` and the one executable
+// identifier §4.2.9 records. Today that path is the Homebrew binary; once HK1
+// exists it is the CLI inside the `Symaira Vault.app` wrapper. A rejection
+// disables the value features without retrying and without falling through to
+// the next candidate: the first binary that exists is the one that must pass.
+//
+// Discovery and verification are injected so the states are unit-testable
+// without a signed binary. The defaults use SymairaToolKit's `BinaryLocator`
+// (secure directory + valid signature chain) and a `SecStaticCode` requirement.
+
+#if os(macOS)
+import Foundation
+import Security
+import SymairaToolKit
+
+/// A binary that passed the pin.
+public struct VaultPinnedBinary: Sendable, Equatable {
+    /// The resolved real path the requirement was checked on.
+    public let path: String
+    /// The candidate that was found, before symlink resolution.
+    public let requestedPath: String
+
+    public init(path: String, requestedPath: String) {
+        self.path = path
+        self.requestedPath = requestedPath
+    }
+
+    public var url: URL { URL(fileURLWithPath: path) }
+}
+
+/// The result of resolving the pin.
+public enum VaultBinaryResolution: Sendable, Equatable {
+    case missing
+    case pinned(VaultPinnedBinary)
+    case rejected(requestedPath: String, realPath: String, reason: VaultBinaryRejection)
+
+    public var binary: VaultPinnedBinary? {
+        if case .pinned(let binary) = self { return binary }
+        return nil
+    }
+
+    public var isMissing: Bool {
+        if case .missing = self { return true }
+        return false
+    }
+}
+
+/// What the code-signature probe learned about one executable.
+public struct VaultPinProbe: Sendable, Equatable {
+    /// The pinned requirement (`identifier` + Team `M4744F3TAA`, anchored at
+    /// Apple) was satisfied.
+    public let requirementSatisfied: Bool
+    public let teamIdentifier: String?
+    public let identifier: String?
+
+    public init(requirementSatisfied: Bool, teamIdentifier: String?, identifier: String?) {
+        self.requirementSatisfied = requirementSatisfied
+        self.teamIdentifier = teamIdentifier
+        self.identifier = identifier
+    }
+}
+
+/// The pinned `symvault` binary (design §4.2.9, §7.4 D1).
+public struct VaultBinaryPin: Sendable {
+    /// The Symaira Team ID (§4.2.9 D5).
+    public static let teamIdentifier = "M4744F3TAA"
+    /// The one executable identifier §4.2.9 records. HK0 step 10 decides the
+    /// string once for the CLI's own bundle-path check, this requirement and
+    /// the helper's XPC peer check; no component accepts an alternative.
+    /// Today's Developer-ID-signed CLI reports `symvault`.
+    public static let toolIdentifier = "symvault"
+    /// The CLI inside the HK1 wrapper bundle.
+    public static let wrapperBinaryPath = "/Applications/Symaira Vault.app/Contents/MacOS/symvault"
+    /// The pinned candidates, in order: the wrapper first (HK1), then the two
+    /// Homebrew prefixes. No `PATH` lookup and no user override exist.
+    public static let pinnedCandidates = [
+        wrapperBinaryPath,
+        "/opt/homebrew/bin/symvault",
+        "/usr/local/bin/symvault",
+    ]
+
+    public let candidates: [String]
+    public let team: String
+    public let identifier: String
+
+    private let isExecutable: @Sendable (String) -> Bool
+    private let resolveRealPath: @Sendable (String) -> String
+    private let signatureChainValid: @Sendable (String) -> Bool
+    private let probe: @Sendable (String) -> VaultPinProbe
+
+    public init(
+        candidates: [String] = VaultBinaryPin.pinnedCandidates,
+        team: String = VaultBinaryPin.teamIdentifier,
+        identifier: String = VaultBinaryPin.toolIdentifier,
+        isExecutable: @escaping @Sendable (String) -> Bool = VaultBinaryPin.defaultIsExecutable,
+        resolveRealPath: @escaping @Sendable (String) -> String = VaultBinaryPin.defaultRealPath,
+        signatureChainValid: @escaping @Sendable (String) -> Bool = VaultBinaryPin.defaultSignatureChainValid,
+        probe: @escaping @Sendable (String) -> VaultPinProbe = VaultBinaryPin.defaultProbe
+    ) {
+        self.candidates = candidates
+        self.team = team
+        self.identifier = identifier
+        self.isExecutable = isExecutable
+        self.resolveRealPath = resolveRealPath
+        self.signatureChainValid = signatureChainValid
+        self.probe = probe
+    }
+
+    /// Resolves the first pinned candidate that exists and checks the code
+    /// requirement on its real path.
+    ///
+    /// The first existing candidate decides: a refusal is final for this
+    /// resolution, so a tampered Homebrew link cannot be bypassed by a
+    /// second location.
+    public func resolve() -> VaultBinaryResolution {
+        for candidate in candidates where isExecutable(candidate) {
+            let real = resolveRealPath(candidate)
+            guard signatureChainValid(real) else {
+                return .rejected(requestedPath: candidate, realPath: real, reason: .requirementUnsatisfied)
+            }
+            let truth = probe(real)
+            guard truth.requirementSatisfied else {
+                return .rejected(requestedPath: candidate, realPath: real, reason: .requirementUnsatisfied)
+            }
+            guard truth.teamIdentifier == team else {
+                return .rejected(
+                    requestedPath: candidate, realPath: real,
+                    reason: .wrongTeam(actual: truth.teamIdentifier)
+                )
+            }
+            guard truth.identifier == identifier else {
+                return .rejected(
+                    requestedPath: candidate, realPath: real,
+                    reason: .wrongIdentifier(actual: truth.identifier)
+                )
+            }
+            return .pinned(VaultPinnedBinary(path: real, requestedPath: candidate))
+        }
+        return .missing
+    }
+
+    // MARK: - Default probes
+
+    public static let defaultIsExecutable: @Sendable (String) -> Bool = { path in
+        FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    public static let defaultRealPath: @Sendable (String) -> String = { path in
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+
+    /// The signature chain must validate and the containing directory must be
+    /// secure. `BinaryLocator` is constructed for the one directory of the
+    /// resolved path only — no bundle, no executable-directory and no `PATH`
+    /// hit — and with `allowUnverified: false`.
+    public static let defaultSignatureChainValid: @Sendable (String) -> Bool = { realPath in
+        let url = URL(fileURLWithPath: realPath)
+        let locator = BinaryLocator(
+            bundle: nil,
+            userOverride: nil,
+            searchPATH: "",
+            extraDirectories: [url.deletingLastPathComponent().path]
+        )
+        guard let located = locator.locate(url.lastPathComponent, allowUnverified: false) else {
+            return false
+        }
+        return located.verified
+    }
+
+    public static let defaultProbe: @Sendable (String) -> VaultPinProbe = { realPath in
+        VaultBinaryPin.probe(realPath: realPath, team: teamIdentifier, identifier: toolIdentifier)
+    }
+
+    /// Checks `identifier` + Team + Apple anchor against the code object and
+    /// reports the identity it actually carries.
+    static func probe(realPath: String, team: String, identifier: String) -> VaultPinProbe {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: realPath) as CFURL, [], &staticCode) == errSecSuccess,
+              let staticCode else {
+            return VaultPinProbe(requirementSatisfied: false, teamIdentifier: nil, identifier: nil)
+        }
+
+        let requirementText = "identifier \"\(identifier)\" and anchor apple generic"
+            + " and certificate leaf[subject.OU] = \"\(team)\""
+        var requirement: SecRequirement?
+        let requirementStatus = SecRequirementCreateWithString(
+            requirementText as CFString, [], &requirement
+        )
+        let satisfied: Bool
+        if requirementStatus == errSecSuccess, let requirement {
+            satisfied = SecStaticCodeCheckValidity(
+                staticCode,
+                SecCSFlags(rawValue: kSecCSCheckAllArchitectures),
+                requirement
+            ) == errSecSuccess
+        } else {
+            satisfied = false
+        }
+
+        var signingInfo: CFDictionary?
+        var teamIdentifierFound: String?
+        var identifierFound: String?
+        if SecCodeCopySigningInformation(
+            staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &signingInfo
+        ) == errSecSuccess, let info = signingInfo as? [String: Any] {
+            teamIdentifierFound = info[kSecCodeInfoTeamIdentifier as String] as? String
+            identifierFound = info[kSecCodeInfoIdentifier as String] as? String
+        }
+
+        return VaultPinProbe(
+            requirementSatisfied: satisfied,
+            teamIdentifier: teamIdentifierFound,
+            identifier: identifierFound
+        )
+    }
+}
+
+/// The pinned binary could not be run.
+public enum VaultBinaryError: Error, Equatable, Sendable, LocalizedError {
+    case missing
+    case rejected(VaultBinaryRejection)
+
+    public var errorDescription: String? {
+        switch self {
+        case .missing:
+            return "Symaira Vault is not installed."
+        case .rejected(let rejection):
+            return "The installed Symaira Vault binary was not accepted: \(rejection.reason)."
+        }
+    }
+}
+#endif

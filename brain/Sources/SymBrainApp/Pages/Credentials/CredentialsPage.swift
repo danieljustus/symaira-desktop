@@ -27,7 +27,6 @@ struct CredentialsPage: View {
     @StateObject var vm = VaultViewModel()
     @State var section: Section = .entries
     @State var showNewCredential = false
-    @State var showEditCredential = false
     @State var deletePath: String?
     @State var entrySort = [KeyPathComparator(\VaultEntrySummary.path)]
     @FocusState private var passphraseFocused: Bool
@@ -35,7 +34,7 @@ struct CredentialsPage: View {
     var body: some View {
         SymairaPage(
             title: "Credentials",
-            subtitle: "Secrets in Symaira Vault, masked until you reveal them",
+            subtitle: "Secrets in Symaira Vault, released one approval at a time",
             scrolls: false,
             maxWidth: PageWidth.table
         ) {
@@ -52,7 +51,7 @@ struct CredentialsPage: View {
             }
             SymairaIconButton("Refresh", icon: .refresh, action: refresh)
                 .disabled(vm.isLoading)
-            if vm.isReady && section == .entries {
+            if vm.isReady && section == .entries && vm.valueControlsAvailable {
                 Button(action: { showNewCredential = true }) { Label("New Credential", symairaIcon: .add) }
                     .symairaButtonStyle(.primary)
             }
@@ -61,14 +60,10 @@ struct CredentialsPage: View {
         }
         .task { await vm.refresh() }
         .pageRefresh(refresh)
-        .pagePrimaryAction(vm.isReady && section == .entries ? PageAction("New Credential") { showNewCredential = true } : nil)
+        .pagePrimaryAction(vm.isReady && section == .entries && vm.valueControlsAvailable ? PageAction("New Credential") { showNewCredential = true } : nil)
         .sheet(isPresented: $showNewCredential) {
             NewCredentialSheet(vm: vm) { showNewCredential = false }
                 .frame(width: 620, height: 680)
-        }
-        .sheet(isPresented: $showEditCredential) {
-            EditCredentialSheet(vm: vm) { showEditCredential = false }
-                .frame(width: 560, height: 520)
         }
         .confirmationDialog(
             "Delete \(deletePath ?? "")?",
@@ -131,6 +126,15 @@ struct CredentialsPage: View {
             ) { vm.clearError() }
         } else if let status = vm.statusMessage {
             SymairaNotice(message: status, tone: .positive) { vm.statusMessage = nil }
+        }
+        // D1: while the handshake refuses the value surface, every value
+        // control stays hidden and this hint names what has to change.
+        if vm.isReady, let blocker = vm.valueAccess.blocker {
+            SymairaNotice(
+                title: "Update Symaira Vault",
+                message: blocker.reason,
+                tone: .warning
+            )
         }
     }
 

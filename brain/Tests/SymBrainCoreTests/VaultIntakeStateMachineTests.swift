@@ -129,10 +129,9 @@ private final class IntakeSpyVaultClient: VaultClientProtocol {
     func unlock(passphrase: String, ttl: String, profile: String?) async throws {}
     func lock(profile: String?) async throws {}
     func list(profile: String?) async throws -> [VaultEntrySummary] { [] }
-    func find(query: String, profile: String?) async throws -> [VaultEntrySummary] { [] }
-    func entry(path: String, profile: String?) async throws -> VaultEntryDetail { throw IntakeSpyError.unexpectedCall }
+    func searchPaths(query: String, profile: String?) async throws -> [VaultEntrySummary] { [] }
+    func fields(path: String, profile: String?) async throws -> VaultEntryDetail { throw IntakeSpyError.unexpectedCall }
     func create(path: String, value: String, profile: String?) async throws -> VaultCreateConfirmation { throw IntakeSpyError.unexpectedCall }
-    func set(path: String, field: String, value: String, profile: String?) async throws -> VaultSetConfirmation { throw IntakeSpyError.unexpectedCall }
     func delete(path: String, profile: String?) async throws -> VaultDeleteConfirmation { throw IntakeSpyError.unexpectedCall }
     func generatePassword(length: Int, symbols: Bool, profile: String?) async throws -> String { throw IntakeSpyError.unexpectedCall }
 

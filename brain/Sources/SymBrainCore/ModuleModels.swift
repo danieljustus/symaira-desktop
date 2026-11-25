@@ -251,13 +251,15 @@ public struct MemoryQueryLogEntry: Decodable, Sendable, Identifiable, Equatable 
 
 // MARK: - Vault entries
 
-/// One entry from `symvault list --output json`.
+/// One entry from `symvault list --output json` or `search --scope paths`.
+///
+/// `has_value` is not modelled at all (design §1.4): a list row never asserts
+/// anything about a value.
 public struct VaultEntrySummary: Decodable, Sendable, Identifiable, Equatable {
     public let path: String
     public let type: String?
     public let usageHint: String?
     public let autoRotate: Bool?
-    public let hasValue: Bool?
     public let fieldCount: Int?
 
     enum CodingKeys: String, CodingKey {
@@ -265,8 +267,16 @@ public struct VaultEntrySummary: Decodable, Sendable, Identifiable, Equatable {
         case type
         case usageHint = "usage_hint"
         case autoRotate = "auto_rotate"
-        case hasValue = "has_value"
         case fieldCount = "field_count"
+    }
+
+    /// A search hit carries the path only (design §6.8).
+    public init(path: String) {
+        self.path = path
+        self.type = nil
+        self.usageHint = nil
+        self.autoRotate = nil
+        self.fieldCount = nil
     }
 
     public var id: String { path }
@@ -283,122 +293,71 @@ public struct VaultEntrySummary: Decodable, Sendable, Identifiable, Equatable {
     }
 }
 
-/// The TOTP block of `symvault get <path> --output json`.
-public struct VaultTOTP: Decodable, Sendable, Equatable {
-    public let code: String
-    public let period: Int?
-    public let remaining: Int?
+/// One field row of `symvault access fields <path> --json` (design §6.1).
+///
+/// Structural metadata only: the name, the kind and whether a value operation
+/// could ever release it. No value, no length, no digest.
+public struct VaultFieldDescriptor: Decodable, Sendable, Equatable, Identifiable {
+    public let name: String
+    /// `string`, `totp`, `attachment` or `object`.
+    public let kind: String
+    /// Whether the field could be released at all; `false` for objects, arrays
+    /// and attachments (design §5.10).
+    public let revealable: Bool
+
+    public var id: String { name }
+
+    /// Masking classification for this row. A non-revealable kind is masked
+    /// regardless of its name.
+    public var isSensitive: Bool {
+        !revealable || kind == "totp" || VaultFieldSecurity.isSensitive(name)
+    }
+
+    public init(name: String, kind: String, revealable: Bool) {
+        self.name = name
+        self.kind = kind
+        self.revealable = revealable
+    }
 }
 
-/// Result of `symvault get <path> --output json`.
+/// Result of `symvault access fields <path> --json`.
 ///
-/// The CLI has emitted both lower- and upper-cased top-level keys across
-/// versions, so both spellings are accepted.
+/// The entry's names, kinds, count and ciphertext version token — and nothing
+/// else. A value is only ever available through an approved `access reveal`
+/// (slice D3); this model has no field that could hold one.
 public struct VaultEntryDetail: Decodable, Sendable, Equatable {
     public let path: String
-    public let modified: String?
-    public let fields: [String: BrainJSONValue]
-    public let totp: VaultTOTP?
-    public let type: String?
-    public let usageHint: String?
-    public let autoRotate: Bool?
-    public let expiresAt: String?
+    /// The ciphertext version token the names were read from; `--expect-version`
+    /// for a later reveal, copy, TOTP or set.
+    public let version: String
+    public let fieldCount: Int
+    public let fields: [VaultFieldDescriptor]
 
-    private struct AnyKey: CodingKey {
-        let stringValue: String
-        let intValue: Int? = nil
-        init(_ stringValue: String) { self.stringValue = stringValue }
-        init?(stringValue: String) { self.init(stringValue) }
-        init?(intValue: Int) { nil }
+    enum CodingKeys: String, CodingKey {
+        case path
+        case version
+        case fieldCount = "field_count"
+        case fields
     }
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: AnyKey.self)
-        func value<T: Decodable>(_ type: T.Type, _ lower: String, _ upper: String) throws -> T? {
-            if let found = try container.decodeIfPresent(type, forKey: AnyKey(lower)) {
-                return found
-            }
-            return try container.decodeIfPresent(type, forKey: AnyKey(upper))
-        }
-        path = try value(String.self, "path", "Path") ?? ""
-        modified = try value(String.self, "modified", "Modified")
-        fields = try value([String: BrainJSONValue].self, "fields", "Fields") ?? [:]
-        totp = try value(VaultTOTP.self, "totp", "TOTP")
-        type = try value(String.self, "type", "Type")
-        usageHint = try value(String.self, "usage_hint", "UsageHint")
-        autoRotate = try value(Bool.self, "auto_rotate", "AutoRotate")
-        expiresAt = try value(String.self, "expires_at", "ExpiresAt")
-    }
-
-    public init(
-        path: String,
-        modified: String?,
-        fields: [String: BrainJSONValue],
-        totp: VaultTOTP? = nil,
-        type: String? = nil,
-        usageHint: String? = nil,
-        autoRotate: Bool? = nil,
-        expiresAt: String? = nil
-    ) {
+    public init(path: String, version: String, fieldCount: Int, fields: [VaultFieldDescriptor]) {
         self.path = path
-        self.modified = modified
+        self.version = version
+        self.fieldCount = fieldCount
         self.fields = fields
-        self.totp = totp
-        self.type = type
-        self.usageHint = usageHint
-        self.autoRotate = autoRotate
-        self.expiresAt = expiresAt
     }
 
-    /// The entry's primary secret, using symvault's type-specific field mapping.
-    public var primarySecret: (field: String, value: String)? {
-        let mappedField: String? = {
-            switch type?.lowercased() {
-            case "api_key": return "api_key"
-            case "bearer_token": return "token"
-            case "basic_auth": return "basic_auth"
-            case "ssh_key": return "private_key"
-            case "certificate": return "cert_pem"
-            case "database_url": return "connection_string"
-            case "totp_seed": return "seed"
-            case "payment": return "card_number"
-            case "password", "custom", nil: return "password"
-            default: return nil
-            }
-        }()
-        if let mappedField, let value = fields[mappedField]?.displayString, !value.isEmpty {
-            return (mappedField, value)
-        }
-        // A typed basic-auth entry must use its dedicated primary field;
-        // falling back to `password` would select the wrong field on readback.
-        if type?.lowercased() == "basic_auth" { return nil }
-        // Older symvault versions omitted `type`; retain compatibility with
-        // their documented conventional field names without treating metadata
-        // such as username or URL as secret material.
-        for key in ["password", "secret", "token", "api_key", "private_key", "cert_pem", "connection_string", "database_url", "seed", "card_number", "cvc", "iban", "basic_auth"] {
-            if let value = fields[key]?.displayString, !value.isEmpty {
-                return (key, value)
-            }
-        }
-        return nil
-    }
-
-    /// Field rows sorted with the secret first, then alphabetically.
-    public var sortedFields: [(key: String, value: String, isSensitive: Bool)] {
-        let secretField = primarySecret?.field
-        return fields.keys.sorted { lhs, rhs in
-            if lhs == secretField { return true }
-            if rhs == secretField { return false }
-            return lhs < rhs
-        }
-        .compactMap { key in
-            guard let value = fields[key], !value.isEmpty else { return nil }
-            return (key, value.displayString, VaultFieldSecurity.isSensitive(key))
+    /// Field rows with the revealable-and-sensitive rows first, then by name.
+    public var sortedFields: [VaultFieldDescriptor] {
+        fields.sorted { lhs, rhs in
+            if lhs.isSensitive != rhs.isSensitive { return lhs.isSensitive }
+            return lhs.name < rhs.name
         }
     }
 
-    public var formattedModified: String? {
-        modified.map(formatModuleTimestamp)
+    /// The revealable field names, for a later picker (D3).
+    public var revealableFields: [VaultFieldDescriptor] {
+        fields.filter(\.revealable)
     }
 }
 
@@ -431,36 +390,11 @@ public struct VaultCreateConfirmation: Sendable, Equatable {
     public let submittedPath: String
     public let confirmedPath: String
     public let confirmedFieldCount: Int
-    public let confirmedHasValue: Bool
 
-    public init(submittedPath: String, confirmedPath: String, confirmedFieldCount: Int, confirmedHasValue: Bool) {
+    public init(submittedPath: String, confirmedPath: String, confirmedFieldCount: Int) {
         self.submittedPath = submittedPath
         self.confirmedPath = confirmedPath
         self.confirmedFieldCount = confirmedFieldCount
-        self.confirmedHasValue = confirmedHasValue
-    }
-}
-
-/// Sanitized result of a human-initiated set operation.
-public struct VaultSetConfirmation: Sendable, Equatable {
-    public let submittedPath: String
-    public let submittedField: String
-    public let confirmedPath: String
-    public let confirmedField: String?
-    public let confirmedValueMatches: Bool
-    public let confirmedFieldCount: Int
-    public let confirmedHasValue: Bool
-
-    public init(submittedPath: String, submittedField: String, confirmedPath: String,
-                confirmedField: String?, confirmedValueMatches: Bool,
-                confirmedFieldCount: Int, confirmedHasValue: Bool) {
-        self.submittedPath = submittedPath
-        self.submittedField = submittedField
-        self.confirmedPath = confirmedPath
-        self.confirmedField = confirmedField
-        self.confirmedValueMatches = confirmedValueMatches
-        self.confirmedFieldCount = confirmedFieldCount
-        self.confirmedHasValue = confirmedHasValue
     }
 }
 

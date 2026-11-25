@@ -284,6 +284,14 @@ public enum VaultIntakePhase: Sendable, Equatable {
     case failed(String)
 }
 
+/// The D1 handshake, as the view model needs it: one call that answers whether
+/// the value surface may be shown.
+public protocol VaultAccessChecking: Sendable {
+    func perform(profile: String?) async -> VaultValueAccess
+}
+
+extension VaultAccessHandshake: VaultAccessChecking {}
+
 @MainActor
 public protocol VaultClientProtocol: Sendable {
     var isInstalled: Bool { get }
@@ -292,12 +300,12 @@ public protocol VaultClientProtocol: Sendable {
     func unlock(passphrase: String, ttl: String, profile: String?) async throws
     func lock(profile: String?) async throws
     func list(profile: String?) async throws -> [VaultEntrySummary]
-    func find(query: String, profile: String?) async throws -> [VaultEntrySummary]
-    func entry(path: String, profile: String?) async throws -> VaultEntryDetail
+    /// `search --scope paths`: path and field-name matches, no value scan.
+    func searchPaths(query: String, profile: String?) async throws -> [VaultEntrySummary]
+    /// `access fields`: the ungated metadata projection of one entry.
+    func fields(path: String, profile: String?) async throws -> VaultEntryDetail
     func create(path: String, value: String, profile: String?) async throws -> VaultCreateConfirmation
     func create(draft: VaultCredentialDraft, profile: String?) async throws -> VaultCreateConfirmation
-    func set(path: String, field: String, value: String, profile: String?) async throws -> VaultSetConfirmation
-    func update(path: String, original: VaultEntryDetail, draft: VaultCredentialDraft, profile: String?) async throws -> VaultSetConfirmation
     func delete(path: String, profile: String?) async throws -> VaultDeleteConfirmation
     func generatePassword(length: Int, symbols: Bool, profile: String?) async throws -> String
     func intakePreview(files: [URL], profile: String?) async throws -> VaultIntakeResponse
@@ -311,10 +319,6 @@ public protocol VaultClientProtocol: Sendable {
 public extension VaultClientProtocol {
     func create(draft: VaultCredentialDraft, profile: String?) async throws -> VaultCreateConfirmation {
         try await create(path: draft.path, value: draft.secret, profile: profile)
-    }
-
-    func update(path: String, original: VaultEntryDetail, draft: VaultCredentialDraft, profile: String?) async throws -> VaultSetConfirmation {
-        try await set(path: path, field: original.primarySecret?.field ?? "password", value: draft.secret, profile: profile)
     }
 }
 
@@ -337,10 +341,12 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         }
     }
     @Published public var versionLine: String?
+    /// The D1 decision. Conservative until the first handshake answers:
+    /// value controls stay hidden while this is `.disabled`.
+    @Published public private(set) var valueAccess: VaultValueAccess = .disabled(.binaryMissing)
     @Published public var entries: [VaultEntrySummary] = []
     @Published public var selectedPath: String?
     @Published public var detail: VaultEntryDetail?
-    @Published public var revealedFields: Set<String> = []
     @Published public var brokerActivity: [AuditEntry] = []
 
     @Published public var searchText = ""
@@ -360,12 +366,6 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     @Published public var createTOTPAccount = ""
     @Published public var createConfirmation: VaultCreateConfirmation?
     @Published public var isCreating = false
-    @Published public var editValue = ""
-    @Published public var editUsername = ""
-    @Published public var editURL = ""
-    @Published public var editNotes = ""
-    @Published public var editConfirmation: VaultSetConfirmation?
-    @Published public var isEditing = false
     @Published public var isDeleting = false
     @Published public var deleteConfirmation: VaultDeleteConfirmation?
     @Published public var approvalRequests: [VaultApprovalRequest] = []
@@ -393,24 +393,22 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     @Published public var statusMessage: String?
 
     private let client: any VaultClientProtocol
+    private let handshake: any VaultAccessChecking
     private let auditReader = AuditLogReader()
-    private let sleep: @Sendable (Duration) async throws -> Void
     private let clipboardWriter: @MainActor (String, Bool) -> Void
     private var generation = 0
     private var approvalGeneration = 0
     private var generationTask: Task<Void, Never>?
     private var generationWorkTask: Task<String, Error>?
     private var intakeGeneration = 0
-    private var revealTask: Task<Void, Never>?
-    private var detailExpiryTask: Task<Void, Never>?
 
     public init(
         client: any VaultClientProtocol = VaultClient(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        handshake: any VaultAccessChecking = VaultAccessHandshake(),
         clipboardWriter: (@MainActor (String, Bool) -> Void)? = nil
     ) {
         self.client = client
-        self.sleep = sleep
+        self.handshake = handshake
         self.clipboardWriter = clipboardWriter ?? { value, concealed in
             writeToPasteboard(value, concealed: concealed)
         }
@@ -419,6 +417,9 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     public var isInstalled: Bool { client.isInstalled }
 
     public var isReady: Bool { availability == .ready }
+
+    /// Whether a value control may be shown at all (design §7.4 D1).
+    public var valueControlsAvailable: Bool { valueAccess.isEnabled }
 
     public var homebrewCommand: String { "brew install \(VaultClient.homebrewFormula)" }
 
@@ -436,6 +437,9 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         clearError()
         defer { isLoading = false }
 
+        // D1: the capability check runs on entering Credentials and after any
+        // update, before anything offers a value control.
+        valueAccess = await handshake.perform(profile: nil)
         availability = await client.availability(profile: nil)
         await loadActivity()
 
@@ -627,21 +631,6 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         createTOTPAccount = ""
     }
 
-    public func setSelectedEntry() async {
-        guard let path = selectedPath, let detail, detail.path == path else {
-            errorMessage = "Reveal an entry before editing it."
-            return
-        }
-        isEditing = true; clearError()
-        defer { isEditing = false; editValue = "" }
-        do {
-            let draft = VaultCredentialDraft(path: path, type: detail.type ?? "password", secret: editValue, username: editUsername, url: editURL, notes: editNotes, usageHint: detail.usageHint ?? "", autoRotate: detail.autoRotate ?? false, expiresAt: detail.expiresAt ?? "")
-            editConfirmation = try await client.update(path: path, original: detail, draft: draft, profile: nil)
-            statusMessage = "Secret updated and confirmed by the vault service."
-            await loadEntries()
-        } catch { report(error) }
-    }
-
     public func deleteEntry(path: String) async {
         isDeleting = true; clearError(); invalidatePendingDetail()
         defer { isDeleting = false }
@@ -658,7 +647,7 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             entries = query.isEmpty
                 ? try await client.list(profile: nil)
-                : try await client.find(query: query, profile: nil)
+                : try await client.searchPaths(query: query, profile: nil)
             if let selectedPath, !entries.contains(where: { $0.path == selectedPath }) {
                 self.selectedPath = nil
                 detail = nil
@@ -799,7 +788,6 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             entries = []
             detail = nil
             selectedPath = nil
-            revealedFields = []
             statusMessage = "Vault locked."
             await refresh()
         } catch {
@@ -807,79 +795,41 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         }
     }
 
-    /// Selects an entry using the metadata-only list result. Secret fields are
-    /// not fetched until the user explicitly chooses to reveal this entry.
+    /// Selects an entry and loads its metadata projection (`access fields`).
+    ///
+    /// The projection is ungated structural metadata (design §5.10, §7.4 D2):
+    /// names, kinds, revealability, count and the version token. It is the only
+    /// entry read this view model performs, and it never carries a value.
     public func select(path: String) async {
         invalidatePendingDetail()
         invalidateApprovalReview()
         selectedPath = path
         detail = nil
-        revealedFields = []
         clearError()
+        await loadDetail(path: path)
     }
 
-    /// Explicit human action that crosses the plaintext boundary for the
-    /// selected entry. The vault remains the storage and authorization owner.
-    public func revealSelectedEntry() async {
-        guard let selectedPath, availability == .ready else { return }
-        invalidateDetailExpiry()
+    /// Re-reads the selected entry's metadata (after a write, or on demand).
+    public func loadDetail(path: String) async {
+        guard availability == .ready else { return }
         let requestGeneration = generation
-        clearError()
-        revealTask?.cancel()
-        let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                let fetched = try await self.client.entry(path: selectedPath, profile: nil)
-                guard !Task.isCancelled, self.generation == requestGeneration,
-                      self.selectedPath == selectedPath, self.availability == .ready else { return }
-                self.detail = fetched
-                self.editUsername = fetched.fields["username"]?.displayString ?? ""
-                self.editURL = fetched.fields["url"]?.displayString ?? ""
-                self.editNotes = fetched.fields["notes"]?.displayString ?? ""
-                self.detailExpiryTask = Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    do { try await self.sleep(.seconds(30)) } catch { return }
-                    guard !Task.isCancelled, self.generation == requestGeneration,
-                          self.selectedPath == selectedPath else { return }
-                    self.detail = nil
-                    self.revealedFields = []
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                guard self.generation == requestGeneration, self.selectedPath == selectedPath else { return }
-                self.detail = nil
-                self.report(error)
-            }
+        do {
+            let loaded = try await client.fields(path: path, profile: nil)
+            guard !Task.isCancelled, generation == requestGeneration,
+                  selectedPath == path, availability == .ready else { return }
+            detail = loaded
+        } catch is CancellationError {
+            return
+        } catch {
+            guard generation == requestGeneration, selectedPath == path else { return }
+            detail = nil
+            report(error)
         }
-        revealTask = task
-        await task.value
     }
 
     private func invalidatePendingDetail() {
         generation &+= 1
-        revealTask?.cancel()
-        revealTask = nil
-        invalidateDetailExpiry()
         detail = nil
-        revealedFields = []
-    }
-
-    private func invalidateDetailExpiry() {
-        detailExpiryTask?.cancel()
-        detailExpiryTask = nil
-    }
-
-    public func toggleReveal(field: String) {
-        if revealedFields.contains(field) {
-            revealedFields.remove(field)
-        } else {
-            revealedFields.insert(field)
-        }
-    }
-
-    public func isRevealed(field: String) -> Bool {
-        revealedFields.contains(field)
     }
 
     private func copyToPasteboard(
@@ -893,27 +843,6 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
 
     public func copyInstallCommand() {
         copyToPasteboard(homebrewCommand, label: "Install command")
-    }
-
-    public func copyTOTP() {
-        guard availability == .ready,
-              let selectedPath,
-              let detail,
-              detail.path == selectedPath,
-              let totp = detail.totp else { return }
-        copyToPasteboard(totp.code, label: "TOTP code", intent: .revealedSensitive)
-    }
-
-    public func copyField(_ field: String) {
-        guard availability == .ready,
-              let selectedPath,
-              let detail,
-              detail.path == selectedPath,
-              let value = detail.fields[field]?.displayString,
-              !value.isEmpty else { return }
-        let sensitive = VaultFieldSecurity.isSensitive(field)
-        guard !sensitive || revealedFields.contains(field) else { return }
-        copyToPasteboard(value, label: field, intent: sensitive ? .revealedSensitive : .ordinary)
     }
 
     // clearError() and report(_:) are provided by ModuleViewModelProtocol.

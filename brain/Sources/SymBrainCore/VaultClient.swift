@@ -4,6 +4,17 @@
 // unlocked, so the client exposes an explicit lock state that the UI drives.
 // The passphrase is only ever written to the child process' stdin — never to
 // the argument vector, where `ps` would expose it.
+//
+// Design r9 §7.4 D1/D2 shape this client:
+//
+// * the binary comes from `VaultBinaryPin` — a pinned list, no user override,
+//   no `PATH` hit, the pinned code requirement checked on the real path — and
+//   a refusal throws `VaultBinaryError` instead of looking further;
+// * the only entry read is `access fields`, the ungated metadata projection;
+//   there is no `get` here and therefore no value, length or digest in any
+//   model this file produces;
+// * path search is `search --scope paths` (design §6.8), and a delete is
+//   verified with `access fields` (exit 2 = absent).
 
 #if os(macOS)
 import Foundation
@@ -30,41 +41,40 @@ public struct VaultClient: Sendable {
     /// Homebrew formula shown when the binary is missing.
     public static let homebrewFormula = "danieljustus/tap/symvault"
 
-    public let locator: BinaryLocator
+    /// The pinned provenance policy (design §4.2.9, §7.4 D1).
+    public let pin: VaultBinaryPin
     public let runner: CLIRunner
 
-    public init(
-        userOverride: URL? = nil,
-        searchPATH: String? = nil,
-        extraDirectories: [String] = [
-            "~/.symaira/bin",
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-        ],
-        runner: CLIRunner = CLIRunner()
-    ) {
+    public init(pin: VaultBinaryPin = VaultBinaryPin(), runner: CLIRunner = CLIRunner()) {
+        self.pin = pin
         self.runner = runner
-        self.locator = BinaryLocator(
-            bundle: nil,
-            userOverride: userOverride,
-            searchPATH: searchPATH,
-            extraDirectories: extraDirectories
-        )
     }
 
     // MARK: - Binary resolution
 
-    public func resolveBinary() -> URL? {
-        locator.locate(Self.binaryName, allowUnverified: true)?.url
+    /// The accepted binary, or `nil` when none is installed or the pinned
+    /// requirement refused it.
+    public func pinnedBinary() -> VaultPinnedBinary? {
+        pin.resolve().binary
     }
 
-    public var isInstalled: Bool { resolveBinary() != nil }
+    /// The pin's refusal, for the availability message.
+    public func binaryRefusal() -> VaultBinaryRejection? {
+        if case .rejected(_, _, let reason) = pin.resolve() { return reason }
+        return nil
+    }
+
+    public var isInstalled: Bool { pinnedBinary() != nil }
 
     private func executable() throws -> URL {
-        guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: Self.binaryName)
+        switch pin.resolve() {
+        case .pinned(let binary):
+            return binary.url
+        case .rejected(_, _, let reason):
+            throw VaultBinaryError.rejected(reason)
+        case .missing:
+            throw VaultBinaryError.missing
         }
-        return binary
     }
 
     /// Base arguments shared by every invocation: colour codes would end up in
@@ -108,6 +118,7 @@ public struct VaultClient: Sendable {
 
     /// Resolve the current availability without throwing.
     public func availability(profile: String? = nil) async -> VaultAvailability {
+        if let refusal = binaryRefusal() { return .failed(VaultBinaryError.rejected(refusal).localizedDescription) }
         guard isInstalled else { return .missing }
         do {
             return try await isUnlocked(profile: profile) ? .ready : .locked
@@ -142,9 +153,9 @@ public struct VaultClient: Sendable {
         )
     }
 
-    // MARK: - entries
+    // MARK: - entries (metadata only)
 
-    /// Run `symvault list --output json`.
+    /// Run `symvault list --output json`. Paths and structural metadata only.
     public func list(profile: String? = nil) async throws -> [VaultEntrySummary] {
         try await decodeList(
             VaultEntrySummary.self,
@@ -153,17 +164,63 @@ public struct VaultClient: Sendable {
         )
     }
 
-    /// Run `symvault find <query> --output json`.
-    public func find(query: String, profile: String? = nil) async throws -> [VaultEntrySummary] {
-        try await decodeList(
-            VaultEntrySummary.self,
-            arguments: arguments(profile: profile, command: ["find", query, "--output", "json"]),
+    /// Run `symvault search <query> --scope paths --output json` (design §6.8).
+    ///
+    /// The path scope matches entry paths and field names, needs no approval
+    /// and scans no value. The command answers `{"matches":[{"path","fields"}]}`.
+    public func searchPaths(query: String, profile: String? = nil) async throws -> [VaultEntrySummary] {
+        let result = try await runner.runAllowingFailure(
+            try executable(),
+            arguments: arguments(
+                profile: profile,
+                command: ["search", query, "--scope", "paths", "--output", "json"]
+            ),
             timeout: 30
         )
+        guard result.exitCode == 0 else {
+            throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
+        }
+        let text = result.stdoutText
+        // "No matches found" is a stderr note with an empty stdout.
+        if text.isEmpty || text == "null" { return [] }
+        struct Response: Decodable {
+            struct Match: Decodable { let path: String }
+            let matches: [Match]
+        }
+        do {
+            let response = try JSONDecoder().decode(Response.self, from: result.stdout)
+            return response.matches.map { VaultEntrySummary(path: $0.path) }
+        } catch {
+            throw CLIRunnerError.invalidJSON(description: "invalid search response")
+        }
     }
 
-    /// Create an entry using symvault's stdin-only value flag, then re-read
-    /// it from the service and return metadata only.
+    /// Run `symvault access fields <path> --json` (design §6.1, §7.4 D2).
+    ///
+    /// Names, kinds, revealability, field count and the ciphertext version
+    /// token — never a value, a length or a digest, and no approval prompt.
+    public func fields(path: String, profile: String? = nil) async throws -> VaultEntryDetail {
+        guard Self.validPath(path) else {
+            throw CLIRunnerError.invalidJSON(description: "invalid vault entry path")
+        }
+        let stdout = try await runner.runChecked(
+            try executable(),
+            arguments: arguments(profile: profile, command: ["access", "fields", path, "--json"]),
+            timeout: 30
+        )
+        do {
+            return try JSONDecoder().decode(VaultEntryDetail.self, from: stdout)
+        } catch {
+            throw CLIRunnerError.invalidJSON(description: String(describing: error))
+        }
+    }
+
+    /// Create an entry using symvault's stdin-only value flag, then confirm the
+    /// stored metadata from `access fields`.
+    ///
+    /// The confirmation is structural: the path and the field set. Reading a
+    /// value back is not a verification the V1 contract allows (design §7.2);
+    /// `access create` receipts replace this path in slice D4.
     public func create(path: String, value: String, profile: String? = nil) async throws -> VaultCreateConfirmation {
         guard Self.validPath(path) else { throw CLIRunnerError.invalidJSON(description: "invalid vault entry path") }
         try Self.validateSingleLine(value)
@@ -173,35 +230,7 @@ public struct VaultClient: Sendable {
             stdin: Data((value + "\n").utf8),
             timeout: 60
         )
-        let confirmed = try await entry(path: path, profile: profile)
-        let hasValue = confirmed.fields.values.contains { !$0.isEmpty }
-        return VaultCreateConfirmation(
-            submittedPath: path, confirmedPath: confirmed.path.isEmpty ? path : confirmed.path,
-            confirmedFieldCount: confirmed.fields.count, confirmedHasValue: hasValue
-        )
-    }
-
-    /// Update an entry using symvault's stdin-only value flag, then re-read metadata.
-    public func set(path: String, field: String, value: String, profile: String? = nil) async throws -> VaultSetConfirmation {
-        guard Self.validPath(path), Self.validField(field) else {
-            throw CLIRunnerError.invalidJSON(description: "invalid vault entry path or field")
-        }
-        try Self.validateValue(value, field: field)
-        let target = path + "." + field
-        _ = try await runner.runChecked(
-            try executable(), arguments: arguments(profile: profile, command: ["set", target, "--stdin-value"]),
-            stdin: Data((value + "\n").utf8), timeout: 60
-        )
-        let confirmed = try await entry(path: path, profile: profile)
-        let confirmedValue = confirmed.fields[field]?.displayString
-        guard confirmedValue == value else {
-            throw CLIRunnerError.invalidJSON(description: "updated field confirmation did not match requested value")
-        }
-        return VaultSetConfirmation(submittedPath: path, submittedField: field,
-            confirmedPath: confirmed.path.isEmpty ? path : confirmed.path,
-            confirmedField: confirmed.fields[field] == nil ? nil : field,
-            confirmedValueMatches: true, confirmedFieldCount: confirmed.fields.count,
-            confirmedHasValue: confirmed.fields.values.contains { !$0.isEmpty })
+        return try await confirmMetadata(path: path, profile: profile)
     }
 
     /// Create an entry with the documented non-secret metadata flags.
@@ -227,28 +256,7 @@ public struct VaultClient: Sendable {
             input += draft.totpSecret + "\n"
         }
         _ = try await runner.runChecked(try executable(), arguments: arguments(profile: profile, command: command), stdin: Data(input.utf8), timeout: 60)
-        let confirmed = try await entry(path: draft.path, profile: profile)
-        return VaultCreateConfirmation(submittedPath: draft.path, confirmedPath: confirmed.path.isEmpty ? draft.path : confirmed.path, confirmedFieldCount: confirmed.fields.count, confirmedHasValue: confirmed.fields.values.contains { !$0.isEmpty })
-    }
-
-    /// Update documented non-secret fields. Type, usage hint, auto-rotate and expiration
-    /// are create-time metadata in the current `symvault set` contract and are not guessed here.
-    public func update(path: String, original: VaultEntryDetail, draft: VaultCredentialDraft, profile: String? = nil) async throws -> VaultSetConfirmation {
-        guard Self.validPath(path) else { throw CLIRunnerError.invalidJSON(description: "invalid vault entry path") }
-        let secretField = original.primarySecret?.field
-        let updates: [(String, String)] = [
-            (secretField ?? "", draft.secret),
-            ("username", draft.username),
-            ("url", draft.url),
-            ("notes", draft.notes)
-        ]
-        var last: VaultSetConfirmation?
-        for (field, value) in updates where !field.isEmpty && ((field == secretField && !value.isEmpty) || field != secretField) && value != original.fields[field]?.displayString {
-            last = try await set(path: path, field: field, value: value, profile: profile)
-        }
-        if let last { return last }
-        let confirmed = try await entry(path: path, profile: profile)
-        return VaultSetConfirmation(submittedPath: path, submittedField: "", confirmedPath: confirmed.path.isEmpty ? path : confirmed.path, confirmedField: nil, confirmedValueMatches: true, confirmedFieldCount: confirmed.fields.count, confirmedHasValue: confirmed.fields.values.contains { !$0.isEmpty })
+        return try await confirmMetadata(path: draft.path, profile: profile)
     }
 
     public func generatePassword(length: Int, symbols: Bool, profile: String? = nil) async throws -> String {
@@ -266,34 +274,21 @@ public struct VaultClient: Sendable {
     /// Delete an entry with symvault's explicit non-interactive confirmation flag, then verify absence.
     public func delete(path: String, profile: String? = nil) async throws -> VaultDeleteConfirmation {
         _ = try await runner.runChecked(try executable(), arguments: arguments(profile: profile, command: ["delete", path, "--yes"]), timeout: 60)
-        let reread = try await runner.runAllowingFailure(try executable(), arguments: arguments(profile: profile, command: ["get", path, "--output", "json"]), timeout: 30)
-        // symvault ExitNotFound = 2 (see symaira-vault internal/errors/errors.go).
-        // Only that code proves absence; any other failure leaves the deletion
-        // submitted but unverified and must surface as such.
+        // Absence is proven by the ungated metadata read: `access fields`
+        // answers `entry_not_found` with exit 2, which is the only code that
+        // proves the entry is gone (design §7.4 D2).
+        let reread = try await runner.runAllowingFailure(
+            try executable(),
+            arguments: arguments(profile: profile, command: ["access", "fields", path, "--json"]),
+            timeout: 30
+        )
         switch reread.exitCode {
         case 2:
             return VaultDeleteConfirmation(submittedPath: path, confirmedPath: path, confirmedAbsent: true)
         case 0:
             throw CLIRunnerError.invalidJSON(description: "deleted entry is still present")
         default:
-            throw CLIRunnerError.invalidJSON(description: "deletion submitted but absence verification failed (symvault get exit \(reread.exitCode))")
-        }
-    }
-
-    /// Run `symvault get <path> --output json`.
-    ///
-    /// The result contains the entry's secrets — keep it out of logs and off
-    /// disk, and mask it in the UI until the user asks to reveal it.
-    public func entry(path: String, profile: String? = nil) async throws -> VaultEntryDetail {
-        let stdout = try await runner.runChecked(
-            try executable(),
-            arguments: arguments(profile: profile, command: ["get", path, "--output", "json"]),
-            timeout: 30
-        )
-        do {
-            return try JSONDecoder().decode(VaultEntryDetail.self, from: stdout)
-        } catch {
-            throw CLIRunnerError.invalidJSON(description: String(describing: error))
+            throw CLIRunnerError.invalidJSON(description: "deletion submitted but absence verification failed (symvault access fields exit \(reread.exitCode))")
         }
     }
 
@@ -333,27 +328,20 @@ public struct VaultClient: Sendable {
 
     // MARK: - Private
 
+    /// Confirms a write from the metadata projection only.
+    private func confirmMetadata(path: String, profile: String?) async throws -> VaultCreateConfirmation {
+        let confirmed = try await fields(path: path, profile: profile)
+        return VaultCreateConfirmation(
+            submittedPath: path,
+            confirmedPath: confirmed.path.isEmpty ? path : confirmed.path,
+            confirmedFieldCount: confirmed.fieldCount
+        )
+    }
+
     private static func validApprovalID(_ id: String) -> Bool {
         guard id.count == 16, id.hasPrefix("apr-") else { return false }
         return id.dropFirst(4).unicodeScalars.allSatisfy {
             ("0"..."9").contains($0) || ("a"..."f").contains($0)
-        }
-    }
-
-    private static func validateValue(_ value: String, field: String) throws {
-        if value.unicodeScalars.contains(where: { $0.value == 0x0A || $0.value == 0x0D }) {
-            // `set --stdin-value` is line-framed by symvault; reject before
-            // dispatch for every field, including non-sensitive metadata.
-            throw CLIRunnerError.invalidJSON(description: VaultFieldSecurity.isSensitive(field) ? "multiline secret values are not supported" : "multiline values are not supported")
-        }
-        if value.isEmpty {
-            guard !VaultFieldSecurity.isSensitive(field) else {
-                throw CLIRunnerError.invalidJSON(description: "sensitive field values cannot be empty")
-            }
-            return
-        }
-        if VaultFieldSecurity.isSensitive(field) {
-            try validateSingleLine(value)
         }
     }
 
@@ -390,10 +378,6 @@ public struct VaultClient: Sendable {
     private static func append(_ flag: String, value: String, to command: inout [String]) {
         guard !value.isEmpty else { return }
         command += [flag, value]
-    }
-
-    private static func validField(_ field: String) -> Bool {
-        !field.isEmpty && !field.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F })
     }
 
     private func decodeList<E: Decodable>(

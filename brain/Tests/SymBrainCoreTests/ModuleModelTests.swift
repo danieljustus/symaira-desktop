@@ -135,36 +135,45 @@ struct VaultEntryTests {
         #expect(entries[0].title == "router")
     }
 
-    @Test func decodesLowercaseDetail() throws {
+    /// `search --scope paths` answers paths only; a row must decode without
+    /// inventing type, count or a value flag.
+    @Test func aSearchHitNeedsOnlyThePath() throws {
+        let json = #"[{"path": "work/github", "fields": ["username"]}]"#
+        let entries = try JSONDecoder().decode([VaultEntrySummary].self, from: Data(json.utf8))
+
+        #expect(entries[0].path == "work/github")
+        #expect(entries[0].type == nil)
+        #expect(entries[0].fieldCount == nil)
+    }
+
+    /// D2: the detail is the `access fields` projection — names, kinds,
+    /// revealability, count, version token; nothing else.
+    @Test func decodesTheAccessFieldsProjection() throws {
         let json = """
         {
+          "schema_version": 1,
           "path": "work/github",
-          "modified": "2026-08-08T15:34:40Z",
-          "fields": {"username": "daniel", "password": "hunter2", "url": "https://github.com"},
-          "totp": {"code": "123456", "period": 30, "remaining": 12}
+          "version": "9f2c1da4",
+          "field_count": 3,
+          "fields": [
+            {"name": "password", "kind": "string", "revealable": true},
+            {"name": "totp", "kind": "totp", "revealable": true},
+            {"name": "attachments", "kind": "attachment", "revealable": false}
+          ]
         }
         """
         let detail = try JSONDecoder().decode(VaultEntryDetail.self, from: Data(json.utf8))
 
         #expect(detail.path == "work/github")
-        #expect(detail.primarySecret?.field == "password")
-        #expect(detail.primarySecret?.value == "hunter2")
-        #expect(detail.totp?.code == "123456")
-        // The secret sorts first, the remaining fields alphabetically.
-        #expect(detail.sortedFields.map(\.key) == ["password", "url", "username"])
-        #expect(detail.sortedFields[0].isSensitive)
-        #expect(detail.sortedFields[2].isSensitive == false)
-    }
-
-    @Test func decodesUppercaseDetail() throws {
-        let json = """
-        {"Path": "router", "Modified": "2026-08-08T15:34:40Z", "Fields": {"api_key": "abc"}}
-        """
-        let detail = try JSONDecoder().decode(VaultEntryDetail.self, from: Data(json.utf8))
-
-        #expect(detail.path == "router")
-        #expect(detail.fields["api_key"]?.displayString == "abc")
-        #expect(detail.primarySecret?.field == "api_key")
+        #expect(detail.version == "9f2c1da4")
+        #expect(detail.fieldCount == 3)
+        #expect(detail.fields.map(\.name) == ["password", "totp", "attachments"])
+        #expect(detail.fields.map(\.kind) == ["string", "totp", "attachment"])
+        #expect(detail.fields.map(\.revealable) == [true, true, false])
+        #expect(detail.revealableFields.map(\.name) == ["password", "totp"])
+        // Every row is masked here (two sensitive names/kinds and one
+        // non-revealable kind), so the order is the alphabetical one.
+        #expect(detail.sortedFields.map(\.name) == ["attachments", "password", "totp"])
     }
 
     @Test func classifiesSensitiveFields() {
@@ -180,13 +189,13 @@ struct VaultEntryTests {
         #expect(VaultFieldSecurity.isSensitive("notes") == false)
     }
 
-    @Test func choosesEverySupportedPrimarySecretField() {
-        for field in ["password", "api_key", "token", "private_key", "database_url"] {
-            let detail = VaultEntryDetail(path: "work/item", modified: nil, fields: [
-                field: .string("value"), "username": .string("daniel")
-            ])
-            #expect(detail.primarySecret?.field == field)
-        }
+    /// A row is masked by kind as well as by name, so an object or TOTP field is
+    /// never treated as displayable metadata.
+    @Test func aDescriptorIsMaskedByKindAndByName() {
+        #expect(VaultFieldDescriptor(name: "password", kind: "string", revealable: true).isSensitive)
+        #expect(VaultFieldDescriptor(name: "code", kind: "totp", revealable: true).isSensitive)
+        #expect(VaultFieldDescriptor(name: "notes", kind: "object", revealable: false).isSensitive)
+        #expect(VaultFieldDescriptor(name: "username", kind: "string", revealable: true).isSensitive == false)
     }
 }
 
@@ -366,53 +375,20 @@ struct ClipboardLifetimeTests {
     }
 }
 
-struct VaultCredentialMetadataTests {
-    @Test func decodesCredentialMetadataWithoutChangingPrimarySecretSelection() throws {
-        let data = Data(#"{"path":"work/github","type":"api_key","usage_hint":"CI access","auto_rotate":true,"expires_at":"2030-01-02T03:04:05Z","fields":{"api_key":"fixture-secret","username":"alice","url":"https://example.invalid","notes":"build account"}}"#.utf8)
+struct VaultFieldProjectionTests {
+    @Test func aTolerantEntryIsStillMetadataOnly() throws {
+        // A `version` the CLI cannot produce is a decode failure, not a zero.
+        let data = Data(#"{"path":"work/github","field_count":0,"fields":[]}"#.utf8)
+        #expect(throws: DecodingError.self) {
+            _ = try JSONDecoder().decode(VaultEntryDetail.self, from: data)
+        }
+    }
+
+    @Test func revealabilityComesFromTheServiceNotFromTheName() throws {
+        let data = Data(#"{"path":"p","version":"v","field_count":2,"fields":[{"name":"password","kind":"object","revealable":false},{"name":"url","kind":"string","revealable":true}]}"#.utf8)
         let detail = try JSONDecoder().decode(VaultEntryDetail.self, from: data)
-        #expect(detail.type == "api_key")
-        #expect(detail.usageHint == "CI access")
-        #expect(detail.autoRotate == true)
-        #expect(detail.expiresAt == "2030-01-02T03:04:05Z")
-        #expect(detail.primarySecret?.field == "api_key")
-        #expect(detail.primarySecret?.value == "fixture-secret")
+        #expect(detail.fields.first(where: { $0.name == "password" })?.isSensitive == true)
+        #expect(detail.fields.first(where: { $0.name == "url" })?.isSensitive == false)
     }
-
-    @Test func primarySecretUsesVaultTypeMappingsAndMasksAllSupportedTypes() throws {
-        let cases: [(String, String)] = [
-            ("password", "password"), ("api_key", "api_key"), ("bearer_token", "token"),
-            ("basic_auth", "basic_auth"), ("ssh_key", "private_key"), ("certificate", "cert_pem"),
-            ("database_url", "connection_string"), ("totp_seed", "seed"), ("payment", "card_number"), ("custom", "password")
-        ]
-        for (type, field) in cases {
-            let detail = VaultEntryDetail(path: "work/item", modified: nil, fields: [field: .string("secret")], type: type)
-            #expect(detail.primarySecret?.field == field)
-            #expect(VaultFieldSecurity.isSensitive(field))
-        }
-        #expect(!VaultFieldSecurity.isSensitive("username"))
-        #expect(!VaultFieldSecurity.isSensitive("url"))
-        #expect(!VaultFieldSecurity.isSensitive("notes"))
-        let bankPayment = VaultEntryDetail(path: "work/bank", modified: nil, fields: ["iban": .string("DE89370400440532013000")], type: "payment")
-        #expect(bankPayment.primarySecret?.field == "iban")
-        for field in ["card_number", "cvc", "iban"] {
-            #expect(VaultFieldSecurity.isSensitive(field))
-        }
-    }
-
-    @Test func basicAuthKeepsUsernameMetadataVisible() {
-        let detail = VaultEntryDetail(path: "work/item", modified: nil, fields: [
-            "basic_auth": .string("secret"), "username": .string("alice")
-        ], type: "basic_auth")
-        #expect(detail.primarySecret?.field == "basic_auth")
-        #expect(detail.sortedFields.first?.key == "basic_auth")
-        #expect(detail.sortedFields.first?.isSensitive == true)
-        #expect(detail.sortedFields.last?.key == "username")
-        #expect(detail.sortedFields.last?.isSensitive == false)
-        let wrongField = VaultEntryDetail(path: "work/item", modified: nil, fields: [
-            "password": .string("wrong"), "username": .string("alice")
-        ], type: "basic_auth")
-        #expect(wrongField.primarySecret == nil)
-    }
-
 }
 #endif

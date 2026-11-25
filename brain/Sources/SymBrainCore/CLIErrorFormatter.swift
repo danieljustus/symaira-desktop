@@ -31,6 +31,9 @@ public func formatError(_ error: Error) -> FriendlyCLIError {
     if let cliError = error as? CLIRunnerError {
         return formatCLIError(cliError)
     }
+    if let binaryError = error as? VaultBinaryError, let description = binaryError.errorDescription {
+        return FriendlyCLIError(message: description, detail: nil)
+    }
     return FriendlyCLIError(
         message: "Something went wrong. Please try again or check the CLI logs for details.",
         detail: nil
@@ -43,8 +46,8 @@ private func formatCLIError(_ error: CLIRunnerError) -> FriendlyCLIError {
     switch error {
     case .binaryNotFound(let tool):
         return FriendlyCLIError(
-            message: "The “\(tool)” command could not be found. Make sure it is installed "
-                + "and available on your PATH, or set a custom path in Settings.",
+            message: "The “\(tool)” command could not be found. Install Symaira Vault from the "
+                + "Homebrew tap, then refresh.",
             detail: nil
         )
 

@@ -48,6 +48,14 @@ public struct VaultAccessHandshake: Sendable {
         return (decision, presence)
     }
 
+    /// Clipboard recovery needs a bound feature advertisement, not permission
+    /// to request a new value or the availability of an approval prompt.
+    func supportsClipboardRecoveryToken(profile: String?) async -> Bool {
+        var supported = false
+        _ = await perform(profile: profile) { supported = $0.supportsClipboardRecoveryToken }
+        return supported
+    }
+
     private func perform(profile: String?, statusRead: (VaultAccessStatus) -> Void) async -> VaultValueAccess {
         let binary: VaultPinnedBinary
         switch pin.resolve() {

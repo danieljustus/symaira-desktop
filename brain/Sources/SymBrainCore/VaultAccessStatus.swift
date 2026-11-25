@@ -60,6 +60,8 @@ public struct VaultAccessStatus: Sendable, Equatable {
     /// The §4.4.6 hardening state name; informational, never a gate.
     public let hardeningState: String?
     public var presenceConfigured: Bool = false
+    /// Additive transport support, independent of approval and value capability.
+    public var supportsClipboardRecoveryToken: Bool = false
 }
 
 /// Why a status document could not be read at all.
@@ -99,7 +101,8 @@ public extension VaultAccessStatus {
             approvalAvailable: available,
             capabilities: capabilities(from: root["capabilities"]),
             hardeningState: root["hardening_state"] as? String,
-            presenceConfigured: presenceConfigured
+            presenceConfigured: presenceConfigured,
+            supportsClipboardRecoveryToken: (root["features"] as? [String])?.contains("clipboard_recovery_token") == true
         )
     }
 

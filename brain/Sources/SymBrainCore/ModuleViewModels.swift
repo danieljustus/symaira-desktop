@@ -1001,9 +1001,12 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         do {
             try Task.checkCancellation()
             if operation == .copy {
-                try copyRecovery.beginCopy()
+                let recoveryToken = try copyRecovery.beginCopy(
+                    supportsRecoveryToken: valueAccess.status?.supportsClipboardRecoveryToken == true
+                )
                 defer { copyRecovery.finishCopy() }
-                let receipt = try await copyClient.copy(path: path, field: field, version: version, profile: nil)
+                let receipt = try await copyClient.copy(path: path, field: field, version: version,
+                                                        profile: nil, recoveryToken: recoveryToken)
                 // A successful copy is already external state, even if its UI
                 // became stale. Atomically replace its marker with the receipt ID.
                 copyRecovery.record(receipt, using: copyClient)

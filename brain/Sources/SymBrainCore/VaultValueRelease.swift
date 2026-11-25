@@ -239,7 +239,7 @@ public struct VaultValueClient: VaultValueOperating {
             "entry_exists", "entry_not_found", "field_not_found", "field_not_scalar", "field_not_revealable",
             "required_field", "invalid_value", "locked", "audit_unavailable", "config_invalid",
             "config_changed", "config_migration_conflict", "migration_failed", "not_initialized",
-            "pasteboard_unavailable", "clipboard_not_ours", "clipboard_clear_failed", "copy_not_found",
+            "pasteboard_unavailable", "clipboard_not_ours", "clipboard_clear_failed", "copy_not_found", "recovery_token_reused",
             "write_failed", "read_failed", "open_failed", "unlock_failed", "keychain_hardening_unavailable",
             "hardening_migration_required", "rotation_in_progress", "unknown_error"
         ]

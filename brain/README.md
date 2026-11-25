@@ -98,13 +98,22 @@ registers the child for the same synchronous quit cleanup. Its private FIFOs
 are opened close-on-exec and unlinked before the child starts. This is not a
 fallback for releasing credential values.
 
-The clipboard value and detached clearer belong to `symvault`. Before copy,
-the app persists a timestamp, then replaces it with the copy ID from the
-receipt for an exact, guarded clear on the next launch. If the app stops
-before receiving the ID, it warns on the next launch rather than asking Vault
-to clear its newest record, which could be a different copy. If the clearer
-was not started, the interrupted value may still be on the clipboard. Neither
-cancelling a pending operation nor quitting terminates the detached clearer.
+The clipboard value and detached clearer belong to `symvault`. When the bound
+`access status --json` advertises `clipboard_recovery_token`, the app creates
+and privately saves a fresh random attempt token with the timestamp before
+starting a copy. A receipt atomically replaces that marker with the copy ID.
+On launch, the app uses the exact ID if it has a receipt, or the exact token
+if the installed Vault still advertises support. The app never asks Vault to
+clear its newest record.
+
+A token recovery that clears the item or finds it is not that copy settles the
+marker. `copy_not_found` also settles it, except that a first miss within the
+60-second copy timeout plus a 10-second launch margin is retained for one more
+launch in case the prior copy was still registering. A missing feature, a
+legacy timestamp-only marker, or a failed recovery produces the existing
+clipboard warning. I/O errors leave the marker for the next launch; no
+background retry is scheduled. Neither cancelling a pending operation nor
+quitting terminates the detached clearer.
 A queue decision records an agent approval or denial; it does not release a
 value or verify human presence.
 

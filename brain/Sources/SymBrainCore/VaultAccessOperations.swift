@@ -22,9 +22,14 @@ public protocol VaultAccessWriting: Sendable {
     func create(path: String, values: [String: String], profile: String?) async throws -> VaultWriteReceipt
 }
 
+public enum VaultClipboardRecoveryOutcome: Sendable, Equatable {
+    case cleared, notOurs, notFound
+}
+
 public protocol VaultClipboardOperating: Sendable {
-    func copy(path: String, field: String, version: String, profile: String?) async throws -> VaultCopyReceipt
+    func copy(path: String, field: String, version: String, profile: String?, recoveryToken: String?) async throws -> VaultCopyReceipt
     func clipboardClear(copyID: String, profile: String?) async throws -> Bool
+    func clipboardClear(recoveryToken: String, profile: String?) async throws -> VaultClipboardRecoveryOutcome
 }
 
 public protocol VaultPresenceUnlocking: Sendable {
@@ -32,12 +37,16 @@ public protocol VaultPresenceUnlocking: Sendable {
 }
 
 extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPresenceUnlocking {
-    public func copy(path: String, field: String, version: String, profile: String?) async throws -> VaultCopyReceipt {
+    public func copy(path: String, field: String, version: String, profile: String?,
+                     recoveryToken: String? = nil) async throws -> VaultCopyReceipt {
         try Self.checkTarget(path: path, field: field, version: version)
-        let result = try await run(command: ["access", "copy", path, "--field", field,
-                                             "--expect-version", version, "--ttl", "30s",
-                                             "--timeout", "\(Int(VaultBoundValueRunner.approvalTimeoutSeconds))s", "--json"],
-                                   profile: profile)
+        var command = ["access", "copy", path, "--field", field, "--expect-version", version, "--ttl", "30s",
+                       "--timeout", "\(Int(VaultBoundValueRunner.approvalTimeoutSeconds))s"]
+        if let recoveryToken {
+            guard Self.validRecoveryToken(recoveryToken) else { throw VaultValueError.invalidResponse }
+            command += ["--recovery-token", recoveryToken]
+        }
+        let result = try await run(command: command + ["--json"], profile: profile)
         return try Self.decode(result, as: CopyWire.self) { wire in
             guard result.exitCode == 0, wire.schema == 1, wire.path == path, wire.field == field,
                   wire.version == version, wire.ttl == 30, Self.validCopyID(wire.copyID), wire.expiresAt > 0,
@@ -50,13 +59,34 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
     public func clipboardClear(copyID: String, profile: String?) async throws -> Bool {
         guard Self.validCopyID(copyID) else { throw VaultValueError.invalidResponse }
         let result = try await run(command: ["access", "clipboard-clear", "--copy-id", copyID, "--json"], profile: profile)
-        return try Self.decode(result, as: ClearWire.self) { wire in
-            guard wire.schema == 1, wire.copyID == copyID,
+        return try Self.clearOutcome(result, expectedID: copyID) == .cleared
+    }
+
+    public func clipboardClear(recoveryToken: String, profile: String?) async throws -> VaultClipboardRecoveryOutcome {
+        guard Self.validRecoveryToken(recoveryToken) else { throw VaultValueError.invalidResponse }
+        let result = try await run(command: ["access", "clipboard-clear", "--recovery-token", recoveryToken, "--json"],
+                                   profile: profile)
+        if result.exitCode == 2 {
+            // A malformed response or unknown schema must not discard the only
+            // handle for an interrupted copy. Never retain CLI prose.
+            var data = result.stdout
+            defer { data.resetBytes(in: 0..<data.count) }
+            if let wire = try? JSONDecoder().decode(ClearErrorWire.self, from: data),
+               wire.schema == 1, wire.error.code == "copy_not_found", wire.error.exitCode == result.exitCode {
+                return .notFound
+            }
+        }
+        return try Self.clearOutcome(result, expectedID: nil)
+    }
+
+    private static func clearOutcome(_ result: CLIResult, expectedID: String?) throws -> VaultClipboardRecoveryOutcome {
+        try decode(result, as: ClearWire.self) { wire in
+            guard wire.schema == 1, validCopyID(wire.copyID), expectedID.map({ $0 == wire.copyID }) != false,
                   (wire.cleared ? result.exitCode == 0 && wire.code == nil
                                 : result.exitCode == 1 && wire.code == "clipboard_not_ours") else {
                 throw VaultValueError.invalidResponse
             }
-            return wire.cleared
+            return wire.cleared ? .cleared : .notOurs
         }
     }
 
@@ -103,9 +133,10 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
     }
 
     static func validCopyID(_ id: String) -> Bool { hexToken(id) }
+    static func validRecoveryToken(_ token: String) -> Bool { hexToken(token, digits: 32) }
 
-    private static func hexToken(_ token: String) -> Bool {
-        token.utf8.count == 16 && token.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    private static func hexToken(_ token: String, digits: Int = 16) -> Bool {
+        token.utf8.count == digits && token.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
     private static func validInputValue(_ value: String) -> Bool {
@@ -153,6 +184,15 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
     private struct ClearWire: Decodable {
         let schema: Int, copyID: String, cleared: Bool, code: String?
         enum CodingKeys: String, CodingKey { case schema = "schema_version", copyID = "copy_id", cleared, code }
+    }
+
+    private struct ClearErrorWire: Decodable {
+        struct Failure: Decodable {
+            let code: String, exitCode: Int32
+            enum CodingKeys: String, CodingKey { case code, exitCode = "exit_code" }
+        }
+        let schema: Int, error: Failure
+        enum CodingKeys: String, CodingKey { case schema = "schema_version", error }
     }
 
     private struct WriteWire: Decodable {

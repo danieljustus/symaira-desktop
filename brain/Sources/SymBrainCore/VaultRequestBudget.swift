@@ -1,6 +1,8 @@
 #if os(macOS)
 import Combine
+import Darwin
 import Foundation
+import Security
 
 /// A process-wide rolling budget, shared by all Credentials windows. Only
 /// explicitly started approval requests spend it; no delayed request is queued.
@@ -28,8 +30,8 @@ public final class VaultRequestBudget {
     }
 }
 
-/// One copy can own the system clipboard at a time. Only an opaque ID and an
-/// unconfirmed attempt's start time are persisted; the app never probes the clipboard.
+/// Keep only the opaque receipt ID and interrupted-attempt metadata. Only
+/// Vault checks ownership or touches clipboard contents.
 @MainActor
 public final class VaultCopyRecovery: ObservableObject {
     public static let application = VaultCopyRecovery(
@@ -40,12 +42,21 @@ public final class VaultCopyRecovery: ObservableObject {
     private struct Stored: Codable {
         var copyID: String?
         var inFlightAt: Date?
+        var recoveryToken: String?
+        var retriedNotFound: Bool?
+
+        mutating func removeMarker() {
+            inFlightAt = nil
+            recoveryToken = nil
+            retriedNotFound = nil
+        }
     }
 
     @Published public private(set) var hasUnconfirmedCopy: Bool
     private let save: (Stored) throws -> Void
     private let wallNow: () -> Date
     private let launchID: String?
+    private var launchToken: String?
     private var stored: Stored
     private var copying = false
     private var recoveredOnLaunch = false
@@ -60,41 +71,106 @@ public final class VaultCopyRecovery: ObservableObject {
     convenience init(file: URL, legacyID: String? = nil, wallNow: @escaping () -> Date = { Date() }) {
         let loaded = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) }
         self.init(stored: loaded ?? Stored(copyID: legacyID), wallNow: wallNow) { stored in
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            // Synchronous atomic replacement survives force-stop of the app.
-            // Replacing the marker with the ID must be one transaction.
-            try JSONEncoder().encode(stored).write(to: file, options: .atomic)
+            try Self.savePrivately(JSONEncoder().encode(stored), to: file)
         }
     }
 
     private init(stored: Stored, wallNow: @escaping () -> Date, save: @escaping (Stored) throws -> Void) {
         var validated = stored
         validated.copyID = stored.copyID.flatMap { VaultValueClient.validCopyID($0) ? $0 : nil }
+        validated.recoveryToken = stored.inFlightAt == nil ? nil : stored.recoveryToken.flatMap {
+            VaultValueClient.validRecoveryToken($0) ? $0 : nil
+        }
         self.stored = validated
         launchID = validated.copyID
-        hasUnconfirmedCopy = validated.inFlightAt != nil
+        launchToken = validated.recoveryToken
+        hasUnconfirmedCopy = validated.inFlightAt != nil && validated.recoveryToken == nil
         self.wallNow = wallNow
         self.save = save
     }
 
     public func dismissUnconfirmedCopyNotice() { hasUnconfirmedCopy = false }
 
-    public func recoverOnLaunch(using client: any VaultClipboardOperating) async {
+    public func recoverOnLaunch(using client: any VaultClipboardOperating,
+                                handshake: VaultAccessHandshake = VaultAccessHandshake()) async {
         guard !recoveredOnLaunch else { return }
         recoveredOnLaunch = true
-        // An ID-less clear targets the newest Vault record, which might be
-        // a different copy. An interrupted copy without its ID only warns.
-        guard let launchID else { return }
-        await clear(launchID, using: client)
+        if let launchToken {
+            // It belongs to the incomplete attempt, not to any older receipt
+            // that may also be present. Never substitute a newest-record query.
+            defer { self.launchToken = nil }
+            guard await handshake.supportsClipboardRecoveryToken(profile: nil) else {
+                hasUnconfirmedCopy = true
+                return
+            }
+            await recoverAttempt(launchToken, using: client)
+        } else if let launchID {
+            await clear(launchID, using: client)
+        }
     }
 
-    func beginCopy() throws {
-        guard !copying else { throw VaultValueError.cli(code: "copy_in_progress", exitCode: 1) }
+    private func recoverAttempt(_ token: String, using client: any VaultClipboardOperating) async {
+        do {
+            let outcome = try await client.clipboardClear(recoveryToken: token, profile: nil)
+            var next = stored
+            // The old process may still be registering a copy, so a fresh
+            // miss earns one more launch, not a retry in this process.
+            if outcome == .notFound, next.retriedNotFound != true, let startedAt = next.inFlightAt,
+               wallNow().timeIntervalSince(startedAt) < VaultBoundValueRunner.launchDeadlineSeconds {
+                next.retriedNotFound = true
+            } else {
+                next.removeMarker()
+            }
+            // If the disk write fails, a later launch can replay the exact
+            // same query. It does not make this launch's outcome uncertain.
+            if (try? save(next)) != nil { stored = next }
+            hasUnconfirmedCopy = false
+        } catch {
+            // I/O errors and untrusted responses can never settle a marker.
+            // Neither errors nor token-bearing argv enter the UI or logs.
+            hasUnconfirmedCopy = true
+        }
+    }
+
+    func beginCopy(supportsRecoveryToken: Bool) throws -> String? {
+        guard !copying, launchToken == nil else { throw VaultValueError.cli(code: "copy_in_progress", exitCode: 1) }
         var next = stored
         next.inFlightAt = wallNow()
-        do { try save(next) } catch { throw VaultValueError.cli(code: "copy_recovery_unavailable", exitCode: 1) }
+        next.retriedNotFound = nil
+        do {
+            next.recoveryToken = supportsRecoveryToken ? try Self.makeRecoveryToken() : nil
+            try save(next)
+        } catch {
+            throw VaultValueError.cli(code: "copy_recovery_unavailable", exitCode: 1)
+        }
         stored = next
         copying = true
+        return next.recoveryToken
+    }
+
+    private static func makeRecoveryToken() throws -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func savePrivately(_ data: Data, to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // mkostemp creates a mode-0600, close-on-exec sibling. Flush it before
+        // an atomic rename so force-stop cannot leave partial recovery state.
+        var template = file.appendingPathExtension("XXXXXX").path.utf8CString
+        let fd = template.withUnsafeMutableBufferPointer { mkostemp($0.baseAddress!, O_CLOEXEC) }
+        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { template.withUnsafeBufferPointer { _ = unlink($0.baseAddress!) } }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+        try handle.close()
+        guard template.withUnsafeBufferPointer({ rename($0.baseAddress!, file.path) }) == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
     }
 
     func finishCopy() { copying = false }
@@ -102,8 +178,7 @@ public final class VaultCopyRecovery: ObservableObject {
     func record(_ receipt: VaultCopyReceipt, using client: any VaultClipboardOperating) {
         guard VaultValueClient.validCopyID(receipt.copyID) else { return }
         stored.copyID = receipt.copyID
-        var next = stored
-        next.inFlightAt = nil
+        let next = Stored(copyID: receipt.copyID)
         // Keep the on-disk marker if its replacement fails. We still know
         // the ID in this process and can arrange its usual deadline fallback.
         if (try? save(next)) != nil {

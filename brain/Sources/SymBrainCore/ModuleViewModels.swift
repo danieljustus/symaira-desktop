@@ -455,6 +455,13 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         }
     }
 
+    /// Re-runs the D1 capability check after an update (design §7.4 D1: "on
+    /// entering Credentials and after any update"). The decision is published
+    /// before anything that depends on it can render.
+    public func refreshValueAccess() async {
+        valueAccess = await handshake.perform(profile: nil)
+    }
+
     public func generatePassword(length: Int, symbols: Bool) async {
         generationTask?.cancel()
         generationWorkTask?.cancel()
@@ -611,6 +618,8 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             resetCreateDraft()
             statusMessage = "Secret created and confirmed by the vault service."
             await loadEntries()
+            await refreshValueAccess()
+            if selectedPath == nil { await select(path: confirmation.confirmedPath) }
         } catch {
             report(error)
         }
@@ -638,6 +647,7 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             deleteConfirmation = try await client.delete(path: path, profile: nil)
             entries.removeAll { $0.path == path }; selectedPath = nil; detail = nil
             statusMessage = "Secret deleted and absence confirmed by the vault service."
+            await refreshValueAccess()
         } catch { report(error) }
     }
 

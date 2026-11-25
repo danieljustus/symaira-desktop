@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import SymBrainCore
 import SymairaCLIRunner
@@ -178,6 +179,23 @@ private struct StubHandshake: VaultAccessChecking {
     func perform(profile: String?) async -> VaultValueAccess { access }
 }
 
+/// Counts the handshake calls so "after any update" is observable.
+private final class CountingHandshake: VaultAccessChecking, Sendable {
+    private let calls = Mutex<Int>(0)
+    private let access: VaultValueAccess
+
+    init(_ access: VaultValueAccess = .disabled(.statusUnreadable)) {
+        self.access = access
+    }
+
+    var count: Int { calls.withLock { $0 } }
+
+    func perform(profile: String?) async -> VaultValueAccess {
+        calls.withLock { $0 += 1 }
+        return access
+    }
+}
+
 @MainActor
 private final class ControlledVaultClient: VaultClientProtocol {
     var isInstalled = true
@@ -291,6 +309,20 @@ extension ModuleViewModelSkeletonTests {
         #expect(vm.createTOTPAccount.isEmpty)
         #expect(vm.createConfirmation?.submittedPath == "work/new")
         #expect(vm.createConfirmation?.confirmedFieldCount == 2)
+    }
+
+@Test func theCapabilityCheckRunsOnLoadAndAgainAfterAnUpdate() async {
+        let handshake = CountingHandshake()
+        let vm = VaultViewModel(
+            client: StubVaultClient(result: VaultEntryDetail(path: "work/delete", version: "v1", fieldCount: 0, fields: [])),
+            handshake: handshake
+        )
+        await vm.refresh()
+        #expect(handshake.count == 1)
+        #expect(vm.valueControlsAvailable == false)
+
+        await vm.deleteEntry(path: "work/delete")
+        #expect(handshake.count == 2)
     }
 
     @Test func deleteEntryClearsSelectionAfterConfirmedAbsence() async {

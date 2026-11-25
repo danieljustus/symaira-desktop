@@ -33,6 +33,30 @@ enum VaultSuspendedLaunch {
         observe: @escaping @Sendable (Event) -> Void = { _ in },
         validate: @escaping @Sendable (pid_t) -> Bool
     ) async throws -> CLIResult {
+        try await run(path: path, arguments: arguments, timeout: timeout, maxOutputBytes: maxOutputBytes,
+                      parentEnvironment: parentEnvironment, stdin: stdin, promptLifetime: promptLifetime,
+                      observe: observe, legacyTypedUnlock: false, validate: validate)
+    }
+
+    // Compatibility for metadata sessions only: keep the existing static pin
+    // and CLI environment. This is not a fallback for the bound value runner.
+    static func runLegacyTypedUnlock(
+        path: String, arguments: [String], stdin: Data, timeout: Double,
+        promptLifetime: VaultPromptLifetime, observe: @escaping @Sendable (Event) -> Void
+    ) async throws -> CLIResult {
+        try await run(path: path, arguments: arguments, timeout: timeout,
+                      maxOutputBytes: VaultBoundValueRunner.maxOutputBytes,
+                      parentEnvironment: CLIRunner.augmentedEnvironment(ProcessInfo.processInfo.environment),
+                      stdin: stdin, promptLifetime: promptLifetime, observe: observe,
+                      legacyTypedUnlock: true, validate: { _ in true })
+    }
+
+    private static func run(
+        path: String, arguments: [String], timeout: Double, maxOutputBytes: Int,
+        parentEnvironment: [String: String], stdin: Data?, promptLifetime: VaultPromptLifetime?,
+        observe: @escaping @Sendable (Event) -> Void, legacyTypedUnlock: Bool,
+        validate: @escaping @Sendable (pid_t) -> Bool
+    ) async throws -> CLIResult {
         try Task.checkCancellation()
         guard timeout.isFinite, timeout > 0 else { throw CLIRunnerError.timeout(seconds: timeout) }
         let deadline = ContinuousClock.now + .seconds(timeout)
@@ -45,7 +69,8 @@ enum VaultSuspendedLaunch {
             DispatchQueue.global(qos: .userInitiated).async {
                 let outcome = Result<Child, VaultBindingError> { () throws(VaultBindingError) -> Child in
                     try Child.spawn(path: path, arguments: arguments, parentEnvironment: parentEnvironment,
-                                    hasInput: stdin != nil, lifetime: lifetime, observe: observe) {
+                                    hasInput: stdin != nil, legacyTypedUnlock: legacyTypedUnlock,
+                                    lifetime: lifetime, observe: observe) {
                         spawn.isPending && ContinuousClock.now < deadline
                     }
                 }
@@ -197,19 +222,19 @@ enum VaultSuspendedLaunch {
 
         static func spawn(
             path: String, arguments: [String], parentEnvironment: [String: String],
-            hasInput: Bool, lifetime: VaultPromptLifetime,
+            hasInput: Bool, legacyTypedUnlock: Bool, lifetime: VaultPromptLifetime,
             observe: @escaping @Sendable (Event) -> Void, maySpawn: () -> Bool
         ) throws(VaultBindingError) -> Child {
-            let input = try PipePair.make()
+            let input = try PipePair.make(legacyTypedUnlock: legacyTypedUnlock)
             var transferred = false
             defer { close(input.read); if !hasInput || !transferred { close(input.write) } }
             if hasInput {
                 try setNonblocking(input.write)
                 guard fcntl(input.write, F_SETNOSIGPIPE, 1) != -1 else { throw .spawnFailed(errno) }
             }
-            let out = try PipePair.make()
+            let out = try PipePair.make(legacyTypedUnlock: legacyTypedUnlock)
             defer { close(out.write); if !transferred { close(out.read) } }
-            let err = try PipePair.make()
+            let err = try PipePair.make(legacyTypedUnlock: legacyTypedUnlock)
             defer { close(err.write); if !transferred { close(err.read) } }
             try setNonblocking(out.read)
             try setNonblocking(err.read)
@@ -225,7 +250,19 @@ enum VaultSuspendedLaunch {
             var attributes: posix_spawnattr_t?
             try check(posix_spawnattr_init(&attributes))
             defer { posix_spawnattr_destroy(&attributes) }
-            let flags = POSIX_SPAWN_START_SUSPENDED | POSIX_SPAWN_CLOEXEC_DEFAULT
+            var flags = POSIX_SPAWN_START_SUSPENDED | POSIX_SPAWN_CLOEXEC_DEFAULT
+            if legacyTypedUnlock {
+                // Spawn runs on a Dispatch worker, whose inherited signal mask
+                // must not block the registry's graceful termination signal.
+                var mask = sigset_t()
+                sigemptyset(&mask)
+                var defaults = sigset_t()
+                sigemptyset(&defaults)
+                sigaddset(&defaults, SIGTERM)
+                try check(posix_spawnattr_setsigmask(&attributes, &mask))
+                try check(posix_spawnattr_setsigdefault(&attributes, &defaults))
+                flags |= POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF
+            }
             try check(posix_spawnattr_setflags(&attributes, Int16(flags)))
 
             let argv = ([path] + arguments).map { strdup($0) }
@@ -234,8 +271,9 @@ enum VaultSuspendedLaunch {
             // the app, never the parent's supplied HOME. Status requires
             // neither TMPDIR nor XDG/CLI overrides.
             let locale = parentEnvironment["LANG"] == "en_US.UTF-8" ? "en_US.UTF-8" : "C"
-            let environment = ["PATH=/usr/bin:/bin", "LANG=\(locale)", "LC_ALL=\(locale)",
-                               "HOME=\(FileManager.default.homeDirectoryForCurrentUser.path)"]
+            let statusEnvironment = ["PATH=/usr/bin:/bin", "LANG=\(locale)", "LC_ALL=\(locale)",
+                                     "HOME=\(FileManager.default.homeDirectoryForCurrentUser.path)"]
+            let environment = legacyTypedUnlock ? parentEnvironment.map { "\($0.key)=\($0.value)" } : statusEnvironment
             let envp = environment.map { strdup($0) }
             defer { envp.forEach { free($0) } }
             guard argv.allSatisfy({ $0 != nil }), envp.allSatisfy({ $0 != nil }) else {
@@ -276,7 +314,8 @@ enum VaultSuspendedLaunch {
         let read: Int32
         let write: Int32
 
-        static func make() throws(VaultBindingError) -> PipePair {
+        static func make(legacyTypedUnlock: Bool) throws(VaultBindingError) -> PipePair {
+            if legacyTypedUnlock { return try makePrivateFIFO() }
             // Darwin first exposes atomic close-on-exec pipes in macOS 27.
             // Older systems fail this status check closed; pipe+fcntl would
             // let an unrelated concurrent spawn inherit a writable endpoint.
@@ -292,6 +331,36 @@ enum VaultSuspendedLaunch {
             let pipe2 = unsafeBitCast(symbol, to: Pipe2.self)
             var fds: [Int32] = [-1, -1]
             guard pipe2(&fds, O_CLOEXEC) == 0 else { throw .spawnFailed(errno) }
+            return try aboveStdio(fds)
+        }
+
+        private static func makePrivateFIFO() throws(VaultBindingError) -> PipePair {
+            // Both opens set CLOEXEC atomically. Remove the filesystem name
+            // before exec or I/O; stdin bytes live only in the kernel buffer.
+            var template = FileManager.default.temporaryDirectory
+                .appendingPathComponent("vault-unlock.XXXXXX").path.utf8CString
+            guard let directory = template.withUnsafeMutableBufferPointer({ buffer -> String? in
+                guard let base = buffer.baseAddress, mkdtemp(base) != nil else { return nil }
+                return String(cString: base)
+            }) else { throw .spawnFailed(errno) }
+            defer { rmdir(directory) }
+            let path = directory + "/pipe"
+            guard mkfifo(path, 0o600) == 0 else { throw .spawnFailed(errno) }
+            defer { unlink(path) }
+            let read = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
+            guard read >= 0 else { throw .spawnFailed(errno) }
+            let write = open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
+            guard write >= 0 else { let code = errno; close(read); throw .spawnFailed(code) }
+            guard unlink(path) == 0, fcntl(read, F_SETFL, 0) != -1, fcntl(write, F_SETFL, 0) != -1 else {
+                let code = errno
+                close(read); close(write)
+                throw .spawnFailed(code)
+            }
+            return try aboveStdio([read, write])
+        }
+
+        private static func aboveStdio(_ descriptors: [Int32]) throws(VaultBindingError) -> PipePair {
+            var fds = descriptors
             for index in fds.indices where fds[index] <= STDERR_FILENO {
                 // Keep dup2 actions independent even if the parent entered
                 // with one of its standard descriptors closed.

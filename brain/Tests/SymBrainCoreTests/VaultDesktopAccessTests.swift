@@ -32,7 +32,11 @@ struct VaultDesktopAccessTests {
             var replies: [Reply]
         }
         private let state: Mutex<State>
-        init(_ replies: [Reply]) { state = Mutex(State(replies: replies)) }
+        private let beforeReply: @Sendable () async throws -> Void
+        init(_ replies: [Reply], beforeReply: @escaping @Sendable () async throws -> Void = {}) {
+            state = Mutex(State(replies: replies))
+            self.beforeReply = beforeReply
+        }
         var calls: [Invocation] { state.withLock { $0.calls } }
 
         func run(binary: VaultPinnedBinary, arguments: [String], timeout: Double) async throws -> CLIResult {
@@ -44,6 +48,7 @@ struct VaultDesktopAccessTests {
                 state.calls.append(Invocation(arguments: arguments, stdin: stdin, timeout: timeout))
                 return state.replies.isEmpty ? nil : state.replies.removeFirst()
             }
+            try await beforeReply()
             switch reply {
             case .result(let result): return result
             case .failure(let error): throw error
@@ -106,8 +111,10 @@ struct VaultDesktopAccessTests {
             """, exit: 1)])
         let client = VaultValueClient(pin: VaultValueReleaseTests.acceptingPin(), runner: runner)
         let logger = Logger()
-        var storedID: String?
-        let firstLaunch = VaultCopyRecovery(storedID: nil) { storedID = $0 }
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("copy-state.json")
+        let firstLaunch = VaultCopyRecovery(file: file)
         let disabled = await Self.model(client: client, metadata: Metadata(Self.detail()),
                                         handshake: Handshake(capabilities: [.fields, .reveal, .totp, .set, .create]))
         #expect(!disabled.canCopyValue)
@@ -121,19 +128,75 @@ struct VaultDesktopAccessTests {
         #expect(receipt.copyID == Self.copyID)
         #expect(receipt.expiresAt == Date(timeIntervalSince1970: 1_800_000_030))
         #expect(receipt.clearerStarted)
-        #expect(storedID == Self.copyID)
+        let saved = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+        #expect(saved == ["copyID": Self.copyID])
         #expect(model.visibleValue == nil)
         #expect(runner.calls.count == 1) // owns a detached clearer; no client timer/re-query
-        let relaunch = VaultCopyRecovery(storedID: storedID) { storedID = $0 }
+        let relaunch = VaultCopyRecovery(file: file)
+        #expect(!relaunch.hasUnconfirmedCopy)
         await relaunch.recoverOnLaunch(using: client)
         await relaunch.recoverOnLaunch(using: client)
-        #expect(storedID == nil)
+        #expect(try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file)).isEmpty)
         #expect(runner.calls.map(\.arguments) == [
             ["--color", "never", "access", "copy", Self.path, "--field", "password", "--expect-version", Self.version, "--ttl", "30s", "--timeout", "60s", "--json"],
             ["--color", "never", "access", "clipboard-clear", "--copy-id", Self.copyID, "--json"]
         ])
         #expect(runner.calls.allSatisfy { $0.stdin == nil && $0.timeout == 70 })
         #expect(!(logger.messages.joined() + String(describing: receipt)).contains(Self.canary))
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func preReceiptInterruptionPersistsTimestampAndWarnsWithoutClearingLatest(clearerStarted: Bool) async throws {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("copy-state.json")
+        let copiedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let published = Mutex<Bool?>(nil)
+        let runner = Runner([Self.result("""
+            {"schema_version":1,"path":"\(Self.path)","field":"password","version":"\(Self.version)","ttl":30,"copy_id":"\(Self.copyID)","expires_at":1800000030,"clearer":\(clearerStarted)}
+            """)]) {
+            // Simulate the CLI's write and clearer-spawn outcome. Block the
+            // receipt until the app is interrupted; no real pasteboard is used.
+            let marker = try JSONDecoder().decode([String: Date].self, from: Data(contentsOf: file))
+            #expect(marker == ["inFlightAt": copiedAt])
+            published.withLock { $0 = clearerStarted }
+            try await Task.sleep(for: .seconds(15))
+        }
+        let client = VaultValueClient(pin: VaultValueReleaseTests.acceptingPin(), runner: runner)
+        let first = VaultCopyRecovery(file: file, wallNow: { copiedAt })
+        let model = await Self.model(client: client, metadata: Metadata(Self.detail()), recovery: first)
+        let request = Task { await model.requestValue(.copy, path: Self.path, field: "password", version: Self.version) }
+        defer { request.cancel() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while published.withLock({ $0 }) == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try #require(published.withLock { $0 } == clearerStarted)
+        #expect(model.copyReceipt == nil)
+        // Read only durable state, before any in-memory cancellation handling.
+        let relaunched = VaultCopyRecovery(file: file)
+        #expect(relaunched.hasUnconfirmedCopy)
+        await relaunched.recoverOnLaunch(using: client)
+        await relaunched.recoverOnLaunch(using: client)
+        #expect(runner.calls.count == 1) // no unsafe newest-record clear, even on repeated launch hooks
+        #expect(relaunched.hasUnconfirmedCopy)
+        request.cancel()
+        await request.value
+        #expect(model.copyReceipt == nil)
+    }
+
+    @MainActor @Test func copyDoesNotSpawnIfItsMarkerCannotBePersisted() async throws {
+        let file = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let recovery = VaultCopyRecovery(file: file.appendingPathComponent("copy-state.json"))
+        let runner = Runner([])
+        let client = VaultValueClient(pin: VaultValueReleaseTests.acceptingPin(), runner: runner)
+        let model = await Self.model(client: client, metadata: Metadata(Self.detail()), recovery: recovery)
+        await model.requestValue(.copy, path: Self.path, field: "password", version: Self.version)
+        #expect(runner.calls.isEmpty)
+        #expect(model.copyReceipt == nil)
+        #expect(model.errorMessage == "Copy did not start because clipboard recovery could not be saved.")
     }
 
     @MainActor @Test func editorStartsEmptyAndWritesOnlyChangesWithChainedReceipts() async throws {

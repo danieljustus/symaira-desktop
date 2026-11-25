@@ -1001,9 +1001,11 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         do {
             try Task.checkCancellation()
             if operation == .copy {
+                try copyRecovery.beginCopy()
+                defer { copyRecovery.finishCopy() }
                 let receipt = try await copyClient.copy(path: path, field: field, version: version, profile: nil)
                 // A successful copy is already external state, even if its UI
-                // became stale. Keep only the receipt ID for guarded recovery.
+                // became stale. Atomically replace its marker with the receipt ID.
                 copyRecovery.record(receipt, using: copyClient)
                 guard token == valueGeneration, !Task.isCancelled else { return }
                 copyReceipt = receipt
@@ -1046,6 +1048,10 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             errorMessage = VaultValueAccessBlocker.binaryBindingFailed.reason
         } else if code == "entry_changed" {
             errorMessage = "This credential changed. Reopen it to review the latest fields before trying again."
+        } else if code == "copy_recovery_unavailable" {
+            errorMessage = "Copy did not start because clipboard recovery could not be saved."
+        } else if code == "copy_in_progress" {
+            errorMessage = "Another copy request is still finishing. Wait, then try again."
         } else {
             errorMessage = fallback
             errorDetail = code

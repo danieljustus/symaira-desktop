@@ -92,11 +92,21 @@ and the pinned cdhash together with `SecCodeCheckValidity` on the running
 `SecCode` guest. The additional process-path check is not the loaded-image
 proof; the runner does not query dynamic attributes on a static-code copy.
 
-The clipboard value and detached clearer belong to `symvault`. The app
-retains only the copy ID for a guarded clear on the next launch. Cancelling a
-pending value operation or quitting reaps only the app's directly owned child,
-not the detached clearer. A queue decision on the Requests tab records an
-agent approval or denial; it does not release a value or verify human presence.
+Typed unlock for metadata sessions remains available before macOS 27. It
+uses the existing static pin, passes the passphrase on stdin only, and
+registers the child for the same synchronous quit cleanup. Its private FIFOs
+are opened close-on-exec and unlinked before the child starts. This is not a
+fallback for releasing credential values.
+
+The clipboard value and detached clearer belong to `symvault`. Before copy,
+the app persists a timestamp, then replaces it with the copy ID from the
+receipt for an exact, guarded clear on the next launch. If the app stops
+before receiving the ID, it warns on the next launch rather than asking Vault
+to clear its newest record, which could be a different copy. If the clearer
+was not started, the interrupted value may still be on the clipboard. Neither
+cancelling a pending operation nor quitting terminates the detached clearer.
+A queue decision records an agent approval or denial; it does not release a
+value or verify human presence.
 
 ### symbrain vs. the guard layer
 

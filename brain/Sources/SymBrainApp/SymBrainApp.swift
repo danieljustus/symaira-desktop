@@ -50,6 +50,7 @@ struct SymBrainApp: App {
     @AppStorage(PreferenceKey.appearance) private var appearance: SymairaAppearance = .system
 
     @StateObject private var clientHolder: ClientHolder
+    @StateObject private var copyRecovery = VaultCopyRecovery.application
     @StateObject private var status = AppStatus()
 
     init() {
@@ -70,7 +71,17 @@ struct SymBrainApp: App {
                     clientHolder.rebuild(binaryPathOverride: value)
                 }
                 .task { await checkForUpdatesOnLaunch() }
-                .task { await VaultCopyRecovery.application.recoverOnLaunch(using: VaultValueClient()) }
+                .task { await copyRecovery.recoverOnLaunch(using: VaultValueClient()) }
+                .safeAreaInset(edge: .top) {
+                    if copyRecovery.hasUnconfirmedCopy {
+                        SymairaNotice(
+                            title: "Clipboard May Still Hold a Copied Value",
+                            message: "Symaira Vault did not confirm the last copy. Copy non-sensitive text to replace the clipboard contents if needed.",
+                            tone: .warning
+                        ) { copyRecovery.dismissUnconfirmedCopyNotice() }
+                        .padding(SymairaSpacing.medium)
+                    }
+                }
         }
         .symairaWorkspaceWindow()
         // The window may not shrink below the content minimum (#308, SHELL-4).

@@ -242,6 +242,82 @@ struct VaultPromptLifecycleTests {
         #expect(outcomes.withLock { $0 } == [true, false, true, true, false, false])
     }
 
+    @MainActor @Test(arguments: [Consumer.symDesk, .symBrain], [false, true])
+    func legacyTypedUnlockReapsBeforeQuitReturnsAndFencesLateSpawn(_ consumer: Consumer, ignoresTerm: Bool) async throws {
+        let file = consumer == .symDesk ? "Sources/SymDeskApp/SymDeskApp.swift" : "brain/Sources/SymBrainApp/SymBrainApp.swift"
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        #expect(try String(contentsOf: repo.appendingPathComponent(file), encoding: .utf8)
+            .contains("VaultPromptLifetime.installApplicationTerminationObserver()"))
+
+        let center = NotificationCenter()
+        let lifetime = VaultPromptLifetime()
+        let observer = lifetime.observeTermination(in: center)
+        defer { center.removeObserver(observer) }
+        let directory = try Self.fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let input = VaultDesktopAccessTests.canary
+        let trap = ignoresTerm ? "trap '' TERM" : "trap 'exit 23' TERM"
+        let binary = try scriptedVaultBinary("""
+            #!/bin/sh
+            [ "$#" -eq 6 ] && [ "$1 $2 $3 $4 $6" = '--color never unlock --ttl --no-pipe-warning' ] || exit 11
+            IFS= read -r line && [ "$line" = '\(input)' ] || exit 12
+            if [ "$5" = 5m ]; then exit 0; fi
+            [ "$5" = 15m ] || exit 13
+            \(trap)
+            printf ready > "$0.ready"
+            while :; do :; done
+            """, in: directory)
+        let pin = scriptedVaultPin(binary)
+        let successful = VaultClient(pin: pin, useBoundUnlock: { false }, unlockLifetime: lifetime)
+        try await successful.unlock(passphrase: input, ttl: "5m")
+
+        let ready = binary.path + ".ready"
+        let events = Mutex<[VaultSuspendedLaunch.Event]>([])
+        let preparations = Mutex(0)
+        let cleanEnvironment = Mutex(true)
+        let allowLate = Mutex(false)
+        defer { allowLate.withLock { $0 = true } }
+        let client = VaultClient(pin: pin, useBoundUnlock: { false }, unlockLifetime: lifetime) { event in
+            if case .environmentReady(let env) = event {
+                cleanEnvironment.withLock { $0 = $0 && !env.contains { $0.contains(input) } }
+                let isLate = preparations.withLock { $0 += 1; return $0 == 2 }
+                if isLate {
+                    let deadline = ContinuousClock.now + .seconds(8)
+                    while !allowLate.withLock({ $0 }), ContinuousClock.now < deadline { usleep(2_000) }
+                }
+            } else {
+                events.withLock { $0.append(event) }
+            }
+        }
+        let active = Task { try await client.unlock(passphrase: input) }
+        defer { active.cancel() }
+        try await Self.waitFor { FileManager.default.fileExists(atPath: ready) }
+        let pids = events.withLock { $0.compactMap { if case .spawned(let pid) = $0 { return pid }; return nil } }
+        let pid = try #require(pids.first)
+        #expect(pids.count == 1)
+        // Hold the second attempt immediately before the registry's spawn fence.
+        let late = Task { try await client.unlock(passphrase: input) }
+        defer { late.cancel() }
+        try await Self.waitFor { preparations.withLock { $0 } == 2 }
+        let beforeQuit = ContinuousClock.now
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        if ignoresTerm { #expect(beforeQuit.duration(to: .now) >= .milliseconds(250)) }
+        let outcome = events.withLock { $0 }
+        #expect(outcome.compactMap { if case .signalled(pid, let signal) = $0 { return signal }; return nil }
+                == (ignoresTerm ? [SIGCONT, SIGTERM, SIGKILL] : [SIGCONT, SIGTERM]))
+        #expect(outcome.contains { if case .reaped(pid, let status) = $0 { return status == (ignoresTerm ? SIGKILL : 23 << 8) }; return false })
+        var status: Int32 = 0
+        let waited = waitpid(pid, &status, WNOHANG)
+        let waitError = errno
+        #expect(waited == -1 && waitError == ECHILD)
+        allowLate.withLock { $0 = true }
+        if case .success = await active.result { Issue.record("Quit yielded a successful unlock") }
+        if case .success = await late.result { Issue.record("Late unlock succeeded after the quit fence") }
+        #expect(events.withLock { $0.filter { if case .spawned = $0 { return true }; return false }.count } == 1)
+        #expect(cleanEnvironment.withLock { $0 })
+    }
+
     @Test func boundRunnerTransmitsCanaryOnlyOverItsAnonymousStdinPipe() async throws {
         let input = Data(VaultDesktopAccessTests.canary.utf8)
         let runner = VaultBoundValueRunner(validator: Accept(), observe: { _ in })

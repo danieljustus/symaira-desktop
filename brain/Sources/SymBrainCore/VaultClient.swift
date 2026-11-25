@@ -48,20 +48,37 @@ public struct VaultClient: Sendable {
     private let sensitiveCommand: SensitiveCommand
 
     public init(pin: VaultBinaryPin = VaultBinaryPin(), runner: CLIRunner = CLIRunner()) {
+        self.init(pin: pin, runner: runner, useBoundUnlock: {
+            if #available(macOS 27, *) { return true }
+            return false
+        }, unlockLifetime: .application)
+    }
+
+    init(pin: VaultBinaryPin, runner: CLIRunner = CLIRunner(),
+         useBoundUnlock: @escaping @Sendable () -> Bool, unlockLifetime: VaultPromptLifetime,
+         observeLegacyUnlock: @escaping @Sendable (VaultSuspendedLaunch.Event) -> Void = { _ in }) {
         self.init(pin: pin, runner: runner) { executable, arguments, input, timeout in
-            if let input, #available(macOS 27, *) {
-                // An interim CLI can still attempt presence when status did
-                // not declare it. Own even the typed unlock's prompt child.
+            guard let input else {
+                return try await runner.runChecked(executable, arguments: arguments, timeout: timeout)
+            }
+            // An interim CLI can still attempt presence when status did not
+            // declare it. Typed unlock must own its child on every OS.
+            let result: CLIResult
+            if useBoundUnlock() {
                 guard let binary = pin.resolve().binary, binary.url == executable else {
                     throw VaultValueError.bindingRejected
                 }
-                let result = try await VaultBoundValueRunner().run(binary: binary, arguments: arguments, stdin: input, timeout: timeout)
-                guard result.exitCode == 0, !result.isTruncated else {
-                    throw VaultValueError.cli(code: "unlock_failed", exitCode: result.exitCode)
-                }
-                return Data()
+                result = try await VaultBoundValueRunner().run(binary: binary, arguments: arguments, stdin: input, timeout: timeout)
+            } else {
+                result = try await VaultSuspendedLaunch.runLegacyTypedUnlock(
+                    path: executable.path, arguments: arguments, stdin: input, timeout: timeout,
+                    promptLifetime: unlockLifetime, observe: observeLegacyUnlock
+                )
             }
-            return try await runner.runChecked(executable, arguments: arguments, stdin: input, timeout: timeout)
+            guard result.exitCode == 0, !result.isTruncated else {
+                throw VaultValueError.cli(code: "unlock_failed", exitCode: result.exitCode)
+            }
+            return Data()
         }
     }
 

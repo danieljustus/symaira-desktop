@@ -1,4 +1,5 @@
 import AppKit
+import SymBrainCore
 import Combine
 import OSLog
 import SwiftUI
@@ -345,6 +346,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     /// posted a moment ago would otherwise leave the dictated text there (no quit dialog by
     /// design).
     func applicationWillTerminate(_ notification: Notification) {
+        VaultPromptLifetime.application.applicationWillTerminate()
         DictationHost.shared.shutdown()
     }
 

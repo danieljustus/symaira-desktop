@@ -12,16 +12,17 @@ import Foundation
 import OSLog
 import SymairaCLIRunner
 
-/// The two value operations this slice implements. Copy stays behind its
-/// capability until a later slice ships the CLI command.
+/// Explicit operations that can release one value, either to the display or to Vault's clipboard.
 public enum VaultValueOperation: String, Sendable, Equatable {
     case reveal
     case totp
+    case copy
 
     public var capability: VaultAccessCapability {
         switch self {
         case .reveal: return .reveal
         case .totp: return .totp
+        case .copy: return .copy
         }
     }
 }
@@ -135,7 +136,7 @@ public struct VaultValueClient: VaultValueOperating {
         )
     }
 
-    private func run(command: [String], profile: String?) async throws -> CLIResult {
+    func run(command: [String], profile: String?, stdin: Data? = nil) async throws -> CLIResult {
         let binary: VaultPinnedBinary
         switch pin.resolve() {
         case .pinned(let found): binary = found
@@ -149,10 +150,12 @@ public struct VaultValueClient: VaultValueOperating {
         arguments += command
         do {
             let result = try await runner.run(
-                binary: binary, arguments: arguments, timeout: VaultBoundValueRunner.launchDeadlineSeconds
+                binary: binary, arguments: arguments, stdin: stdin, timeout: VaultBoundValueRunner.launchDeadlineSeconds
             )
             guard !result.isTruncated else { throw VaultValueError.outputTruncated }
             return result
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let error as VaultValueError {
             throw error
         } catch let error as VaultBindingError {
@@ -203,6 +206,8 @@ public struct VaultValueClient: VaultValueOperating {
                 operation: .reveal, path: expectedPath, field: expectedField,
                 version: expectedVersion, text: text
             )
+        case .copy:
+            throw VaultValueError.invalidResponse // Copy has a separate receipt, never plaintext.
         case .totp:
             guard let code = object["code"] as? String, Self.validCode(code),
                   let period = object["period"] as? Int, (1...300).contains(period),
@@ -216,31 +221,40 @@ public struct VaultValueClient: VaultValueOperating {
         }
     }
 
-    private static func refusal(from data: Data, exitCode: Int32) -> VaultValueError {
+    static func refusal(from data: Data, exitCode: Int32) -> VaultValueError {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let error = object["error"] as? [String: Any],
               let raw = error["code"] as? String else {
             return .cli(code: "unknown_error", exitCode: exitCode)
         }
-        // A CLI-supplied string is reduced to a bounded code shape: no prose,
-        // path, value or JSON fragment can travel into an error description.
-        let code = String(raw.unicodeScalars.filter {
-            let v = $0.value
-            return (v >= 97 && v <= 122) || (v >= 65 && v <= 90)
-                || (v >= 48 && v <= 57) || v == 0x5F || v == 0x2D
-        }.prefix(64))
-        return .cli(code: code.isEmpty ? "unknown_error" : code, exitCode: exitCode)
+        return .cli(code: safeCode(raw), exitCode: exitCode)
     }
 
-    private static func validPath(_ path: String) -> Bool {
-        guard !path.isEmpty, !path.hasPrefix("/"), !path.hasSuffix("/"),
+    // A string that merely resembles a code may actually be a secret. Only the
+    // protocol's known literals can enter UI/diagnostics; never echo CLI prose.
+    static func safeCode(_ raw: String) -> String {
+        let known: Set<String> = [
+            "approval_busy", "approval_denied", "approval_timeout", "approval_unavailable",
+            "approval_cancelled", "rate_limited", "approval_rate_limited", "entry_changed",
+            "entry_exists", "entry_not_found", "field_not_found", "field_not_scalar", "field_not_revealable",
+            "required_field", "invalid_value", "locked", "audit_unavailable", "config_invalid",
+            "config_changed", "config_migration_conflict", "migration_failed", "not_initialized",
+            "pasteboard_unavailable", "clipboard_not_ours", "clipboard_clear_failed", "copy_not_found",
+            "write_failed", "read_failed", "open_failed", "unlock_failed", "keychain_hardening_unavailable",
+            "hardening_migration_required", "rotation_in_progress", "unknown_error"
+        ]
+        return known.contains(raw) ? raw : "unknown_error"
+    }
+
+    static func validPath(_ path: String) -> Bool {
+        guard !path.isEmpty, !path.hasPrefix("-"), !path.hasPrefix("/"), !path.hasSuffix("/"),
               !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return false }
         return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
             !$0.isEmpty && $0 != "." && $0 != ".."
         }
     }
 
-    private static func validField(_ field: String) -> Bool {
+    static func validField(_ field: String) -> Bool {
         !field.isEmpty && !field.contains("/") && !field.contains("\0")
             && !field.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F })
     }

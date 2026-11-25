@@ -377,16 +377,20 @@ struct VaultValueReleaseTests {
 
     @MainActor
     @Test func theThirtySecondWindowAndEveryHideTriggerWork() async {
-        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        var now = ContinuousClock.now
         let client = FakeValueClient(.reveal(Self.revealValue()))
         let logger = RecordingLogger()
         let vm = await makeViewModel(client: client, logger: logger, clock: { now })
         await vm.requestValue(.reveal, path: Self.path, field: "password", version: Self.version)
         #expect(vm.visibleValue?.text == VaultValueReleaseTests.canary)
-        now = now.addingTimeInterval(29)
+        var wall = Date(timeIntervalSince1970: 1_800_000_000)
+        let originalWall = wall
+        now += .seconds(29)
         vm.valueClockDidTick()
         #expect(vm.visibleValue != nil)
-        now = now.addingTimeInterval(2)
+        wall = wall.addingTimeInterval(-3600)
+        #expect(wall < originalWall)
+        now += .seconds(1)
         vm.valueClockDidTick()
         #expect(vm.visibleValue == nil)
         #expect(logger.messages.contains("value hidden expired"))
@@ -403,17 +407,17 @@ struct VaultValueReleaseTests {
 
     @MainActor
     @Test func totpCountdownNeverRequestsASecondCode() async {
-        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        var now = ContinuousClock.now
         let client = FakeValueClient(.totp(Self.totpValue(remaining: 12)))
         let vm = await makeViewModel(client: client, clock: { now })
         await vm.requestValue(.totp, path: Self.path, field: "totp", version: Self.version)
         #expect(client.totpCalls == 1)
         #expect(vm.remainingSeconds == 12)
-        now = now.addingTimeInterval(5)
+        now += .seconds(5)
         vm.valueClockDidTick()
         #expect(vm.remainingSeconds == 7)
         #expect(client.totpCalls == 1)
-        now = now.addingTimeInterval(8)
+        now += .seconds(7)
         vm.valueClockDidTick()
         #expect(vm.visibleValue == nil)
         #expect(client.totpCalls == 1)
@@ -435,7 +439,7 @@ struct VaultValueReleaseTests {
     private func makeViewModel(
         client: FakeValueClient,
         logger: RecordingLogger = RecordingLogger(),
-        clock: @escaping () -> Date = { Date() }
+        clock: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) async -> VaultViewModel {
         let vm = VaultViewModel(
             client: MetadataClient(Self.detail()), handshake: EnabledHandshake(),

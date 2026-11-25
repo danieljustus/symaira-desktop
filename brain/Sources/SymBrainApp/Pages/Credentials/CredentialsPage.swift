@@ -32,7 +32,8 @@ struct CredentialsPage: View {
         }
     }
 
-    @StateObject var vm = VaultViewModel()
+    @StateObject var vm = VaultViewModel(requestBudget: .application, copyRecovery: .application)
+    @State var editor: CredentialEditor.Target?
     @State var section: Section = .entries
     @State var deletePath: String?
     @State var deleteTask: Task<Void, Never>?
@@ -73,13 +74,27 @@ struct CredentialsPage: View {
         // D3: every loss of focus hides the value, including a scene-phase
         // change and a lock (the VM hides on lock itself).
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { vm.hideValues(reason: "scene_phase") }
+            vm.setValuePresentationActive(phase == .active && NSApp.isActive)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-            vm.hideValues(reason: "window_inactive")
+            vm.setValuePresentationActive(false)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
-            vm.hideValues(reason: "app_inactive")
+            vm.setValuePresentationActive(false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            vm.setValuePresentationActive(NSApp.isActive)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            vm.setValuePresentationActive(NSApp.keyWindow != nil)
+        }
+        .onChange(of: section) { _, _ in vm.hideValues(reason: "section_changed") }
+        .onDisappear {
+            vm.cancelUnlock()
+            vm.hideValues(reason: "page_closed")
+        }
+        .sheet(item: $editor) { target in
+            CredentialEditor(vm: vm, target: target)
         }
         .confirmationDialog(
             "Delete \(deletePath ?? "")?",
@@ -160,16 +175,20 @@ struct CredentialsPage: View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
             SymairaFormSection(
                 "Unlock Vault",
-                footer: "The passphrase goes to symvault over standard input. Symaira Brain never stores it."
+                footer: vm.presenceConfigured
+                    ? "Verify your presence in the system approval sheet."
+                    : "The passphrase goes to symvault over standard input. Symaira Brain never stores it."
             ) {
-                SymairaFormRow("Passphrase") {
-                    SecureField("Vault passphrase", text: $vm.passphrase)
-                        .textFieldStyle(.symaira(isFocused: passphraseFocused))
-                        .focused($passphraseFocused)
-                        .frame(width: 260)
-                        .onSubmit { Task { await vm.unlock() } }
+                if !vm.presenceConfigured {
+                    SymairaFormRow("Passphrase") {
+                        SecureField("Vault passphrase", text: $vm.passphrase)
+                            .textFieldStyle(.symaira(isFocused: passphraseFocused))
+                            .focused($passphraseFocused)
+                            .frame(width: 260)
+                            .onSubmit(vm.startUnlock)
+                    }
+                    SymairaFormDivider()
                 }
-                SymairaFormDivider()
                 SymairaFormRow("Stay Unlocked For") {
                     SymairaSegmentedControl(
                         "Session length", selection: $vm.sessionTTL,
@@ -181,13 +200,23 @@ struct CredentialsPage: View {
                 }
             }
             HStack(spacing: SymairaSpacing.medium) {
-                Button(action: { Task { await vm.unlock() } }) {
+                let reason = vm.unlockReason
+                Button(action: vm.startUnlock) {
                     Label(vm.isUnlocking ? "Unlocking…" : "Unlock Vault", symairaIcon: .unlock)
                 }
                 .symairaButtonStyle(.primary)
-                .disabled(vm.isUnlocking || vm.passphrase.isEmpty)
-                if vm.passphrase.isEmpty {
-                    Text("Enter the passphrase to unlock.").symairaText(.caption)
+                .disabled(reason != nil)
+                .help(reason ?? "Unlock this credential vault.")
+                .accessibilityLabel(reason.map { "Unlock unavailable: \($0)" } ?? "Unlock Vault")
+                if vm.isUnlocking {
+                    Text(vm.presenceConfigured ? "Waiting for approval in Symaira Vault…" : "Unlocking the vault…")
+                        .symairaText(.caption)
+                    Button("Cancel Unlock", action: vm.cancelUnlock)
+                        .symairaButtonStyle(.secondary)
+                        .help("Terminate the pending unlock request.")
+                        .accessibilityLabel("Cancel vault unlock")
+                } else if let reason {
+                    Text(reason).symairaText(.caption)
                 }
             }
             if let error = vm.errorMessage {

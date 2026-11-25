@@ -34,16 +34,13 @@ extension CredentialsPage {
             Text("This field cannot be revealed.").symairaText(.caption)
         }
 
-        // COPY: the control exists only behind the advertised capability. The
-        // installed CLI reports capabilities.copy = false, so it is absent in
-        // this slice. `access copy` and the concealed pasteboard clearer arrive
-        // with a later slice; there is no plain-pasteboard fallback here.
-        if vm.canCopyValue {
-            Button("Copy Value") {}
+        if vm.canCopyValue, field.kind == "string", field.revealable {
+            let reason = vm.valueControlReason(.copy)
+            Button("Copy Value") { vm.requestCopy(path: path, field: field.name) }
                 .symairaButtonStyle(.secondary)
-                .disabled(true)
-                .help("Copy through Symaira Vault arrives with a later Desktop slice.")
-                .accessibilityLabel("Copy Value unavailable: the copy command arrives in a later slice")
+                .disabled(reason != nil)
+                .help(reason ?? "Copy this field through Symaira Vault after system approval.")
+                .accessibilityLabel(reason.map { "Copy unavailable: \($0)" } ?? "Copy \(field.name)")
         }
     }
 

@@ -28,36 +28,43 @@ enum VaultSuspendedLaunch {
         timeout: Double,
         maxOutputBytes: Int,
         parentEnvironment: [String: String] = [:],
+        stdin: Data? = nil,
+        promptLifetime: VaultPromptLifetime? = nil,
         observe: @escaping @Sendable (Event) -> Void = { _ in },
         validate: @escaping @Sendable (pid_t) -> Bool
     ) async throws -> CLIResult {
         try Task.checkCancellation()
         guard timeout.isFinite, timeout > 0 else { throw CLIRunnerError.timeout(seconds: timeout) }
         let deadline = ContinuousClock.now + .seconds(timeout)
+        let lifetime = promptLifetime ?? VaultPromptLifetime()
+        let graceful = promptLifetime != nil
         let spawn = Phase<Result<Child, VaultBindingError>>()
-        defer { if case .success(let child)? = spawn.abandon() { child.discard(observe: observe) } }
+        defer { if case .success(let child)? = spawn.abandon() { child.discard(graceful: graceful) } }
         let child = try await withTaskCancellationHandler {
             try Task.checkCancellation()
             DispatchQueue.global(qos: .userInitiated).async {
                 let outcome = Result<Child, VaultBindingError> { () throws(VaultBindingError) -> Child in
-                    try Child.spawn(path: path, arguments: arguments, parentEnvironment: parentEnvironment, observe: observe) {
+                    try Child.spawn(path: path, arguments: arguments, parentEnvironment: parentEnvironment,
+                                    hasInput: stdin != nil, lifetime: lifetime, observe: observe) {
                         spawn.isPending && ContinuousClock.now < deadline
                     }
                 }
                 // If a blocked spawn returns after the caller left, its worker
                 // still owns and reaps the late child.
                 if !spawn.publish(outcome), case .success(let child) = outcome {
-                    child.discard(observe: observe)
+                    child.discard(graceful: graceful)
                 }
             }
             return try await awaitPhase(spawn, deadline: deadline, timeout: timeout).get()
         } onCancel: {
             spawn.cancel()
         }
+        var input = child.input
         var ownsPID = true
         defer {
-            if ownsPID { child.killAndReap(observe: observe) }
-            child.closePipes()
+            if ownsPID { lifetime.end(child.pid, graceful: graceful) }
+            if let input { close(input) }
+            child.closeOutput()
         }
 
         try checkBudget(deadline, timeout: timeout)
@@ -70,35 +77,54 @@ enum VaultSuspendedLaunch {
         let approved = try await awaitPhase(validation, deadline: deadline, timeout: timeout)
         guard approved else { throw VaultBindingError.bindingRejected }
         try checkBudget(deadline, timeout: timeout)
-        guard kill(child.pid, SIGCONT) == 0 else { throw VaultBindingError.spawnFailed(errno) }
-        observe(.signalled(child.pid, SIGCONT))
+        let resumeError = lifetime.resume(child.pid)
+        if resumeError == ECANCELED { throw CancellationError() }
+        guard resumeError == 0 else { throw VaultBindingError.spawnFailed(resumeError) }
 
-        // The parent never reads on rejection. After resume, advance both
-        // nonblocking pipes each round, including after their buffers reach cap.
+        // Only after validation and resume may any input or output move.
+        // Advance all pipes fairly and without blocking on a child that is not reading.
         var out = Capture(descriptor: child.stdout, cap: max(0, maxOutputBytes))
         var err = Capture(descriptor: child.stderr, cap: max(0, maxOutputBytes))
         var scratch = [UInt8](repeating: 0, count: 16 * 1024)
-        var status: Int32 = 0
+        defer { _ = scratch.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) } }
+        var sent = 0
+        var status: Int32
         while true {
             try checkBudget(deadline, timeout: timeout)
+            var inputProgress = false
+            if let fd = input, let stdin {
+                if sent < stdin.count {
+                    let count = stdin.withUnsafeBytes { bytes in
+                        Darwin.write(fd, bytes.baseAddress?.advanced(by: sent), min(4096, stdin.count - sent))
+                    }
+                    if count > 0 { sent += count; inputProgress = true }
+                    if count < 0 {
+                        let code = errno
+                        // A CLI refusal can happen before it reads stdin.
+                        // Keep its JSON receipt; EPIPE must not kill the app.
+                        if code == EPIPE { close(fd); input = nil }
+                        else if code != EAGAIN, code != EWOULDBLOCK, code != EINTR {
+                            throw VaultBindingError.spawnFailed(code)
+                        }
+                    }
+                }
+                if sent == stdin.count, input != nil { close(fd); input = nil }
+            }
             let outProgress = try out.drain(&scratch)
             let errProgress = try err.drain(&scratch)
             if out.eof, err.eof {
-                let waited = waitpid(child.pid, &status, WNOHANG)
-                if waited == child.pid {
+                do {
+                    if let result = try lifetime.poll(child.pid) {
+                        ownsPID = false
+                        status = result
+                        break
+                    }
+                } catch VaultBindingError.spawnFailed(ECHILD) {
                     ownsPID = false
-                    observe(.reaped(child.pid, status))
-                    break
-                }
-                if waited < 0, errno != EINTR {
-                    let code = errno
-                    // If a future caller violates exclusive reaping, never
-                    // signal a PID that the kernel says is not our child.
-                    if code == ECHILD { ownsPID = false }
-                    throw VaultBindingError.spawnFailed(code)
+                    throw VaultBindingError.spawnFailed(ECHILD)
                 }
             }
-            if !outProgress, !errProgress { try await Task.sleep(for: pollInterval) }
+            if !inputProgress, !outProgress, !errProgress { try await Task.sleep(for: pollInterval) }
         }
         try checkBudget(deadline, timeout: timeout)
         let signal = status & 0x7f
@@ -166,17 +192,23 @@ enum VaultSuspendedLaunch {
         let pid: pid_t
         let stdout: Int32
         let stderr: Int32
+        let input: Int32?
+        let lifetime: VaultPromptLifetime
 
         static func spawn(
             path: String, arguments: [String], parentEnvironment: [String: String],
-            observe: @Sendable (Event) -> Void, maySpawn: () -> Bool
+            hasInput: Bool, lifetime: VaultPromptLifetime,
+            observe: @escaping @Sendable (Event) -> Void, maySpawn: () -> Bool
         ) throws(VaultBindingError) -> Child {
             let input = try PipePair.make()
-            defer { close(input.read); close(input.write) }
-            let out = try PipePair.make()
-            defer { close(out.write) }
             var transferred = false
-            defer { if !transferred { close(out.read) } }
+            defer { close(input.read); if !hasInput || !transferred { close(input.write) } }
+            if hasInput {
+                try setNonblocking(input.write)
+                guard fcntl(input.write, F_SETNOSIGPIPE, 1) != -1 else { throw .spawnFailed(errno) }
+            }
+            let out = try PipePair.make()
+            defer { close(out.write); if !transferred { close(out.read) } }
             let err = try PipePair.make()
             defer { close(err.write); if !transferred { close(err.read) } }
             try setNonblocking(out.read)
@@ -210,31 +242,25 @@ enum VaultSuspendedLaunch {
                 throw .spawnFailed(ENOMEM)
             }
             observe(.environmentReady(environment))
-            guard maySpawn() else { throw .spawnFailed(ECANCELED) }
-            var pid: pid_t = 0
-            try check(posix_spawn(&pid, path, &actions, &attributes, argv + [nil], envp + [nil]))
-            // The successful syscall immediately establishes ownership. Until
-            // this transfer, cleanup kills and reaps the suspended child.
-            let child = Child(pid: pid, stdout: out.read, stderr: err.read)
-            defer { if !transferred { child.killAndReap(observe: observe) } }
+            let (code, pid) = lifetime.spawn(observe: observe) {
+                guard maySpawn() else { return (ECANCELED, 0) }
+                var pid: pid_t = 0
+                return (posix_spawn(&pid, path, &actions, &attributes, argv + [nil], envp + [nil]), pid)
+            }
+            try check(code)
+            let child = Child(pid: pid, stdout: out.read, stderr: err.read,
+                              input: hasInput ? input.write : nil, lifetime: lifetime)
             observe(.spawned(pid))
             transferred = true
             return child
         }
 
-        func closePipes() { close(stdout); close(stderr) }
+        func closeOutput() { close(stdout); close(stderr) }
 
-        func discard(observe: (Event) -> Void) {
-            killAndReap(observe: observe)
-            closePipes()
-        }
-
-        func killAndReap(observe: (Event) -> Void) {
-            if kill(pid, SIGKILL) == 0 { observe(.signalled(pid, SIGKILL)) }
-            var status: Int32 = 0
-            var waited: pid_t
-            repeat { waited = waitpid(pid, &status, 0) } while waited < 0 && errno == EINTR
-            if waited == pid { observe(.reaped(pid, status)) }
+        func discard(graceful: Bool) {
+            lifetime.end(pid, graceful: graceful)
+            if let input { close(input) }
+            closeOutput()
         }
 
         private static func check(_ error: Int32) throws(VaultBindingError) {

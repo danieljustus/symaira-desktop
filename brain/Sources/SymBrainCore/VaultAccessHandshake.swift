@@ -39,6 +39,16 @@ public struct VaultAccessHandshake: Sendable {
     /// Runs the handshake and returns the decision, never throwing: a failure
     /// is a disabled value surface with the reason.
     public func perform(profile: String? = nil) async -> VaultValueAccess {
+        await perform(profile: profile, statusRead: { _ in })
+    }
+
+    public func performWithPresence(profile: String?) async -> (decision: VaultValueAccess, presence: Bool) {
+        var presence = false
+        let decision = await perform(profile: profile) { presence = $0.presenceConfigured }
+        return (decision, presence)
+    }
+
+    private func perform(profile: String?, statusRead: (VaultAccessStatus) -> Void) async -> VaultValueAccess {
         let binary: VaultPinnedBinary
         switch pin.resolve() {
         case .missing:
@@ -100,6 +110,7 @@ public struct VaultAccessHandshake: Sendable {
             return .disabled(.statusUnreadable)
         }
 
+        statusRead(status)
         let missing = VaultAccessCapability.required.subtracting(status.capabilities)
         guard missing.isEmpty else {
             return .disabled(.missingCapabilities(missing.sorted { $0.rawValue < $1.rawValue }))

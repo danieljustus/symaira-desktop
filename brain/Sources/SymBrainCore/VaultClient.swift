@@ -133,15 +133,19 @@ public struct VaultClient: Sendable {
         ttl: String = "15m",
         profile: String? = nil
     ) async throws {
-        _ = try await runner.runChecked(
-            try executable(),
-            arguments: arguments(
-                profile: profile,
-                command: ["unlock", "--ttl", ttl, "--no-pipe-warning"]
-            ),
-            stdin: Data((passphrase + "\n").utf8),
-            timeout: 60
-        )
+        do {
+            _ = try await runner.runChecked(
+                try executable(),
+                arguments: arguments(profile: profile, command: ["unlock", "--ttl", ttl, "--no-pipe-warning"]),
+                stdin: Data((passphrase + "\n").utf8),
+                timeout: 60
+            )
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Legacy CLI prose may echo input; never return the underlying stdout/stderr.
+            throw VaultValueError.cli(code: "unlock_failed", exitCode: 1)
+        }
     }
 
     /// Run `symvault lock`, ending the session.
@@ -245,7 +249,8 @@ public struct VaultClient: Sendable {
         } catch { throw CLIRunnerError.invalidJSON(description: "invalid approval list response") }
     }
 
-    /// Decide exactly one request and validate the server outcome.
+    /// Record exactly one agent queue decision; this is not human presence
+    /// and never calls an `access` value operation or returns a value.
     public func approvalDecide(id: String, approve: Bool, profile: String? = nil) async throws -> VaultApprovalOutcome {
         guard Self.validApprovalID(id) else { throw CLIRunnerError.invalidJSON(description: "invalid approval request id: expected apr- followed by 12 lowercase hexadecimal characters") }
         let data = try await runner.runChecked(try executable(), arguments: arguments(profile: profile, command: ["approval", "decide", id, approve ? "--approve" : "--deny", "--output", "json"]), timeout: 30)

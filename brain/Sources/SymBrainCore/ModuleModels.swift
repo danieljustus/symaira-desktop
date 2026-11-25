@@ -270,13 +270,15 @@ public struct VaultEntrySummary: Decodable, Sendable, Identifiable, Equatable {
         case fieldCount = "field_count"
     }
 
-    /// A search hit carries the path only (design §6.8).
-    public init(path: String) {
+    /// A search hit carries the path only (design §6.8). Write receipts may
+    /// update structured metadata without re-reading a credential.
+    public init(path: String, type: String? = nil, fieldCount: Int? = nil,
+                usageHint: String? = nil, autoRotate: Bool? = nil) {
         self.path = path
-        self.type = nil
-        self.usageHint = nil
-        self.autoRotate = nil
-        self.fieldCount = nil
+        self.type = type
+        self.usageHint = usageHint
+        self.autoRotate = autoRotate
+        self.fieldCount = fieldCount
     }
 
     public var id: String { path }

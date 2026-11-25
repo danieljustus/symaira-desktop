@@ -7,13 +7,31 @@ extension CredentialsPage {
 
     var entriesSection: some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
-            if vm.isAwaitingValue { approvalWaiting }
+            if vm.isAwaitingValue && editor == nil { approvalWaiting }
+            if let receipt = vm.copyReceipt {
+                SymairaNotice(
+                    title: "Copied by Symaira Vault",
+                    message: "Copy \(receipt.copyID) expires at \(receipt.expiresAt.formatted(date: .omitted, time: .standard)).",
+                    tone: receipt.clearerStarted ? .positive : .neutral
+                )
+            }
             HStack(spacing: SymairaSpacing.medium) {
                 TextField("Search credentials", text: $vm.searchText)
                     .textFieldStyle(.symaira)
                     .onSubmit { Task { await vm.loadEntries() } }
                 Button("Search") { Task { await vm.loadEntries() } }
                     .symairaButtonStyle(.secondary)
+                if vm.valueControlsAvailable {
+                    let reason = vm.writeControlReason(.create)
+                    Button("Create Credential…") { vm.clearError(); editor = .create }
+                        .symairaButtonStyle(.primary)
+                        .disabled(reason != nil)
+                        .help(reason ?? "Add a new credential to Symaira Vault.")
+                        .accessibilityLabel(reason.map { "Create unavailable: \($0)" } ?? "Create Credential")
+                }
+            }
+            if vm.valueControlsAvailable, let reason = vm.writeControlReason(.create) {
+                Text(reason).symairaText(.caption)
             }
             if vm.isLoading && vm.entries.isEmpty {
                 SymairaPageState(state: SymairaPageLoadState<Void>.loading, loading: "Loading credentials…", retry: refresh) { _ in
@@ -24,7 +42,7 @@ extension CredentialsPage {
                     icon: .key,
                     title: vm.searchText.isEmpty ? "No Credentials" : "No Matching Credentials",
                     message: vm.searchText.isEmpty
-                        ? "The vault is empty. Import files on the Import section; creating a credential from here returns with slice D4."
+                        ? "Create a credential or import one from a file."
                         : "Nothing matches this search. Try part of the path instead."
                 )
             } else {
@@ -90,6 +108,14 @@ extension CredentialsPage {
                         fieldRow(field, path: detail.path)
                     }
                     HStack(spacing: SymairaSpacing.medium) {
+                        if vm.valueControlsAvailable {
+                            let reason = vm.writeControlReason(.set)
+                            Button("Edit…") { vm.hideValues(reason: "editor_opened"); vm.clearError(); editor = .edit(detail) }
+                                .symairaButtonStyle(.secondary)
+                                .disabled(reason != nil)
+                                .help(reason ?? "Edit this credential's text fields.")
+                                .accessibilityLabel(reason.map { "Edit unavailable: \($0)" } ?? "Edit Credential")
+                        }
                         Button("Delete…", role: .destructive) { deletePath = detail.path }
                             .symairaButtonStyle(.secondary)
                             .disabled(vm.isDeleting)
@@ -144,7 +170,7 @@ extension CredentialsPage {
                 Text(verbatim: field.name)
                     .symairaText(.secondary)
                     .frame(width: 100, alignment: .leading)
-                if let visible = vm.visibleValue, visible.field == field.name {
+                if let visible = vm.visibleReadValue, visible.field == field.name {
                     Text(verbatim: visible.text)
                         .symairaText(.monoSmall)
                         .textSelection(.disabled)

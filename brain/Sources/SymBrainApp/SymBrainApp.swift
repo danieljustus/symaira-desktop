@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import SymairaTheme
 import SymairaUpdateCheck
@@ -42,8 +43,15 @@ enum PreferenceKey {
     static let appearance = "symbrain_appearance"
 }
 
+final class BrainVaultAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        VaultPromptLifetime.application.applicationWillTerminate()
+    }
+}
+
 @main
 struct SymBrainApp: App {
+    @NSApplicationDelegateAdaptor(BrainVaultAppDelegate.self) private var vaultLifecycle
     @FocusedValue(\.brainDestination) private var destination
     @AppStorage(PreferenceKey.binaryPathOverride) private var binaryPathOverride = ""
     @AppStorage(PreferenceKey.appearance) private var appearance: SymairaAppearance = .system
@@ -68,6 +76,7 @@ struct SymBrainApp: App {
                     clientHolder.rebuild(binaryPathOverride: value)
                 }
                 .task { await checkForUpdatesOnLaunch() }
+                .task { await VaultCopyRecovery.application.recoverOnLaunch(using: VaultValueClient()) }
         }
         .symairaWorkspaceWindow()
         // The window may not shrink below the content minimum (#308, SHELL-4).

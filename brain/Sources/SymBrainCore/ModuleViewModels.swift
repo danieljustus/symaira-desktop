@@ -288,6 +288,14 @@ public enum VaultIntakePhase: Sendable, Equatable {
 /// the value surface may be shown.
 public protocol VaultAccessChecking: Sendable {
     func perform(profile: String?) async -> VaultValueAccess
+    func performWithPresence(profile: String?) async -> (decision: VaultValueAccess, presence: Bool)
+}
+
+public extension VaultAccessChecking {
+    func performWithPresence(profile: String?) async -> (decision: VaultValueAccess, presence: Bool) {
+        let decision = await perform(profile: profile)
+        return (decision, decision.status?.presenceConfigured == true)
+    }
 }
 
 extension VaultAccessHandshake: VaultAccessChecking {}
@@ -342,6 +350,11 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     @Published public private(set) var visibleValue: VaultValueVisibility?
     @Published public private(set) var remainingSeconds: Int?
     @Published public private(set) var isAwaitingValue = false
+    @Published public private(set) var copyReceipt: VaultCopyReceipt?
+    @Published public private(set) var presenceConfigured = false
+    @Published public private(set) var rateLimited = false
+    @Published public internal(set) var isWriting = false
+    @Published public internal(set) var clearIntent: VaultClearIntent?
     @Published public var entries: [VaultEntrySummary] = []
     @Published public var selectedPath: String?
     @Published public var detail: VaultEntryDetail?
@@ -377,9 +390,13 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     private let client: any VaultClientProtocol
     private let handshake: any VaultAccessChecking
     private let valueClient: any VaultValueOperating
-    private let valueLogger: any VaultValueLogging
-    /// Injected so the 30 s window and countdown are testable without sleeping.
-    private let valueClock: () -> Date
+    let writeClient: any VaultAccessWriting
+    private let copyClient: any VaultClipboardOperating
+    private let presenceClient: any VaultPresenceUnlocking
+    private let requestBudget: VaultRequestBudget
+    private let copyRecovery: VaultCopyRecovery
+    let valueLogger: any VaultValueLogging
+    private let valueClock: () -> ContinuousClock.Instant
     private let visibilityWindow: Double
     private let valueTickInterval: Double
     private let auditReader = AuditLogReader()
@@ -389,6 +406,9 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     private var valueGeneration = 0
     private var valueTask: Task<Void, Never>?
     private var valueClockTask: Task<Void, Never>?
+    private var budgetTask: Task<Void, Never>?
+    private var unlockTask: Task<Void, Never>?
+    private var mayDisplayValues = true
     /// D1's access generation. Every refresh, lock or update invalidates the
     /// ones before it, so an older handshake result can never republish an
     /// enabled value surface (review B4).
@@ -401,8 +421,13 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         handshake: any VaultAccessChecking = VaultAccessHandshake(),
         clipboardWriter: (@MainActor (String, Bool) -> Void)? = nil,
         valueClient: any VaultValueOperating = VaultValueClient(),
+        writeClient: any VaultAccessWriting = VaultValueClient(),
+        copyClient: any VaultClipboardOperating = VaultValueClient(),
+        presenceClient: any VaultPresenceUnlocking = VaultValueClient(),
+        requestBudget: VaultRequestBudget? = nil,
+        copyRecovery: VaultCopyRecovery? = nil,
         valueLogger: any VaultValueLogging = OSLogVaultValueLogger(),
-        valueClock: @escaping () -> Date = { Date() },
+        valueClock: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now },
         visibilityWindow: Double = 30,
         valueTickInterval: Double = 1
     ) {
@@ -412,6 +437,11 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             writeToPasteboard(value, concealed: concealed)
         }
         self.valueClient = valueClient
+        self.writeClient = writeClient
+        self.copyClient = copyClient
+        self.presenceClient = presenceClient
+        self.requestBudget = requestBudget ?? VaultRequestBudget(now: valueClock)
+        self.copyRecovery = copyRecovery ?? VaultCopyRecovery()
         self.valueLogger = valueLogger
         self.valueClock = valueClock
         self.visibilityWindow = visibilityWindow
@@ -430,6 +460,16 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     /// capability is advertised. Copy is advertised by a later CLI slice; it
     /// stays out of the UI until `capabilities.copy` is true.
     public func valueControlReason(_ operation: VaultValueOperation) -> String? {
+        valuePolicyReason(operation) ?? valueBusyReason
+    }
+
+    private var valueBusyReason: String? {
+        if isAwaitingValue { return "An approval is already pending." }
+        if isWriting { return "A credential change is in progress." }
+        return requestBudget.isFull ? VaultRequestBudget.limitReason : nil
+    }
+
+    private func valuePolicyReason(_ operation: VaultValueOperation) -> String? {
         switch valueAccess {
         case .checking:
             return "Checking Symaira Vault capabilities…"
@@ -483,8 +523,12 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         valueAccess = .checking
         accessGeneration &+= 1
         let accessRequest = accessGeneration
-        let decision = await handshake.perform(profile: nil)
-        if accessRequest == accessGeneration { valueAccess = decision }
+        presenceConfigured = false
+        let checked = await handshake.performWithPresence(profile: nil)
+        if accessRequest == accessGeneration {
+            valueAccess = checked.decision
+            presenceConfigured = checked.presence
+        }
 
         availability = await client.availability(profile: nil)
         await loadActivity()
@@ -512,9 +556,11 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         valueAccess = .checking
         accessGeneration &+= 1
         let accessRequest = accessGeneration
-        let decision = await handshake.perform(profile: nil)
+        presenceConfigured = false
+        let checked = await handshake.performWithPresence(profile: nil)
         guard accessRequest == accessGeneration else { return }
-        valueAccess = decision
+        valueAccess = checked.decision
+        presenceConfigured = checked.presence
     }
 
     /// Withdraws the value surface and ignores every handshake still in flight.
@@ -758,22 +804,52 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         brokerActivity = await auditReader.read(profile: nil, server: "vault", limit: 500)
     }
 
+    public var unlockReason: String? {
+        if isUnlocking || unlockTask != nil { return "An unlock is already in progress." }
+        if isLoading { return "Checking whether this vault supports system approval." }
+        if !presenceConfigured, passphrase.isEmpty { return "Enter the vault passphrase to unlock." }
+        return nil
+    }
+
+    public func startUnlock() {
+        guard unlockReason == nil else { return }
+        unlockTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.unlockTask = nil }
+            await self.unlock()
+        }
+    }
+
+    public func cancelUnlock() { unlockTask?.cancel(); passphrase = "" }
+
     public func unlock() async {
-        guard !passphrase.isEmpty else {
+        guard !isUnlocking, !isLoading, !Task.isCancelled else { return }
+        let usePresence = presenceConfigured
+        let input = usePresence ? "" : passphrase
+        passphrase = ""
+        guard usePresence || !input.isEmpty else {
             errorMessage = "Enter your vault passphrase to unlock."
             return
         }
+        let ttl = sessionTTL
         isUnlocking = true
         clearError()
-        defer { isUnlocking = false }
-
-        defer { passphrase = "" }
+        defer { isUnlocking = false; passphrase = "" }
         do {
-            try await client.unlock(passphrase: passphrase, ttl: sessionTTL, profile: nil)
-            statusMessage = "Vault unlocked for \(sessionTTL)."
+            if usePresence {
+                try await presenceClient.unlockPresence(ttl: ttl, profile: nil)
+            } else {
+                try await client.unlock(passphrase: input, ttl: ttl, profile: nil)
+            }
+            try Task.checkCancellation()
+            statusMessage = "Vault unlocked."
             await refresh()
+        } catch is CancellationError {
+            errorMessage = "Vault unlock cancelled."
         } catch {
-            report(error)
+            // No implicit second prompt and no CLI output in the UI.
+            errorMessage = "Symaira Vault could not unlock. Try again when you are ready."
+            errorDetail = nil
         }
     }
 
@@ -849,128 +925,169 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         copyToPasteboard(homebrewCommand, label: "Install command")
     }
 
-    // MARK: - D3 values
+    // MARK: - Approved value requests
 
-    /// Starts one approved reveal. The UI's Cancel calls `cancelValueRequest`,
-    /// which cancels this task; the suspended child is killed/reaped by the
-    /// shared spawn runner, not merely hidden from the UI.
-    public func requestReveal(path: String, field: String) {
-        guard let detail, detail.path == path, canUseValue(.reveal) else { return }
-        let version = detail.version
-        valueTask?.cancel()
-        valueTask = Task { @MainActor [weak self] in
-            await self?.requestValue(.reveal, path: path, field: field, version: version)
-        }
+    public func requestReveal(path: String, field: String, forEditing: Bool = false) {
+        guard let detail, detail.path == path,
+              detail.fields.contains(where: { $0.name == field && $0.revealable && $0.kind == "string" }) else { return }
+        _ = startValueRequest(.reveal, path: path, field: field, version: detail.version, forEditing: forEditing)
     }
 
-    /// One approval per code: this is the only entry that calls TOTP again.
-    /// The local countdown in `valueClockDidTick()` never calls the CLI.
     public func requestTotp(path: String) {
-        guard let detail, detail.path == path, canUseValue(.totp) else { return }
-        let version = detail.version
-        valueTask?.cancel()
-        valueTask = Task { @MainActor [weak self] in
-            await self?.requestValue(.totp, path: path, field: VaultValueClient.totpField, version: version)
-        }
+        guard let detail, detail.path == path else { return }
+        _ = startValueRequest(.totp, path: path, field: VaultValueClient.totpField, version: detail.version)
     }
 
-    /// Exposed for deterministic clock tests; the UI uses the request helpers.
+    public func requestCopy(path: String, field: String) {
+        guard let detail, detail.path == path,
+              detail.fields.contains(where: { $0.name == field && $0.revealable && $0.kind == "string" }) else { return }
+        _ = startValueRequest(.copy, path: path, field: field, version: detail.version)
+    }
+
+    public func revealedForEditing(_ field: String) -> String? {
+        guard let value = visibleValue, value.forEditing, value.field == field, valueClock() < value.expiresAt else { return nil }
+        return value.text
+    }
+
+    public var visibleReadValue: VaultValueVisibility? {
+        guard let value = visibleValue, !value.forEditing, valueClock() < value.expiresAt else { return nil }
+        return value
+    }
+
+    /// The OS approval sheet may take focus. Hide pixels immediately without
+    /// cancelling a pending approval just because the sheet is now key.
+    public func setValuePresentationActive(_ active: Bool) {
+        mayDisplayValues = active
+        if !active { clearVisibleValue(reason: "window_inactive") }
+    }
+
     public func requestValue(
         _ operation: VaultValueOperation, path: String, field: String, version: String
     ) async {
-        guard canUseValue(operation) else { return }
+        guard !Task.isCancelled,
+              let task = startValueRequest(operation, path: path, field: field, version: version) else { return }
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    @discardableResult
+    private func startValueRequest(
+        _ operation: VaultValueOperation, path: String, field: String, version: String, forEditing: Bool = false
+    ) -> Task<Void, Never>? {
+        guard availability == .ready, valuePolicyReason(operation) == nil, !isAwaitingValue, !isWriting else { return nil }
+        guard requestBudget.admit() else { updateBudgetFeedback(); return nil }
+        updateBudgetFeedback()
         clearVisibleValue(reason: "superseded")
+        // Linearize ownership before giving an old task a chance to finish.
+        // Cancel → start can interleave with a suspended old task's defer.
         valueGeneration &+= 1
         let token = valueGeneration
         isAwaitingValue = true
         clearError()
         valueLogger.record(.requested(operation.rawValue))
-        defer { if token == valueGeneration { valueTask = nil; isAwaitingValue = false } }
+        let task = Task { @MainActor [weak self] in
+            await self?.performValueRequest(operation, path: path, field: field, version: version,
+                                            forEditing: forEditing, token: token)
+            return ()
+        }
+        valueTask = task
+        return task
+    }
 
+    private func performValueRequest(
+        _ operation: VaultValueOperation, path: String, field: String, version: String, forEditing: Bool, token: Int
+    ) async {
+        defer { if token == valueGeneration { valueTask = nil; isAwaitingValue = false } }
         do {
-            let released: VaultReleasedValue
-            switch operation {
-            case .reveal:
-                released = try await valueClient.reveal(
-                    path: path, field: field, version: version, profile: nil
-                )
-            case .totp:
-                released = try await valueClient.totp(path: path, version: version, profile: nil)
-            }
-            guard !Task.isCancelled, token == valueGeneration, availability == .ready,
-                  canUseValue(operation), released.path == path, released.field == field,
-                  released.version == version else {
-                valueLogger.record(.hidden("stale_request"))
+            try Task.checkCancellation()
+            if operation == .copy {
+                let receipt = try await copyClient.copy(path: path, field: field, version: version, profile: nil)
+                // A successful copy is already external state, even if its UI
+                // became stale. Keep only the receipt ID for guarded recovery.
+                copyRecovery.record(receipt, using: copyClient)
+                guard token == valueGeneration, !Task.isCancelled else { return }
+                copyReceipt = receipt
+                valueLogger.record(.released(operation.rawValue))
                 return
             }
-            let issued = valueClock()
-            let expiry = VaultValueVisibility.deadline(
-                now: issued, visibilityWindow: visibilityWindow,
-                period: released.period, remaining: released.remaining
-            )
-            visibleValue = VaultValueVisibility(
-                kind: operation == .reveal ? .revealed : .totp,
-                field: field, text: released.text, issuedAt: issued, expiresAt: expiry,
-                period: released.period, remaining: released.remaining
-            )
-            remainingSeconds = visibleValue?.remainingSeconds(at: issued)
+            let released = operation == .reveal
+                ? try await valueClient.reveal(path: path, field: field, version: version, profile: nil)
+                : try await valueClient.totp(path: path, version: version, profile: nil)
+            guard !Task.isCancelled, token == valueGeneration, availability == .ready, mayDisplayValues,
+                  valuePolicyReason(operation) == nil, released.path == path, released.field == field,
+                  released.version == version else { return }
+            let now = valueClock()
+            let deadline = VaultValueVisibility.deadline(now: now, visibilityWindow: visibilityWindow,
+                                                           period: released.period, remaining: released.remaining)
+            guard now < deadline else { return }
+            visibleValue = VaultValueVisibility(kind: operation == .reveal ? .revealed : .totp,
+                                                field: field, text: released.text, expiresAt: deadline, forEditing: forEditing)
+            remainingSeconds = visibleValue?.remainingSeconds(at: now)
             valueLogger.record(.released(operation.rawValue))
             startValueClock(token: token)
         } catch is CancellationError {
+            guard token == valueGeneration else { return }
             statusMessage = "Vault approval request cancelled."
             valueLogger.record(.hidden("cancelled"))
-        } catch let error as VaultValueError {
-            valueLogger.record(.failed(error.code))
-            if case .bindingRejected = error {
-                // A failed loaded-code check discards the answer and disables
-                // the value surface for this refresh; there is no retry.
-                valueAccess = .disabled(.binaryBindingFailed)
-                hideValues(reason: "identity_rejected")
-                errorMessage = VaultValueAccessBlocker.binaryBindingFailed.reason
-                errorDetail = nil
-            } else {
-                errorMessage = "Symaira Vault could not release the value."
-                errorDetail = error.code
-            }
         } catch {
-            // Unknown errors are never rendered with their description: a
-            // third-party error could contain subprocess output.
-            valueLogger.record(.failed("unknown_error"))
-            errorMessage = "Symaira Vault could not release the value."
-            errorDetail = nil
+            guard token == valueGeneration, !Task.isCancelled else { return }
+            reportAccessFailure(error, fallback: "Symaira Vault could not release the value.")
         }
     }
 
-    /// Cancels the request and ends the child through the spawn runner.
+    func reportAccessFailure(_ error: any Error, fallback: String) {
+        let failure = error as? VaultValueError
+        let code = failure?.code ?? "unknown_error"
+        valueLogger.record(.failed(code))
+        errorDetail = nil
+        if failure == .bindingRejected {
+            valueAccess = .disabled(.binaryBindingFailed)
+            hideValues(reason: "identity_rejected")
+            errorMessage = VaultValueAccessBlocker.binaryBindingFailed.reason
+        } else if code == "entry_changed" {
+            errorMessage = "This credential changed. Reopen it to review the latest fields before trying again."
+        } else {
+            errorMessage = fallback
+            errorDetail = code
+        }
+    }
+
+    private func updateBudgetFeedback() {
+        budgetTask?.cancel()
+        rateLimited = requestBudget.isFull
+        guard let deadline = requestBudget.nextAdmission else { return }
+        let delay = max(.zero, valueClock().duration(to: deadline))
+        budgetTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            self?.rateLimited = self?.requestBudget.isFull == true
+        }
+    }
+
     public func cancelValueRequest() {
-        valueTask?.cancel()
         hideValues(reason: "cancelled")
         statusMessage = "Vault approval request cancelled."
     }
 
-    /// Hides the value on expiry, inactive window, scene-phase change or lock.
     public func hideValues(reason: String = "manual") {
         valueGeneration &+= 1
         valueTask?.cancel()
         valueTask = nil
+        isAwaitingValue = false
         clearVisibleValue(reason: reason)
     }
 
-    /// Called by the VM's own clock and directly by clock tests.
     public func valueClockDidTick() {
         guard let visible = visibleValue else { return }
         let now = valueClock()
-        if visible.isExpired(at: now) {
-            hideValues(reason: "expired")
-            return
+        if now >= visible.expiresAt {
+            clearVisibleValue(reason: "expired")
+        } else {
+            remainingSeconds = visible.remainingSeconds(at: now)
         }
-        remainingSeconds = visible.remainingSeconds(at: now)
     }
 
     private func clearVisibleValue(reason: String) {
         visibleValue = nil
         remainingSeconds = nil
-        isAwaitingValue = false
         valueClockTask?.cancel()
         valueClockTask = nil
         valueLogger.record(.hidden(reason))
@@ -979,11 +1096,10 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     private func startValueClock(token: Int) {
         valueClockTask?.cancel()
         valueClockTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            while token == self.valueGeneration, !Task.isCancelled,
+            while let self, token == self.valueGeneration, !Task.isCancelled,
                   let expiry = self.visibleValue?.expiresAt {
-                let delay = min(self.valueTickInterval, max(0.05, expiry.timeIntervalSince(self.valueClock())))
-                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                let delay = max(.zero, min(.seconds(self.valueTickInterval), self.valueClock().duration(to: expiry)))
+                do { try await Task.sleep(for: delay) } catch { return }
                 guard token == self.valueGeneration, !Task.isCancelled else { return }
                 self.valueClockDidTick()
             }

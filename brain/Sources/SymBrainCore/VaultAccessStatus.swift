@@ -59,6 +59,7 @@ public struct VaultAccessStatus: Sendable, Equatable {
     public let capabilities: Set<VaultAccessCapability>
     /// The §4.4.6 hardening state name; informational, never a gate.
     public let hardeningState: String?
+    public var presenceConfigured: Bool = false
 }
 
 /// Why a status document could not be read at all.
@@ -87,14 +88,18 @@ public extension VaultAccessStatus {
         }
 
         let (method, available) = Self.approval(from: root["approval"])
-
+        let keychain = root["keychain"] as? [String: Any]
+        let slots = keychain?["presence_slots"] as? NSNumber
+        let presenceConfigured = keychain?["passphrase_presence"] as? String == "migrated"
+            && slots.map { CFGetTypeID($0) != CFBooleanGetTypeID() && [1, 2].contains($0.doubleValue) } == true
         return VaultAccessStatus(
             schemaVersion: schema,
             valueGate: valueGate,
             approvalMethod: method,
             approvalAvailable: available,
             capabilities: capabilities(from: root["capabilities"]),
-            hardeningState: root["hardening_state"] as? String
+            hardeningState: root["hardening_state"] as? String,
+            presenceConfigured: presenceConfigured
         )
     }
 

@@ -9,7 +9,7 @@ extension CredentialsPage {
     var requestsSection: some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
             HStack {
-                Text("Agents on request-only profiles ask here before they read or write a credential.")
+                Text("These decisions are recorded for agents. They cannot reveal or copy credential values. Human presence is verified only by the system approval sheet.")
                     .symairaText(.secondary)
                 Spacer()
                 Button("Reload Requests") { Task { await vm.loadApprovals() } }
@@ -82,7 +82,7 @@ extension CredentialsPage {
                     .keyboardShortcut(.cancelAction)
                 Button("Deny Request", role: .destructive) { Task { await vm.decideReviewedApproval(approve: false) } }
                     .symairaButtonStyle(.secondary)
-                Button(request.write ? "Allow Write" : "Allow Read") {
+                Button(request.write ? "Record Write Approval" : "Record Read Approval") {
                     Task { await vm.decideReviewedApproval(approve: true) }
                 }
                 .symairaButtonStyle(.primary)

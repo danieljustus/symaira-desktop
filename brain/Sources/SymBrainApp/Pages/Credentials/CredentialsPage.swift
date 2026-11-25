@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 import SymairaTheme
 import SymBrainCore
 
-/// Credentials: the metadata of the secrets in Symaira Vault.
+/// Credentials: the metadata of the secrets in Symaira Vault, plus D3's
+/// approved one-time reveal/TOTP display.
 ///
 /// Screen card — Destination: Credentials (6 of 7). Job: find a credential and
 /// confirm its structure; primary action Delete Credential, while Create stays
@@ -10,8 +12,9 @@ import SymBrainCore
 /// `access status` for the value-surface decision, `list` and path-scoped
 /// `search` for the entries, `access fields` for one entry's names and kinds
 /// (never a value), `delete` for removal, plus approvals and intake. Values
-/// themselves (reveal, copy, one-time codes) arrive with slices D3/D4, so every
-/// field row is masked and no control is offered that could read one. States:
+/// themselves (reveal and one-time codes) are released by D3 behind the D1
+/// gate, shown for a bounded window and hidden on inactive window/scene/lock.
+/// States:
 /// connecting, symvault not installed, locked, error with retry, no entries /
 /// no match, value surface refused with the "Update Symaira Vault" notice.
 /// Density: sortable table with a detail column. Platform: macOS workspace.
@@ -35,6 +38,7 @@ struct CredentialsPage: View {
     @State var deleteTask: Task<Void, Never>?
     @State var entrySort = [KeyPathComparator(\VaultEntrySummary.path)]
     @FocusState private var passphraseFocused: Bool
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         SymairaPage(
@@ -66,6 +70,17 @@ struct CredentialsPage: View {
         }
         .task { await vm.refresh() }
         .pageRefresh(refresh)
+        // D3: every loss of focus hides the value, including a scene-phase
+        // change and a lock (the VM hides on lock itself).
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { vm.hideValues(reason: "scene_phase") }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            vm.hideValues(reason: "window_inactive")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            vm.hideValues(reason: "app_inactive")
+        }
         .confirmationDialog(
             "Delete \(deletePath ?? "")?",
             isPresented: Binding(get: { deletePath != nil }, set: { if !$0 { deletePath = nil } }),

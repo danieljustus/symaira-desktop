@@ -7,6 +7,7 @@ extension CredentialsPage {
 
     var entriesSection: some View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
+            if vm.isAwaitingValue { approvalWaiting }
             HStack(spacing: SymairaSpacing.medium) {
                 TextField("Search credentials", text: $vm.searchText)
                     .textFieldStyle(.symaira)
@@ -86,7 +87,7 @@ extension CredentialsPage {
                     DetailRow(label: "Fields", value: "\(detail.fieldCount)")
                     SymairaFormDivider()
                     ForEach(detail.sortedFields) { field in
-                        fieldRow(field)
+                        fieldRow(field, path: detail.path)
                     }
                     HStack(spacing: SymairaSpacing.medium) {
                         Button("Delete…", role: .destructive) { deletePath = detail.path }
@@ -134,21 +135,31 @@ extension CredentialsPage {
         vm.entries.first { $0.path == path }
     }
 
-    /// One field row: the name, the kind and a masked placeholder.
-    ///
-    /// D2 models carry no value and no length, so a row cannot show more than
-    /// this until the approved reveal of D3 lands.
-    private func fieldRow(_ field: VaultFieldDescriptor) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: SymairaSpacing.small) {
-            Text(verbatim: field.name)
-                .symairaText(.secondary)
-                .frame(width: 100, alignment: .leading)
-            Text(verbatim: String(repeating: "•", count: 12))
-                .accessibilityLabel("Hidden value")
-                .symairaText(.monoSmall)
-                .foregroundStyle(SymairaTokens.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(verbatim: field.kind).symairaText(.caption)
+    /// One field row: the name, the kind and a masked placeholder. D3 adds an
+    /// explicit reveal/TOTP control behind the D1 gate; the released value is
+    /// shown here only inside the bounded display window (§7.4 D3).
+    private func fieldRow(_ field: VaultFieldDescriptor, path: String) -> some View {
+        VStack(alignment: .leading, spacing: SymairaSpacing.xSmall) {
+            HStack(alignment: .firstTextBaseline, spacing: SymairaSpacing.small) {
+                Text(verbatim: field.name)
+                    .symairaText(.secondary)
+                    .frame(width: 100, alignment: .leading)
+                if let visible = vm.visibleValue, visible.field == field.name {
+                    Text(verbatim: visible.text)
+                        .symairaText(.monoSmall)
+                        .textSelection(.disabled)
+                        .accessibilityLabel(field.kind == "totp" ? "TOTP code" : "Revealed value")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(verbatim: String(repeating: "•", count: 12))
+                        .accessibilityLabel("Hidden value")
+                        .symairaText(.monoSmall)
+                        .foregroundStyle(SymairaTokens.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(verbatim: field.kind).symairaText(.caption)
+            }
+            valueControls(field, path: path)
         }
     }
 }

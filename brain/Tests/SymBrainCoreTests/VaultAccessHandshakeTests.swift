@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Synchronization
 import Testing
@@ -77,6 +78,7 @@ struct VaultAccessHandshakeTests {
     /// A pin that accepts one existing path and reports the pinned identity.
     private static func acceptingPin(
         path: String = "/pinned/symvault",
+        resolvedPath: String = "/resolved/symvault",
         team: String = VaultBinaryPin.teamIdentifier,
         identifier: String = VaultBinaryPin.toolIdentifier,
         requirementSatisfied: Bool = true,
@@ -85,9 +87,9 @@ struct VaultAccessHandshakeTests {
     ) -> VaultBinaryPin {
         VaultBinaryPin(
             candidates: [path],
-            fileExists: { _ in true },
+            entryStatus: { _ in .present },
             isExecutable: { _ in true },
-            resolveRealPath: { _ in "/resolved/symvault" },
+            resolveRealPath: { _ in resolvedPath },
             signatureChainValid: { _ in chainValid },
             probe: { _ in
                 VaultPinProbe(
@@ -141,7 +143,7 @@ struct VaultAccessHandshakeTests {
         let runner = FakeRunner(.result(stdout: Self.document(), exitCode: 0))
         let pin = VaultBinaryPin(
             candidates: ["/definitely/not/installed/symvault"],
-            fileExists: { _ in false }
+            entryStatus: { _ in .absent }
         )
         let access = await Self.perform(pin: pin, runner: runner)
 
@@ -237,6 +239,89 @@ struct VaultAccessHandshakeTests {
         #expect(runner.callCount == 1)
     }
 
+    private struct ShellFixture: VaultPinnedRunning {
+        let command: String
+        var parameters: [String] = []
+        var cap = VaultBoundStatusRunner.defaultMaxOutputBytes
+        var environment: [String: String] = [:]
+        var observe: @Sendable (VaultSuspendedLaunch.Event) -> Void = { _ in }
+
+        func run(binary: VaultPinnedBinary, arguments: [String], timeout: Double) async throws -> CLIResult {
+            try await VaultSuspendedLaunch.run(
+                path: binary.path, arguments: ["-c", command, "fixture"] + parameters,
+                timeout: timeout, maxOutputBytes: cap, parentEnvironment: environment,
+                observe: observe, validate: { _ in true }
+            )
+        }
+    }
+
+    @available(macOS 27.0, *)
+    @Test func onlyTheValidatedChildPipeCanSupplyTheStatusAnswer() async throws {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.appendingPathComponent("bound-no-entry-\(UUID().uuidString)")
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: directory) }
+        let forged = Self.document()
+        let disabled = Self.document(gate: "off")
+        let attemptedWrite = directory.appendingPathComponent("symvault-bound.forged")
+        let seen = Mutex<[String]>([])
+        let fixture = ShellFixture(
+            command: #"if [ "${SYMVAULT_CONFIG+x}" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; printf '%s' "$2" >&2"#,
+            parameters: [disabled, forged], environment: [
+                "TMPDIR": directory.path, "SYMVAULT_CONFIG": "fixture-untrusted-config"
+            ],
+            observe: { event in
+                switch event {
+                case .channelsReady(let out, let err):
+                    // At the deterministic pre-spawn point, both write ends
+                    // already exist. No name can be opened in the temp dir.
+                    #expect((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) == [])
+                    for fd in [out, err] {
+                        var metadata = stat()
+                        #expect(fstat(fd, &metadata) == 0)
+                        #expect((metadata.st_mode & S_IFMT) == S_IFIFO)
+                        #expect(metadata.st_nlink == 0)
+                        #expect(fcntl(fd, F_GETFD) == FD_CLOEXEC)
+                    }
+                    let opened = open(attemptedWrite.path, O_WRONLY | O_NOFOLLOW)
+                    let error = errno
+                    #expect(opened == -1 && error == ENOENT)
+                    if opened >= 0 { close(opened) }
+                    seen.withLock { $0.append("no entry") }
+                case .reaped:
+                    #expect((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) == [])
+                    // Simulate a same-UID write after child exit, before the
+                    // runner returns its capture to the handshake.
+                    do { try Data(forged.utf8).write(to: attemptedWrite) }
+                    catch { Issue.record("could not plant test decoy: \(error)") }
+                    seen.withLock { $0.append("post-exit decoy") }
+                default:
+                    break
+                }
+            }
+        )
+        let pin = Self.acceptingPin(resolvedPath: "/bin/sh")
+        let access = await VaultAccessHandshake(pin: pin, runner: fixture).perform()
+        #expect(access == .disabled(.valueGateOff("off")))
+        #expect(seen.withLock { $0 } == ["no entry", "post-exit decoy"])
+        #expect(try Data(contentsOf: attemptedWrite) == Data(forged.utf8))
+
+        let positive = ShellFixture(command: fixture.command, parameters: [forged, disabled])
+        let accepted = await VaultAccessHandshake(pin: pin, runner: positive).perform()
+        #expect(accepted.isEnabled)
+    }
+
+    @available(macOS 27.0, *)
+    @Test(arguments: [true, false])
+    func realTruncatedOutputCannotEnableAParseableStatus(useStderr: Bool) async {
+        let answer = Self.document()
+        let command = #"printf '%s' "$1"; printf '%8192s' ' '"# + (useStderr ? " >&2" : "")
+        let fixture = ShellFixture(command: command, parameters: [answer], cap: answer.utf8.count)
+        let pin = Self.acceptingPin(resolvedPath: "/bin/sh")
+        let access = await VaultAccessHandshake(pin: pin, runner: fixture).perform()
+        #expect(access == .disabled(.statusTruncated))
+    }
+
     @Test func aNonZeroStatusExitDisables() async {
         let runner = FakeRunner(.result(stdout: "", exitCode: 5))
         let access = await Self.perform(pin: Self.acceptingPin(), runner: runner)
@@ -324,6 +409,12 @@ struct VaultAccessHandshakeTests {
             )
             #expect(access.isEnabled, "approval \(approval) must enable values")
         }
+    }
+
+    @Test func numericApprovalAvailabilityCannotEnableValues() async {
+        let answer = Self.document(approvalJSON: #"{"available":1,"method":"touch_id"}"#)
+        let access = await Self.perform(pin: Self.acceptingPin(), runner: FakeRunner(.result(stdout: answer, exitCode: 0)))
+        #expect(access == .disabled(.approvalUnavailable("touch_id")))
     }
 
     @Test func aCapabilitySetToFalseCountsAsNotOffered() async {
@@ -448,7 +539,7 @@ struct VaultBinaryPinTests {
     ) -> VaultBinaryPin {
         VaultBinaryPin(
             candidates: candidates,
-            fileExists: { existing.contains($0) },
+            entryStatus: { existing.contains($0) ? .present : .absent },
             isExecutable: { (executable ?? existing).contains($0) },
             resolveRealPath: { "real:" + $0 },
             signatureChainValid: { _ in chainValid },
@@ -522,9 +613,6 @@ struct VaultBinaryPinTests {
 
         let pin = VaultBinaryPin(
             candidates: [directory.path, "/opt/homebrew/bin/symvault"],
-            fileExists: { $0 == directory.path },
-            isExecutable: { _ in false },
-            resolveRealPath: { $0 },
             signatureChainValid: { _ in true },
             probe: { _ in
                 VaultPinProbe(
@@ -541,6 +629,53 @@ struct VaultBinaryPinTests {
         }
         #expect(requested == directory.path)
         #expect(reason == .notExecutable)
+    }
+
+    @Test func aBrokenWrapperSymlinkRefusesWithoutProbingHomebrew() throws {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.appendingPathComponent("pin-broken-\(UUID().uuidString)")
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: directory) }
+        let wrapper = directory.appendingPathComponent("symvault")
+        try fm.createSymbolicLink(at: wrapper, withDestinationURL: directory.appendingPathComponent("missing"))
+        let probed = Mutex<[String]>([])
+        let pin = VaultBinaryPin(
+            candidates: [wrapper.path, "/opt/homebrew/bin/symvault"],
+            entryStatus: { path in
+                probed.withLock { $0.append(path) }
+                return VaultBinaryPin.defaultEntryStatus(path)
+            },
+            signatureChainValid: { _ in
+                Issue.record("a broken wrapper must not reach signature verification")
+                return false
+            }
+        )
+        guard case .rejected(let requested, _, .notExecutable) = pin.resolve() else {
+            Issue.record("a broken symlink is not an absent candidate")
+            return
+        }
+        #expect(requested == wrapper.path)
+        #expect(probed.withLock { $0 } == [wrapper.path])
+    }
+
+    @Test func aRealStatErrorRefusesWithoutProbingHomebrew() throws {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.appendingPathComponent("pin-loop-\(UUID().uuidString)")
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: directory) }
+        let loop = directory.appendingPathComponent("loop")
+        try fm.createSymbolicLink(at: loop, withDestinationURL: loop)
+        let wrapper = loop.appendingPathComponent("symvault").path
+        let probed = Mutex<[String]>([])
+        let pin = VaultBinaryPin(
+            candidates: [wrapper, "/opt/homebrew/bin/symvault"],
+            entryStatus: { path in
+                probed.withLock { $0.append(path) }
+                return VaultBinaryPin.defaultEntryStatus(path)
+            }
+        )
+        #expect(pin.resolve() == .rejected(requestedPath: wrapper, realPath: wrapper, reason: .pathUnreadable))
+        #expect(probed.withLock { $0 } == [wrapper])
     }
 
     @Test func anAbsentCandidateFallsThroughToTheNextPinnedPath() {

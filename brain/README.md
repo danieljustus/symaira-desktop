@@ -73,6 +73,23 @@ each through its own profile, each seeing only what that profile exposes.
   brokers (Memory, Vault, Skills) driven through their own CLIs; the core
   product remains the CLI/MCP gateway.
 
+### macOS credential capability check
+
+The Credentials screen enables value capabilities only after a five-second
+suspended-spawn check of the pinned `symvault`. The parent owns and exclusively
+waits for/reaps that child, so its PID cannot be reused while a validation
+result is still eligible for acceptance. This is why D1/D2 can use a PID-based
+Security guest lookup without an audit token. A late result is discarded;
+code that also reaps these children would invalidate this design.
+
+The check requires macOS 27's atomically close-on-exec anonymous pipes. On
+older macOS versions it leaves the value gate closed rather than using a
+pathname or briefly inheritable descriptor; metadata operations do not depend
+on this check. This is a value-free status boundary, not the authorization
+path for future value release: the dynamic signature requirement pins Team,
+identifier and Apple anchor, but the static cdhash is not a kernel proof of
+the mapped build.
+
 ### symbrain vs. the guard layer
 
 Both sit between a harness and its tool servers, but answer a

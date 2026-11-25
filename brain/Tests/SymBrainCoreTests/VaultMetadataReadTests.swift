@@ -232,7 +232,7 @@ struct VaultMetadataReadTests {
     @Test func aRejectedBinaryThrowsAndIsNotRetried() async {
         let pin = VaultBinaryPin(
             candidates: ["/pinned/symvault"],
-            fileExists: { _ in true },
+            entryStatus: { _ in .present },
             isExecutable: { _ in true },
             resolveRealPath: { _ in "/resolved/symvault" },
             signatureChainValid: { _ in true },

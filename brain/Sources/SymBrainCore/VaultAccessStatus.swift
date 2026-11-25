@@ -20,6 +20,7 @@
 // value.
 
 #if os(macOS)
+import CoreFoundation
 import Foundation
 
 /// One capability `symvault access status` must advertise before the app
@@ -116,11 +117,17 @@ public extension VaultAccessStatus {
             guard let method = object["method"] as? String else {
                 return ("unavailable", false)
             }
-            let explicit = object["available"] as? Bool == true
-            return (method, explicit && valueApprovalMethods.contains(method))
+            return (method, isJSONTrue(object["available"]) && valueApprovalMethods.contains(method))
         default:
             return ("unavailable", false)
         }
+    }
+
+    /// JSONSerialization represents booleans and numbers as NSNumber; Swift's
+    /// Bool cast alone also admits numeric 1 on Darwin.
+    private static func isJSONTrue(_ raw: Any?) -> Bool {
+        guard let number = raw as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue
     }
 
     /// Reads a capability object (`{"fields": true, …}`) or the array form
@@ -150,6 +157,8 @@ public enum VaultBinaryRejection: Equatable, Sendable {
     /// §7.4 D1: only a genuinely absent candidate may advance to the next
     /// pinned path, so this refuses instead of falling through.
     case notExecutable
+    /// A filesystem error prevented the first candidate from being inspected.
+    case pathUnreadable
     /// The code identity (`cdhash`) of the candidate could not be read, so the
     /// running process could not be bound to what was validated.
     case identityUnreadable
@@ -163,6 +172,8 @@ public enum VaultBinaryRejection: Equatable, Sendable {
             return "its code signature does not satisfy the pinned requirement"
         case .notExecutable:
             return "it is present but not an executable file"
+        case .pathUnreadable:
+            return "its filesystem entry could not be inspected"
         case .identityUnreadable:
             return "its code identity could not be read"
         case .wrongTeam(let actual):

@@ -14,9 +14,17 @@
 // (secure directory + valid signature chain) and a `SecStaticCode` requirement.
 
 #if os(macOS)
+import Darwin
 import Foundation
 import Security
 import SymairaToolKit
+
+/// Whether the candidate itself exists without following its final symlink.
+public enum VaultCandidateEntry: Sendable {
+    case present
+    case absent
+    case unreadable
+}
 
 /// A binary that passed the pin.
 public struct VaultPinnedBinary: Sendable, Equatable {
@@ -104,7 +112,7 @@ public struct VaultBinaryPin: Sendable {
     public let identifier: String
 
     private let isExecutable: @Sendable (String) -> Bool
-    private let fileExists: @Sendable (String) -> Bool
+    private let entryStatus: @Sendable (String) -> VaultCandidateEntry
     private let resolveRealPath: @Sendable (String) -> String
     private let signatureChainValid: @Sendable (String) -> Bool
     private let probe: @Sendable (String) -> VaultPinProbe
@@ -113,7 +121,7 @@ public struct VaultBinaryPin: Sendable {
         candidates: [String] = VaultBinaryPin.pinnedCandidates,
         team: String = VaultBinaryPin.teamIdentifier,
         identifier: String = VaultBinaryPin.toolIdentifier,
-        fileExists: @escaping @Sendable (String) -> Bool = VaultBinaryPin.defaultFileExists,
+        entryStatus: @escaping @Sendable (String) -> VaultCandidateEntry = VaultBinaryPin.defaultEntryStatus,
         isExecutable: @escaping @Sendable (String) -> Bool = VaultBinaryPin.defaultIsExecutable,
         resolveRealPath: @escaping @Sendable (String) -> String = VaultBinaryPin.defaultRealPath,
         signatureChainValid: @escaping @Sendable (String) -> Bool = VaultBinaryPin.defaultSignatureChainValid,
@@ -122,7 +130,7 @@ public struct VaultBinaryPin: Sendable {
         self.candidates = candidates
         self.team = team
         self.identifier = identifier
-        self.fileExists = fileExists
+        self.entryStatus = entryStatus
         self.isExecutable = isExecutable
         self.resolveRealPath = resolveRealPath
         self.signatureChainValid = signatureChainValid
@@ -138,7 +146,15 @@ public struct VaultBinaryPin: Sendable {
     /// a genuinely absent candidate advances to the next pinned path. A refusal
     /// is final for this resolution.
     public func resolve() -> VaultBinaryResolution {
-        for candidate in candidates where fileExists(candidate) {
+        for candidate in candidates {
+            switch entryStatus(candidate) {
+            case .absent:
+                continue
+            case .unreadable:
+                return .rejected(requestedPath: candidate, realPath: candidate, reason: .pathUnreadable)
+            case .present:
+                break
+            }
             guard isExecutable(candidate) else {
                 return .rejected(
                     requestedPath: candidate,
@@ -190,12 +206,18 @@ public struct VaultBinaryPin: Sendable {
 
     // MARK: - Default probes
 
-    public static let defaultFileExists: @Sendable (String) -> Bool = { path in
-        FileManager.default.fileExists(atPath: path)
+    public static let defaultEntryStatus: @Sendable (String) -> VaultCandidateEntry = { path in
+        var metadata = stat()
+        if lstat(path, &metadata) == 0 { return .present }
+        let code = errno
+        return code == ENOENT || code == ENOTDIR ? .absent : .unreadable
     }
 
     public static let defaultIsExecutable: @Sendable (String) -> Bool = { path in
-        FileManager.default.isExecutableFile(atPath: path)
+        var metadata = stat()
+        return stat(path, &metadata) == 0
+            && (metadata.st_mode & S_IFMT) == S_IFREG
+            && FileManager.default.isExecutableFile(atPath: path)
     }
 
     public static let defaultRealPath: @Sendable (String) -> String = { path in

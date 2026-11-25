@@ -351,8 +351,6 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     @Published public var isLoadingApprovals = false
     @Published public private(set) var isDecidingApproval = false
 
-    @Published public var generatedPassword = ""
-    @Published public var isGenerating = false
     @Published public var intakeFiles: [URL] = []
     @Published public var intakePreview: VaultIntakeResponse?
     @Published public var intakeDrafts: [VaultIntakeReviewDraft] = []

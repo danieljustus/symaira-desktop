@@ -57,40 +57,21 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
     /// Resolve with Vault itself, using the same fixed environment and loaded
     /// code validation as copy. Do not recreate its XDG/profile rules in Swift.
     public func resolveClipboardTarget(profile rawProfile: String?) async throws -> VaultClipboardTarget {
-        let profile = rawProfile?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let path: String
-        if let profile, !profile.isEmpty {
-            // `doctor` can fall back if a requested profile is invalid. The
-            // profile-aware, non-fixing config validation refuses instead.
-            let result = try await run(command: ["config", "validate", "--json"], profile: profile,
-                                       timeout: VaultAccessHandshake.statusTimeout)
-            let config = try Self.decode(result, as: TargetConfigWire.self) { wire in
-                guard result.exitCode == 0, wire.valid, wire.path.hasPrefix("/"),
-                      (wire.path as NSString).lastPathComponent == "config.yaml" else {
-                    throw VaultValueError.invalidResponse
-                }
-                return wire.path
-            }
-            path = (config as NSString).deletingLastPathComponent
-        } else {
-            // With neither profile nor overrides (the bound runner supplies no
-            // inherited selection variables), doctor reports the same default
-            // `resolve_vault` selects; no explicit-profile fallback is possible.
-            let result = try await run(command: ["doctor", "--quick", "--no-network", "--only", "vault.initialized", "--json"],
-                                       profile: nil, timeout: VaultAccessHandshake.statusTimeout)
-            path = try Self.decode(result, as: TargetDoctorWire.self) { wire in
-                guard result.exitCode == 0, wire.schema == "1.0",
-                      wire.results.contains(where: { $0.id == "vault.initialized" && $0.status == "ok" }) else {
-                    throw VaultValueError.invalidResponse
-                }
-                return wire.vaultDirectory
-            }
+        let trimmed = rawProfile?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let profile = trimmed.flatMap { $0.isEmpty ? nil : $0 }
+        // Auth status shares access copy's resolver, fails on a bad explicit
+        // profile, and reports the path without an unlock or keyring round trip.
+        let result = try await run(command: ["auth", "status", "--json"], profile: profile,
+                                   timeout: VaultAccessHandshake.statusTimeout)
+        let path = try Self.decode(result, as: TargetStatusWire.self) { wire in
+            guard result.exitCode == 0 else { throw VaultValueError.invalidResponse }
+            return wire.vault
         }
         let selected = VaultClipboardTarget(vaultPath: path, profile: profile)
         guard selected.isValid else { throw VaultValueError.invalidResponse }
         // Do not carry symlink aliases that can be retargeted after dispatch.
         let resolved = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
-        return VaultClipboardTarget(vaultPath: resolved, profile: profile.flatMap { $0.isEmpty ? nil : $0 })
+        return VaultClipboardTarget(vaultPath: resolved, profile: profile)
     }
 
     public func copy(path: String, field: String, version: String, target: VaultClipboardTarget,
@@ -233,15 +214,7 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
         return try validate(wire)
     }
 
-    private struct TargetConfigWire: Decodable {
-        let path: String, valid: Bool
-    }
-
-    private struct TargetDoctorWire: Decodable {
-        struct Check: Decodable { let id: String, status: String }
-        let schema: String, vaultDirectory: String, results: [Check]
-        enum CodingKeys: String, CodingKey { case schema = "schema_version", vaultDirectory = "vault_dir", results }
-    }
+    private struct TargetStatusWire: Decodable { let vault: String }
 
     private struct CopyWire: Decodable {
         let schema: Int, path: String, field: String, version: String, copyID: String

@@ -56,9 +56,9 @@ while IFS= read -r path || [ -n "$path" ]; do
       brain=true; native=true; gui=true
       continue ;;
     # A5a-2: SymBrainCore and its tests moved into the Desktop root. Changes to
-    # those sources, the Desktop app sources (which host the Credentials page)
-    # or the XcodeGen manifest must run the Core gui job again.
-    Sources/SymBrainCore/* | Tests/SymBrainCoreTests/* | Sources/SymDeskApp/* | project.yml)
+    # those sources, their tests or the XcodeGen manifest must run the Core gui
+    # job again. Other Desktop sources stay with Desktop CI.
+    Sources/SymBrainCore/* | Tests/SymBrainCoreTests/* | project.yml)
       gui=true
       continue ;;
     # The root Cargo workspace holds Brain's crates next to Desktop's (plan P6):

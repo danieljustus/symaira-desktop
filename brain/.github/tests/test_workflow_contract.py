@@ -90,7 +90,7 @@ class BrainWorkflowContract(unittest.TestCase):
 
     def test_required_jobs_exist_under_their_proposed_names(self) -> None:
         names = {job_name(body) for body in jobs((WORKFLOWS / "brain-ci.yml").read_text()).values()}
-        for required in ("Brain build-test", "Brain stdio-hygiene", "Brain rust-audit", "Brain gui"):
+        for required in ("Brain build-test", "Brain stdio-hygiene", "Brain rust-audit", "Brain Core (Desktop)"):
             self.assertIn(required, names)
 
     def test_brain_jobs_stay_on_hosted_runners(self) -> None:

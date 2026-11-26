@@ -29,6 +29,7 @@ final class CredentialsAreaShellTests: XCTestCase {
         XCTAssertEqual(DeskArea.credentials.icon, .productVault)
         XCTAssertEqual(DeskArea.storageKey, "desk.area")
         XCTAssertEqual(CredentialsPreferenceKey.areaMode, "credentials.areaMode")
+        XCTAssertEqual(CredentialsAreaMode.allCases.map(\.title), ["Automatic", "Always Show", "Hide"])
         XCTAssertEqual(CredentialsAreaMode.stored(in: makeDefaults()), .automatic)
     }
 
@@ -117,5 +118,11 @@ final class CredentialsAreaShellTests: XCTestCase {
                 .compactMap { $0 as? URL } ?? []
             XCTAssertFalse(files.contains { $0.pathExtension == "swift" }, old)
         }
+        // General settings is always available: a user without symvault can
+        // still show the area and read the install hint from the page.
+        let settings = try String(
+            contentsOf: root.appending(path: "Sources/SymDeskApp/UI/DeskSettingsView.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(settings.contains("Show Credentials Area"))
     }
 }

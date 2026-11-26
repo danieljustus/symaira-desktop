@@ -12,6 +12,14 @@ enum CredentialsAreaMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var title: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .on: "Always Show"
+        case .off: "Hide"
+        }
+    }
+
     static func stored(in defaults: UserDefaults = .standard) -> CredentialsAreaMode {
         defaults.string(forKey: CredentialsPreferenceKey.areaMode)
             .flatMap(CredentialsAreaMode.init(rawValue:)) ?? .automatic

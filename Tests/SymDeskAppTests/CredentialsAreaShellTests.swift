@@ -109,9 +109,13 @@ final class CredentialsAreaShellTests: XCTestCase {
             XCTAssertTrue(
                 FileManager.default.fileExists(atPath: home.appending(path: name).path), name)
         }
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: root.appending(path: "brain/Sources/SymBrainApp").path))
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: root.appending(path: "brain/Sources/SymBrainMobile").path))
+        // `git rm` removes the files but can leave empty directories behind;
+        // what matters is that no app Swift source is left there to be built.
+        for old in ["brain/Sources/SymBrainApp", "brain/Sources/SymBrainMobile"] {
+            let dir = root.appending(path: old)
+            let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?
+                .compactMap { $0 as? URL } ?? []
+            XCTAssertFalse(files.contains { $0.pathExtension == "swift" }, old)
+        }
     }
 }

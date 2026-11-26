@@ -148,8 +148,16 @@ final class AgentBoundaryTests: XCTestCase {
     func testWorkspaceCodeNeverNamesTheAgentsClientOrProbe() throws {
         for file in try workspaceFiles() {
             let text = try String(contentsOf: file, encoding: .utf8)
+            // D1-D8 made the app scene own the credential lifecycle, so
+            // SymDeskApp.swift imports the shared core for VaultPromptLifetime
+            // and VaultCopyRecovery. That is a host duty, not Agents state:
+            // keep every other Agents-internal token forbidden there.
+            var tokens = Self.agentInternals
+            if relativePath(file) == "SymDeskApp.swift" {
+                tokens.removeAll { $0 == "SymBrainCore" }
+            }
             XCTAssertEqual(
-                Self.hits(of: Self.agentInternals, in: text), [],
+                Self.hits(of: tokens, in: text), [],
                 "\(relativePath(file)) depends on Agents internals")
         }
     }

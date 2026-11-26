@@ -11,6 +11,17 @@ use support::{run, scratch, unified};
 
 const AGENTS_SHORT: &str = "Agent context and tools: profiles, skills, memory, harnesses, guard and the MCP gateway (formerly symbrain)";
 
+/// Mirror of `symdesk_cli::help_cli::rebrand`: program name renamed, the
+/// per-vault `.symdesk` directory and the `symdesk-base` format kept.
+fn rebrand(text: &str) -> String {
+    text.replace(".symdesk", "\u{0}d")
+        .replace("symdesk-base", "\u{0}b")
+        .replace("SymDesk", "Symaira")
+        .replace("symdesk", "symaira")
+        .replace("\u{0}b", "symdesk-base")
+        .replace("\u{0}d", ".symdesk")
+}
+
 #[test]
 fn root_help_is_recorded_usage_with_program_name_and_agents_group() {
     let root = scratch("help");
@@ -20,7 +31,7 @@ fn root_help_is_recorded_usage_with_program_name_and_agents_group() {
         serde_json::from_value(frozen["help"].clone()).unwrap();
     let mut usage = frozen["help"][""].as_str().unwrap().to_owned();
     cli_additions::apply(&mut help, &mut usage, cli_additions::declared()).unwrap();
-    let expected = usage.replace("symdesk", "symaira").replace(
+    let expected = rebrand(&usage).replace(
         "Additional Commands:\n",
         &format!(
             "Agent Commands:\n  {:<11} {AGENTS_SHORT}\n\nAdditional Commands:\n",
@@ -45,6 +56,11 @@ fn root_help_is_recorded_usage_with_program_name_and_agents_group() {
     assert!(text.contains(AGENTS_SHORT), "{text}");
     assert!(text.contains("agents"), "{text}");
     assert!(topic.stderr.is_empty());
+
+    let serve = run(&root, &unified(), &["help", "serve"]);
+    let text = String::from_utf8(serve.stdout).unwrap();
+    assert!(text.contains("Symaira API"), "{text}");
+    assert!(!text.contains("SymDesk"), "{text}");
 }
 
 #[test]

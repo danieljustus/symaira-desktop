@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def fake_binary(directory: Path, name: str, version: str) -> Path:
     path = directory / name
     # Like the real symdesk, the script answers under the name it was invoked as.
-    path.write_text(f"#!/bin/sh\necho \"$(basename \"$0\") {version}\"\n")
+    # Brain prints toolchain and platform lines after the name line.
+    path.write_text(f"#!/bin/sh\necho \"$(basename \"$0\") {version}\"\necho \"  rust    1.98\"\n")
     path.chmod(0o755)
     return path
 

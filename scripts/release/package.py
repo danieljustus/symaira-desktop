@@ -147,7 +147,10 @@ def verify_archive(path: Path, version: str, run: bool) -> list[str]:
                     tar.extractall(tmp)  # noqa: S202 - members validated above
                 for name in BINARIES + tuple(LINKS):
                     out = subprocess.run([os.path.join(tmp, name), "version"], capture_output=True, text=True, timeout=60)
-                    got = out.stdout.strip()
+                    # Only the first line names the program; `symbrain version`
+                    # adds toolchain and platform lines after it.
+                    lines = out.stdout.strip().splitlines()
+                    got = lines[0].strip() if lines else ""
                     if out.returncode != 0 or got != f"{name} {version}":
                         errors.append(f"{stem}: `{name} version` -> exit {out.returncode} {got!r}, want '{name} {version}'")
     return errors
@@ -301,10 +304,10 @@ def render_formula(version: str, checksums: Path) -> str:
             "  end\n\n"
             '  conflicts_with "danieljustus/tap/symroom", because: "both install the symroom binary"\n\n'
             "  test do\n"
-            '    assert_equal "symaira #{version}", shell_output("#{bin}/symaira version").strip\n'
-            '    assert_equal "symdesk #{version}", shell_output("#{bin}/symdesk version").strip\n'
-            '    assert_equal "symbrain #{version}", shell_output("#{bin}/symbrain version").strip\n'
-            '    assert_equal "symroom #{version}", shell_output("#{bin}/symroom version").strip\n'
+            '    assert_equal "symaira #{version}", shell_output("#{bin}/symaira version").lines.first.strip\n'
+            '    assert_equal "symdesk #{version}", shell_output("#{bin}/symdesk version").lines.first.strip\n'
+            '    assert_equal "symbrain #{version}", shell_output("#{bin}/symbrain version").lines.first.strip\n'
+            '    assert_equal "symroom #{version}", shell_output("#{bin}/symroom version").lines.first.strip\n'
             "  end\n"
             "end\n")
 

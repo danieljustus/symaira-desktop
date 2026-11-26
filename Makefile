@@ -160,7 +160,7 @@ cobra-parse-cli-differential:
 	$(CARGO) test -p symdesk-cli --test cobra_parse --locked
 
 command-tree-cli-differential:
-	$(CARGO) test -p symdesk-cli --bin symdesk cobra:: --locked
+	$(CARGO) test -p symdesk-cli --lib cobra:: --locked
 
 .PHONY: duplicates-cli-differential
 .PHONY: cli-errors-differential

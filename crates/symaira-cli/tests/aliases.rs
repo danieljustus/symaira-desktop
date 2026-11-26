@@ -20,7 +20,7 @@ fn each_alias_emits_exactly_one_deprecation_line_on_stderr() {
         ("symroom", vec!["version"], "\"symaira room\""),
     ] {
         let binary = alias(&root, name);
-        let args: Vec<&str> = args.iter().copied().collect();
+        let args: Vec<&str> = args.to_vec();
         let output = run(&root, &binary, &args);
         assert_eq!(
             output.stderr,

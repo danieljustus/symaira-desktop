@@ -444,11 +444,55 @@ struct VaultDesktopAccessTests {
         #expect(state["legacyWarning"] as? Bool == !secondAdvertises)
     }
 
+    @MainActor @Test func staleStoreAppendsAndRecordsWithoutDroppingAnotherAttempt() throws {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("copy-state.json")
+        let first = VaultCopyRecovery(file: file)
+        let second = VaultCopyRecovery(file: file)
+        let a = try first.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget)
+        let b = try second.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget)
+        let tokens = try Self.state(file).1.compactMap { $0["recoveryToken"] as? String }
+        let keptBoth = tokens == [a.token, b.token].compactMap { $0 }
+        #expect(keptBoth, "Starting a copy from a stale store must keep both attempts")
+
+        let receipt = VaultCopyReceipt(copyID: Self.copyID, expiresAt: Date(), clearerStarted: true)
+        let unused = VaultValueClient(pin: VaultValueReleaseTests.acceptingPin(), runner: Runner([]))
+        first.record(receipt, attemptID: a.id, using: unused)
+        let rows = try Self.state(file).1
+        #expect(rows.count == 2 && rows.first?["copyID"] as? String == Self.copyID)
+        let keptB = rows.last?["recoveryToken"] as? String == b.token
+        #expect(keptB, "Writing a receipt from a stale store must keep the newer attempt")
+    }
+
+    @MainActor @Test func settlementAfterAnotherStoreAddsKeepsTheNewAttempt() async throws {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("copy-state.json")
+        let first = VaultCopyRecovery(file: file)
+        let a = try #require(first.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget).token)
+        let recovering = VaultCopyRecovery(file: file)
+        let adding = VaultCopyRecovery(file: file)
+        let b = Mutex<String?>(nil)
+        let runner = Runner([RecoveryResult.cleared.reply(echoing: a)]) {
+            let token = try await adding.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget).token
+            b.withLock { $0 = token }
+        }
+        let pin = VaultValueReleaseTests.acceptingPin()
+        await recovering.recoverOnLaunch(using: VaultValueClient(pin: pin, runner: runner),
+                                          handshake: VaultAccessHandshake(pin: pin, runner: Runner([Self.status(Self.features)])))
+        let rows = try Self.state(file).1
+        let newToken = try #require(b.withLock { $0 })
+        let keptB = rows.count == 1 && rows.first?["recoveryToken"] as? String == newToken
+        #expect(keptB, "A settlement must delete only the queried attempt even if another process has appended")
+    }
+
     @MainActor @Test func fullCopyQueueKeepsEveryOlderHandle() throws {
         let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("copy-state.json")
         let recovery = VaultCopyRecovery(file: file)
+        let stale = VaultCopyRecovery(file: file)
         for _ in 0..<8 {
             _ = try recovery.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget)
             recovery.finishCopy()
@@ -456,7 +500,7 @@ struct VaultDesktopAccessTests {
         #expect(try Self.state(file).1.count == 8)
         let before = try Data(contentsOf: file)
         do {
-            _ = try recovery.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget)
+            _ = try stale.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget)
             Issue.record("A full recovery store must refuse rather than evict")
         } catch {
             #expect((error as? VaultValueError)?.code == "copy_recovery_queue_full")
@@ -520,6 +564,54 @@ struct VaultDesktopAccessTests {
         #expect(recoveryRunner.targetCalls.isEmpty && statusRunner.targetCalls.isEmpty)
         #expect(try Self.state(file).1.isEmpty)
         #expect(!relaunched.hasUnconfirmedCopy)
+    }
+
+    @MainActor @Test func symlinkedVaultUsesSameSessionPathForUnlockCopyAndRecovery() async throws {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let real = directory.appendingPathComponent("physical-vault")
+        let alias = directory.appendingPathComponent("vault-alias")
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: real)
+        let aliasPath = alias.path
+        let profile = "team"
+        let scope = ["--color", "never", "--vault", aliasPath, "--profile", profile]
+        let session = Mutex<String?>(nil)
+        let pin = VaultValueReleaseTests.acceptingPin()
+        let receipt = Self.result("""
+        {"schema_version":1,"path":"\(Self.path)","field":"password","version":"\(Self.version)","ttl":30,"copy_id":"\(Self.copyID)","expires_at":1800000030,"clearer":true}
+        """)
+        let runner = Runner([.commandResult { args in
+            #expect(Array(args.prefix(scope.count)) == scope)
+            session.withLock { $0 = args[3] }
+            return CLIResult(stdout: Data(), stderr: Data(), exitCode: 0, isTruncated: false)
+        }, .commandResult { args in
+            let sameSession = args.count > 3 && session.withLock { $0 == args[3] }
+            #expect(sameSession, "Copy must use the session string established by unlock, not a realpath")
+            guard sameSession, case .result(let response) = receipt else {
+                return RecoveryResult.errorResult("vault_locked", 4, "")
+            }
+            return response
+        }], targetReply: Self.targetResult(aliasPath))
+        let client = VaultValueClient(pin: pin, runner: runner)
+        _ = try await client.run(command: ["unlock", "--ttl", "15m", "--no-pipe-warning"],
+                                 profile: profile, vaultPath: aliasPath)
+        let target = try await client.resolveClipboardTarget(profile: profile)
+        #expect(target == VaultClipboardTarget(vaultPath: aliasPath, profile: profile))
+        let file = directory.appendingPathComponent("copy-state.json")
+        let first = VaultCopyRecovery(file: file)
+        let token = try #require(first.beginCopy(supportsRecoveryToken: true, target: target).token)
+        let savedTarget = try Self.state(file).1.first?["target"] as? [String: String]
+        #expect(savedTarget?["vaultPath"] == aliasPath && savedTarget?["profile"] == profile)
+        _ = try await client.copy(path: Self.path, field: "password", version: Self.version, target: target, recoveryToken: token)
+        // Simulate loss of the receipt. Recovery must use the persisted alias, not re-resolve it.
+        let recoveryRunner = Runner([RecoveryResult.cleared.reply(echoing: token)])
+        let relaunched = VaultCopyRecovery(file: file)
+        let handshake = VaultAccessHandshake(pin: pin, runner: Runner([Self.status(Self.features)]))
+        await relaunched.recoverOnLaunch(using: VaultValueClient(pin: pin, runner: recoveryRunner), handshake: handshake)
+        let sameScope = recoveryRunner.calls.map { Array($0.arguments.prefix(scope.count)) } == [scope]
+        #expect(sameScope)
+        #expect(try Self.state(file).1.isEmpty)
     }
 
     @MainActor @Test func malformedTargetRefusesBeforeAnyCopyOrMarker() async {

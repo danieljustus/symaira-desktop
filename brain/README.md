@@ -99,13 +99,17 @@ are opened close-on-exec and unlinked before the child starts. This is not a
 fallback for releasing credential values.
 
 The clipboard value and detached clearer belong to `symvault`. Before copy,
-the app resolves the vault through the bound CLI and privately saves the
-absolute vault path, explicit profile (if supplied), and dispatch time. If
+the app privately saves the absolute session path reported by bound
+`auth status --json`, the explicit profile (if supplied), and dispatch time.
+It preserves the reported path verbatim, including symlinks, because Vault
+uses that path string as its unlock-session key. If
 bound `access status --json` advertises `clipboard_recovery_token`, the marker
 also contains a new random token. A valid receipt replaces only that attempt's
 token with its copy ID. The app keeps up to eight unsettled attempts, oldest
-first. A full queue refuses new copies instead of evicting an older handle;
-relaunch lets Vault settle eligible entries.
+first. Each writer takes an exclusive lock on a stable sibling lock file,
+reloads the store, and atomically replaces only the affected row in the
+resulting document. A full queue refuses new copies instead of evicting an
+older handle; relaunch lets Vault settle eligible entries.
 
 On launch, the app queries each stored target with explicit `--vault` (and
 `--profile` if recorded). It uses the exact ID or token, never Vault's latest
@@ -115,6 +119,10 @@ that entry. A token `copy_not_found` is final only if the query began at least
 margin, 30-second TTL). Within the same boot, both wall age and elapsed uptime
 must cross the window, so a forward clock change or repeated rapid relaunches
 cannot turn an early miss into a settlement.
+This is a bounded policy: a child that survives app force-stop and publishes
+after 100 seconds can still outlive recovery on an earlier miss. Repointing
+a saved symlink can also make the original ledger unreachable through that
+session path; the exact selector never falls back to the newest record.
 
 The app warns when recovery is unavailable, including unsupported tokens,
 I/O errors and legacy markers without a usable selector or target. It keeps

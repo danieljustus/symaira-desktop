@@ -60,7 +60,8 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
         let trimmed = rawProfile?.trimmingCharacters(in: .whitespacesAndNewlines)
         let profile = trimmed.flatMap { $0.isEmpty ? nil : $0 }
         // Auth status shares access copy's resolver, fails on a bad explicit
-        // profile, and reports the path without an unlock or keyring round trip.
+        // profile, and reports the session path without requesting an unlock.
+        // The CLI's normal startup hooks still apply.
         let result = try await run(command: ["auth", "status", "--json"], profile: profile,
                                    timeout: VaultAccessHandshake.statusTimeout)
         let path = try Self.decode(result, as: TargetStatusWire.self) { wire in
@@ -69,9 +70,8 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
         }
         let selected = VaultClipboardTarget(vaultPath: path, profile: profile)
         guard selected.isValid else { throw VaultValueError.invalidResponse }
-        // Do not carry symlink aliases that can be retargeted after dispatch.
-        let resolved = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
-        return VaultClipboardTarget(vaultPath: resolved, profile: profile)
+        // Vault keys the unlock session by this string, not by its realpath.
+        return selected
     }
 
     public func copy(path: String, field: String, version: String, target: VaultClipboardTarget,

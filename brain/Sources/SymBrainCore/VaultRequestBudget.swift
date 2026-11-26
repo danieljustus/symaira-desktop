@@ -65,9 +65,54 @@ public final class VaultCopyRecovery: ObservableObject {
         }
     }
 
-    private struct Stored: Codable {
+    private struct Stored: Codable, Equatable {
         var pending: [Pending] = []
         var legacyWarning = false
+    }
+
+    @MainActor
+    private final class Store {
+        private let file: URL?
+        private var memory: Stored
+
+        init(file: URL? = nil, legacyID: String? = nil) {
+            self.file = file
+            self.memory = Stored(legacyWarning: legacyID != nil)
+        }
+
+        // Only this transaction can change the queue. Never hold the lock
+        // across a CLI call or await. Lock the stable sibling, not the inode
+        // replaced by rename, and keep it after closing the descriptor.
+        func update<T>(_ change: (inout Stored) throws -> T) throws -> T {
+            guard let file else {
+                var next = memory
+                let result = try change(&next)
+                memory = next
+                return result
+            }
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let lockPath = file.appendingPathExtension("lock").path
+            let fd = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, mode_t(0o600))
+            guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+            defer { _ = close(fd) }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+                  info.st_uid == geteuid() else { throw CocoaError(.fileWriteUnknown) }
+            while flock(fd, LOCK_EX) != 0 {
+                guard errno == EINTR else { throw CocoaError(.fileWriteUnknown) }
+            }
+
+            let latest: Stored
+            do {
+                latest = try VaultCopyRecovery.load(file)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                latest = memory // Initial legacy warning, only if the file is absent.
+            }
+            var next = latest
+            let result = try change(&next)
+            if next != latest { try VaultCopyRecovery.savePrivately(JSONEncoder().encode(next), to: file) }
+            return result
+        }
     }
 
     // Fix 1/2 state has no vault target. Even a valid-looking old selector is
@@ -86,59 +131,44 @@ public final class VaultCopyRecovery: ObservableObject {
     }
 
     @Published public private(set) var hasUnconfirmedCopy: Bool
-    private let save: (Stored) throws -> Void
+    private let store: Store
     private let wallNow: () -> Date
     private let uptimeNow: () -> TimeInterval
     private let bootSession: UUID?
-    private let loadFailed: Bool
-    private let launchAttempts: [Pending]
-    private var stored: Stored
-    private var copying = false
+    private let launchState: Stored?
+    private var activeAttempt: Pending?
     private var recoveredOnLaunch = false
 
     public convenience init() { self.init(wallNow: { Date() }) }
 
     convenience init(wallNow: @escaping () -> Date) {
-        self.init(stored: Stored(), loadFailed: false, wallNow: wallNow, uptimeNow: { 0 }, bootSession: nil) { _ in }
+        self.init(store: Store(), wallNow: wallNow, uptimeNow: { 0 }, bootSession: nil)
     }
 
     convenience init(file: URL, legacyID: String? = nil, wallNow: @escaping () -> Date = { Date() },
                      uptimeNow: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                      bootSession: UUID? = VaultCopyRecovery.systemBootSession) {
-        let loaded: Stored
-        let failed: Bool
-        do {
-            loaded = try Self.load(file)
-            failed = false
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            loaded = Stored(legacyWarning: legacyID != nil)
-            failed = false
-        } catch {
-            loaded = Stored()
-            failed = true
-        }
-        self.init(stored: loaded, loadFailed: failed, wallNow: wallNow, uptimeNow: uptimeNow, bootSession: bootSession) { state in
-            try Self.savePrivately(JSONEncoder().encode(state), to: file)
-        }
+        self.init(store: Store(file: file, legacyID: legacyID), wallNow: wallNow, uptimeNow: uptimeNow, bootSession: bootSession)
     }
 
-    private init(stored: Stored, loadFailed: Bool, wallNow: @escaping () -> Date, uptimeNow: @escaping () -> TimeInterval,
-                 bootSession: UUID?, save: @escaping (Stored) throws -> Void) {
-        self.stored = stored
-        self.loadFailed = loadFailed
-        self.launchAttempts = stored.pending
-        self.hasUnconfirmedCopy = loadFailed || stored.legacyWarning || stored.pending.contains { !$0.hasSelector }
+    private init(store: Store, wallNow: @escaping () -> Date, uptimeNow: @escaping () -> TimeInterval,
+                 bootSession: UUID?) {
+        self.store = store
+        let launch = try? store.update { $0 }
+        self.launchState = launch
+        self.hasUnconfirmedCopy = launch.map { $0.legacyWarning || $0.pending.contains { !$0.hasSelector } } ?? true
         self.wallNow = wallNow
         self.uptimeNow = uptimeNow
         self.bootSession = bootSession
-        self.save = save
     }
 
     private static func load(_ file: URL) throws -> Stored {
         let data = try Data(contentsOf: file)
         let decoder = JSONDecoder()
         if let state = try? decoder.decode(Stored.self, from: data) {
+            let tokens = state.pending.compactMap(\.recoveryToken)
             guard state.pending.count <= pendingLimit, state.pending.allSatisfy(\.isValid),
+                  Set(tokens).count == tokens.count,
                   Set(state.pending.map(\.id)).count == state.pending.count else { throw CocoaError(.fileReadCorruptFile) }
             return state
         }
@@ -151,10 +181,10 @@ public final class VaultCopyRecovery: ObservableObject {
                                 handshake: VaultAccessHandshake = VaultAccessHandshake()) async {
         guard !recoveredOnLaunch else { return }
         recoveredOnLaunch = true
-        var couldNotRecover = loadFailed || stored.legacyWarning
+        guard let launchState else { return }
+        var couldNotRecover = launchState.legacyWarning
         var support: [VaultClipboardTarget: Bool] = [:]
-        for attempt in launchAttempts {
-            guard stored.pending.contains(attempt) else { continue }
+        for attempt in launchState.pending {
             if Task.isCancelled {
                 couldNotRecover = true
                 break
@@ -177,8 +207,8 @@ public final class VaultCopyRecovery: ObservableObject {
                 } catch {
                     couldNotRecover = true
                 }
-            } else if attempt.copyID != nil {
-                if !(await clearReceipt(attempt, using: client)) { couldNotRecover = true }
+            } else if let copyID = attempt.copyID {
+                if !(await clearReceipt(copyID, settling: attempt, using: client)) { couldNotRecover = true }
             } else {
                 // No exact query is possible for an interrupted older CLI.
                 // Retain a durable aggregate warning without tying up slots.
@@ -198,44 +228,60 @@ public final class VaultCopyRecovery: ObservableObject {
     }
 
     func beginCopy(supportsRecoveryToken: Bool, target: VaultClipboardTarget) throws -> (id: UUID, token: String?) {
-        guard !copying else { throw VaultValueError.cli(code: "copy_in_progress", exitCode: 1) }
-        guard !loadFailed, target.isValid else { throw VaultValueError.cli(code: "copy_recovery_unavailable", exitCode: 1) }
-        guard stored.pending.count < Self.pendingLimit else { throw VaultValueError.cli(code: "copy_recovery_queue_full", exitCode: 1) }
+        guard activeAttempt == nil else { throw VaultValueError.cli(code: "copy_in_progress", exitCode: 1) }
+        guard target.isValid else { throw VaultValueError.cli(code: "copy_recovery_unavailable", exitCode: 1) }
         do {
-            let token = supportsRecoveryToken ? try Self.makeRecoveryToken() : nil
-            let attempt = Pending(id: UUID(), inFlightAt: wallNow(), uptimeAtDispatch: uptimeNow(),
-                                  bootSession: bootSession, target: target, recoveryToken: token)
-            var next = stored
-            next.pending.append(attempt)
-            try save(next)
-            stored = next
-            copying = true
-            return (attempt.id, token)
+            let attempt = try store.update { state in
+                guard state.pending.count < Self.pendingLimit else {
+                    throw VaultValueError.cli(code: "copy_recovery_queue_full", exitCode: 1)
+                }
+                let token = supportsRecoveryToken ? try Self.makeRecoveryToken() : nil
+                if let token, state.pending.contains(where: { $0.recoveryToken == token }) {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                let attempt = Pending(id: UUID(), inFlightAt: wallNow(), uptimeAtDispatch: uptimeNow(),
+                                      bootSession: bootSession, target: target, recoveryToken: token)
+                state.pending.append(attempt)
+                return attempt
+            }
+            activeAttempt = attempt
+            return (attempt.id, attempt.recoveryToken)
+        } catch let error as VaultValueError {
+            throw error
         } catch {
             throw VaultValueError.cli(code: "copy_recovery_unavailable", exitCode: 1)
         }
     }
 
-    func finishCopy() { copying = false }
+    func finishCopy() { activeAttempt = nil }
 
     func record(_ receipt: VaultCopyReceipt, attemptID: UUID, using client: any VaultClipboardOperating) {
-        guard VaultValueClient.validCopyID(receipt.copyID),
-              let index = stored.pending.firstIndex(where: { $0.id == attemptID }) else { return }
-        var next = stored
-        next.pending[index].copyID = receipt.copyID
-        next.pending[index].recoveryToken = nil
-        next.legacyWarning = false
-        let attempt = next.pending[index]
-        // Failed writes leave the old token on disk. In this process we still
-        // know the exact ID and can arrange its usual fallback at the deadline.
-        try? save(next)
-        stored = next
+        guard VaultValueClient.validCopyID(receipt.copyID), let original = activeAttempt,
+              original.id == attemptID else { return }
+        var updated = original
+        updated.copyID = receipt.copyID
+        updated.recoveryToken = nil
+        let attempt: Pending
+        do {
+            let replaced = try store.update { state in
+                guard let index = state.pending.firstIndex(of: original) else { return false }
+                state.pending[index] = updated
+                state.legacyWarning = false
+                return true
+            }
+            guard replaced else { return } // Already settled; never resurrect a row.
+            attempt = updated
+        } catch {
+            // A failed write leaves the old marker; the exact receipt can
+            // still be used for a fallback, then settle that unchanged row.
+            attempt = original
+        }
         if !receipt.clearerStarted {
             let delay = fallbackDelay(for: receipt)
             Task { @MainActor [weak self] in
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                guard let self, stored.pending.contains(attempt) else { return }
-                _ = await clearReceipt(attempt, using: client)
+                guard let self else { return }
+                _ = await clearReceipt(receipt.copyID, settling: attempt, using: client)
             }
         }
     }
@@ -244,8 +290,7 @@ public final class VaultCopyRecovery: ObservableObject {
         min(Double(VaultValueClient.copyTTLSeconds), max(0, receipt.expiresAt.timeIntervalSince(wallNow())))
     }
 
-    private func clearReceipt(_ attempt: Pending, using client: any VaultClipboardOperating) async -> Bool {
-        guard let copyID = attempt.copyID else { return false }
+    private func clearReceipt(_ copyID: String, settling attempt: Pending, using client: any VaultClipboardOperating) async -> Bool {
         do {
             _ = try await client.clipboardClear(copyID: copyID, target: attempt.target)
         } catch VaultValueError.cli(code: "copy_not_found", exitCode: 2) {
@@ -258,12 +303,13 @@ public final class VaultCopyRecovery: ObservableObject {
     }
 
     private func settle(_ attempt: Pending, legacyWarning: Bool = false) {
-        guard let index = stored.pending.firstIndex(of: attempt) else { return }
-        var next = stored
-        next.pending.remove(at: index)
-        next.legacyWarning = next.legacyWarning || legacyWarning
-        // One exact outcome updates one row. On write error, replay is safe.
-        if (try? save(next)) != nil { stored = next }
+        // Compare the full row, including its exact selector. If another
+        // process already replaced or removed it, do not touch the new state.
+        try? store.update { state in
+            guard let index = state.pending.firstIndex(of: attempt) else { return }
+            state.pending.remove(at: index)
+            state.legacyWarning = state.legacyWarning || legacyWarning
+        }
     }
 
     private static let systemBootSession: UUID? = {
@@ -284,7 +330,6 @@ public final class VaultCopyRecovery: ObservableObject {
     }
 
     private static func savePrivately(_ data: Data, to file: URL) throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // mkostemp creates a mode-0600, close-on-exec sibling. Flush it before
         // an atomic rename so force-stop cannot leave partial recovery state.
         var template = file.appendingPathExtension("XXXXXX").path.utf8CString

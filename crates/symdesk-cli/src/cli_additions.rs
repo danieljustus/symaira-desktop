@@ -23,6 +23,11 @@ pub struct Addition {
     pub group: String,
     pub short: String,
     pub help: Help,
+    /// Create this command group when the recorded document has no such
+    /// heading. Used only by the `symaira` additions layer; a missing heading
+    /// remains an error for every ordinary addition.
+    #[serde(default)]
+    pub new_group: bool,
 }
 
 /// How `symdesk help <path>` answers for the added command.
@@ -57,6 +62,10 @@ pub struct FlagAddition {
 struct File {
     schema_version: u32,
     additions: Vec<Addition>,
+    /// Additions shown only by the unified `symaira` binary. The legacy
+    /// `symdesk` test binary keeps the frozen + base-additions bytes.
+    #[serde(default)]
+    symaira: Vec<Addition>,
     #[serde(default)]
     flags: Vec<FlagAddition>,
 }
@@ -120,9 +129,10 @@ fn parse_file(json: &str) -> Result<File, String> {
             file.schema_version
         ));
     }
-    for (index, addition) in file.additions.iter().enumerate() {
+    for (index, addition) in file.additions.iter().chain(file.symaira.iter()).enumerate() {
         addition.check()?;
-        if file.additions[..index]
+        let all: Vec<&Addition> = file.additions.iter().chain(file.symaira.iter()).collect();
+        if all[..index]
             .iter()
             .any(|other| other.parent == addition.parent && other.name == addition.name)
         {
@@ -145,6 +155,11 @@ pub fn parse(json: &str) -> Result<Vec<Addition>, String> {
     parse_file(json).map(|file| file.additions)
 }
 
+/// The additions shown only by the unified binary, from the same reviewed file.
+pub fn parse_symaira(json: &str) -> Result<Vec<Addition>, String> {
+    parse_file(json).map(|file| file.symaira)
+}
+
 /// The declared flag additions of a document in the format of
 /// `assets/cli-additions.json`.
 pub fn parse_flags(json: &str) -> Result<Vec<FlagAddition>, String> {
@@ -165,6 +180,30 @@ pub fn declared() -> &'static [Addition] {
     static DECLARED: std::sync::OnceLock<Vec<Addition>> = std::sync::OnceLock::new();
     DECLARED.get_or_init(|| {
         parse(include_str!("../assets/cli-additions.json")).expect("assets/cli-additions.json")
+    })
+}
+
+/// Additions declared for the unified binary only.
+pub fn declared_symaira() -> &'static [Addition] {
+    static DECLARED: std::sync::OnceLock<Vec<Addition>> = std::sync::OnceLock::new();
+    DECLARED.get_or_init(|| {
+        parse_symaira(include_str!("../assets/cli-additions.json"))
+            .expect("assets/cli-additions.json")
+    })
+}
+
+/// The additions in force for a displayed program name. The legacy binary
+/// keeps the reviewed base list byte for byte; `symaira` adds its own layer.
+pub fn effective_for(symaira: bool) -> &'static [Addition] {
+    static BASE: std::sync::OnceLock<Vec<Addition>> = std::sync::OnceLock::new();
+    static UNIFIED: std::sync::OnceLock<Vec<Addition>> = std::sync::OnceLock::new();
+    let cache = if symaira { &UNIFIED } else { &BASE };
+    cache.get_or_init(|| {
+        let mut all = declared().to_vec();
+        if symaira {
+            all.extend_from_slice(declared_symaira());
+        }
+        all
     })
 }
 
@@ -239,10 +278,26 @@ fn insert(doc: &str, addition: &Addition) -> Result<String, String> {
         }
     }
     let padding = padding.ok_or_else(|| "document has no command list".to_owned())?;
-    let (_, target) = lists
-        .iter()
-        .find(|(at, _)| lines[*at] == heading)
-        .ok_or_else(|| format!("{}: no `{heading}` list in this document", addition.name))?;
+    let target = match lists.iter().find(|(at, _)| lines[*at] == heading) {
+        Some((_, range)) => range.clone(),
+        None if addition.new_group => {
+            // A new group belongs before Cobra's generated commands; `flags`
+            // additions are applied after command additions.
+            let at = lines
+                .iter()
+                .position(|line| line == "Additional Commands:")
+                .or_else(|| lines.iter().position(|line| line == "Flags:"))
+                .unwrap_or(lines.len());
+            lines.splice(at..at, [heading.clone(), String::new()]);
+            at + 1..at + 1
+        }
+        None => {
+            return Err(format!(
+                "{}: no `{heading}` list in this document",
+                addition.name
+            ));
+        }
+    };
     let mut position = target.end;
     for at in target.clone() {
         if parse_entry(&lines[at])?.0.name > addition.name.as_str() {

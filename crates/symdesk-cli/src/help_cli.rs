@@ -14,8 +14,14 @@ struct Documents {
 }
 
 fn documents() -> &'static Documents {
-    static DOCUMENTS: OnceLock<Documents> = OnceLock::new();
-    DOCUMENTS.get_or_init(|| {
+    static SYMDESK: OnceLock<Documents> = OnceLock::new();
+    static SYMAIRA: OnceLock<Documents> = OnceLock::new();
+    let cache = if crate::program() == crate::Program::Symaira {
+        &SYMAIRA
+    } else {
+        &SYMDESK
+    };
+    cache.get_or_init(|| {
         let mut documents: Documents =
             serde_json::from_str(include_str!("../../../testdata/port/cli/cobra-help.json"))
                 .expect("Go-generated Cobra documents");
@@ -24,7 +30,7 @@ fn documents() -> &'static Documents {
         crate::cli_additions::apply(
             &mut documents.help,
             &mut documents.root_usage,
-            crate::cli_additions::declared(),
+            crate::cli_additions::effective_for(crate::program() == crate::Program::Symaira),
         )
         .expect("declared CLI additions apply to the recorded documents");
         crate::cli_additions::apply_flags(
@@ -32,6 +38,15 @@ fn documents() -> &'static Documents {
             crate::cli_additions::declared_flags(),
         )
         .expect("declared CLI flag additions apply to the recorded documents");
+        if crate::program() == crate::Program::Symaira {
+            // Only the displayed program name changes. Tool names, file paths
+            // and recorded bytes stay frozen for the legacy binary.
+            let name = crate::program().name();
+            for text in documents.help.values_mut() {
+                *text = text.replace("symdesk", name);
+            }
+            documents.root_usage = documents.root_usage.replace("symdesk", name);
+        }
         documents
     })
 }
@@ -39,8 +54,9 @@ fn documents() -> &'static Documents {
 /// `help <topics>` for a command declared in `assets/cli-additions.json`, or
 /// `None` when the topics name no added command (Cobra's own answer applies).
 pub fn added_help(topics: &[String]) -> Option<ExitCode> {
-    let (addition, consumed) =
-        crate::cli_additions::find_help(crate::cli_additions::declared(), topics)?;
+    let additions =
+        crate::cli_additions::effective_for(crate::program() == crate::Program::Symaira);
+    let (addition, consumed) = crate::cli_additions::find_help(additions, topics)?;
     match &addition.help {
         crate::cli_additions::Help::Text { text } => {
             (consumed == topics.len()).then(|| crate::write_stdout(text.clone()))

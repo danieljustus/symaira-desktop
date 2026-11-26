@@ -3,10 +3,11 @@ import SymairaTheme
 
 /// The areas of the window, one level above the destinations (navigation
 /// draft section 2). Workspace is the document and knowledge work of Desktop;
-/// Agents is the administration of agent access (Brain). Credentials follows
-/// in A4. Settings is never an area: it stays the native Settings window.
+/// Agents is the administration of agent access (Brain); Credentials is the
+/// human-facing administration of the separate vault service. Settings is
+/// never an area: it stays the native Settings window.
 enum DeskArea: String, CaseIterable, Identifiable, Hashable {
-    case workspace, agents
+    case workspace, agents, credentials
 
     var id: String { rawValue }
 
@@ -17,6 +18,7 @@ enum DeskArea: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .workspace: "Workspace"
         case .agents: "Agents"
+        case .credentials: "Credentials"
         }
     }
 
@@ -24,6 +26,7 @@ enum DeskArea: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .workspace: .productDesk
         case .agents: .productBrain
+        case .credentials: .productVault
         }
     }
 }
@@ -73,6 +76,18 @@ enum AreaVisibility {
         }
     }
 
+    /// Credentials follows the same rule; "detected" is the pinned file check
+    /// for `symvault` (`CredentialsAreaState`), never a process launch.
+    static func credentialsVisible(
+        mode: CredentialsAreaMode, detected: Bool, inside: Bool, wasVisible: Bool
+    ) -> Bool {
+        switch mode {
+        case .on: return true
+        case .off: return false
+        case .automatic: return detected || (inside && wasVisible)
+        }
+    }
+
     /// What decides the Settings ▸ Agents tab besides the mode and the area.
     struct SettingsTabEvidence: Equatable {
         /// `symbrain` was found (a probe ended with anything but "no binary").
@@ -99,8 +114,11 @@ enum AreaVisibility {
             || evidence.harnessSeenInSession
     }
 
-    static func visibleAreas(agentsVisible: Bool) -> [DeskArea] {
-        agentsVisible ? [.workspace, .agents] : [.workspace]
+    static func visibleAreas(agentsVisible: Bool, credentialsVisible: Bool = false) -> [DeskArea] {
+        var areas: [DeskArea] = [.workspace]
+        if agentsVisible { areas.append(.agents) }
+        if credentialsVisible { areas.append(.credentials) }
+        return areas
     }
 
     /// The switcher is drawn only when there is something to switch to; with
@@ -124,19 +142,21 @@ enum AreaVisibility {
 enum ShellContent: Equatable {
     case workspace
     case agents
+    case credentials
     /// The Workspace needs a vault and there is none.
     case onboarding
     /// The Workspace needs the `symdesk` core and it is not ready.
     case coreUnavailable
 }
 
-/// The startup gate, relaxed for Agents (decision D3): Agents never waits for
-/// a document vault or for the `symdesk` core. The gate of the Workspace is
-/// the one the app always had.
+/// The startup gate, relaxed for Agents and Credentials (decision D3): neither
+/// waits for a document vault or for the `symdesk` core. The gate of the
+/// Workspace is the one the app always had.
 enum ShellGate {
     static func content(area: DeskArea, vaultConfigured: Bool, coreReady: Bool) -> ShellContent {
         switch area {
         case .agents: .agents
+        case .credentials: .credentials
         case .workspace: !vaultConfigured ? .onboarding : (coreReady ? .workspace : .coreUnavailable)
         }
     }
@@ -147,16 +167,18 @@ enum ShellGate {
     /// them for Agents.
     static func usesSharedShell(_ content: ShellContent, switcherVisible: Bool) -> Bool {
         switch content {
-        case .workspace, .agents: true
+        case .workspace, .agents, .credentials: true
         case .onboarding, .coreUnavailable: switcherVisible
         }
     }
 
     /// The app scene mounts the shell instead of the full-window onboarding
-    /// when there is a vault, or when Agents is visible and can be used
-    /// without one.
-    static func mountsShell(vaultConfigured: Bool, agentsVisible: Bool) -> Bool {
-        vaultConfigured || agentsVisible
+    /// when there is a vault, or when Agents or Credentials is visible and can
+    /// be used without one.
+    static func mountsShell(
+        vaultConfigured: Bool, agentsVisible: Bool, credentialsVisible: Bool = false
+    ) -> Bool {
+        vaultConfigured || agentsVisible || credentialsVisible
     }
 }
 
@@ -184,8 +206,12 @@ struct AreaShell: Equatable {
     /// A vault is configured and the `symdesk` core answers.
     let workspaceReady: Bool
 
-    init(agentsVisible: Bool, storedArea: String?, vaultConfigured: Bool, coreReady: Bool) {
-        visibleAreas = AreaVisibility.visibleAreas(agentsVisible: agentsVisible)
+    init(
+        agentsVisible: Bool, credentialsVisible: Bool = false, storedArea: String?,
+        vaultConfigured: Bool, coreReady: Bool
+    ) {
+        visibleAreas = AreaVisibility.visibleAreas(
+            agentsVisible: agentsVisible, credentialsVisible: credentialsVisible)
         area = AreaVisibility.effectiveArea(stored: storedArea, visible: visibleAreas)
         gate = ShellGate.content(area: area, vaultConfigured: vaultConfigured, coreReady: coreReady)
         workspaceReady = vaultConfigured && coreReady

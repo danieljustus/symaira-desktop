@@ -12,7 +12,7 @@ import Testing
 }(), "Atomic close-on-exec pipes require macOS 27"))
 struct VaultPromptLifecycleTests {
     enum Phase: Sendable { case suspended, resumed }
-    enum Consumer: Sendable { case symDesk, symBrain }
+    enum Consumer: Sendable { case symDesk }
 
     struct Accept: VaultRunningCodeValidating {
         func validateRunningChild(pid: Int32, expected: VaultCodeIdentity) -> Bool { true }
@@ -144,18 +144,14 @@ struct VaultPromptLifecycleTests {
         #expect(FileManager.default.fileExists(atPath: marker.path) == (phase == .resumed))
     }
 
-    @MainActor @Test(arguments: [Consumer.symDesk, .symBrain], [Phase.suspended, .resumed])
+    @MainActor @Test(arguments: [Consumer.symDesk], [Phase.suspended, .resumed])
     func bothAppConsumersUseSynchronousWillTerminateReaping(_ consumer: Consumer, phase: Phase) async throws {
-        // Each production app init installs this same observer. Verify those
-        // entry points and exercise the observer with distinct isolated
-        // centers so the test never posts a quit to the test host or real apps.
-        let file: String
-        switch consumer {
-        case .symDesk: file = "Sources/SymDeskApp/SymDeskApp.swift"
-        case .symBrain: file = "brain/Sources/SymBrainApp/SymBrainApp.swift"
-        }
+        // Desktop is now the only consuming app. Verify its entry point and
+        // exercise the observer with an isolated center so the test never
+        // posts a quit to the test host or a real app.
+        let file = "Sources/SymDeskApp/SymDeskApp.swift"
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
         #expect(try String(contentsOf: repo.appendingPathComponent(file), encoding: .utf8)
             .contains("VaultPromptLifetime.installApplicationTerminationObserver()"))
         let center = NotificationCenter()
@@ -242,11 +238,11 @@ struct VaultPromptLifecycleTests {
         #expect(outcomes.withLock { $0 } == [true, false, true, true, false, false])
     }
 
-    @MainActor @Test(arguments: [Consumer.symDesk, .symBrain], [false, true])
+    @MainActor @Test(arguments: [Consumer.symDesk], [false, true])
     func legacyTypedUnlockReapsBeforeQuitReturnsAndFencesLateSpawn(_ consumer: Consumer, ignoresTerm: Bool) async throws {
-        let file = consumer == .symDesk ? "Sources/SymDeskApp/SymDeskApp.swift" : "brain/Sources/SymBrainApp/SymBrainApp.swift"
+        let file = "Sources/SymDeskApp/SymDeskApp.swift"
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
         #expect(try String(contentsOf: repo.appendingPathComponent(file), encoding: .utf8)
             .contains("VaultPromptLifetime.installApplicationTerminationObserver()"))
 

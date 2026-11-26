@@ -53,14 +53,13 @@ targets:
         # framework search path for them.
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/PackageFrameworks"
 
-  # Brain's core library (typed symbrain client, view models). Referenced in
-  # place from the imported brain/ tree until the Brain apps retire (A5).
-  # No UI; the Brain SwiftUI app keeps building from brain/project.yml.
+  # Brain's core library (typed symbrain client, view models), moved here with
+  # git mv when the standalone Brain apps retired (A5a-2). No UI.
   SymBrainCore:
     type: library.static
     platform: macOS
     sources:
-      - brain/Sources/SymBrainCore
+      - Sources/SymBrainCore
     dependencies:
       - package: symaira-corekit
         product: SymairaTheme
@@ -169,7 +168,7 @@ targets:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - brain/Tests/SymBrainCoreTests
+      - Tests/SymBrainCoreTests
     dependencies:
       - target: SymBrainCore
       - package: symaira-corekit
@@ -362,8 +361,8 @@ schemes:
         - SymBrainCoreTests
 
   # Real-binary contract run for the Brain core: isolated HOME, the opt-in
-  # SYMBRAIN_CONTRACT_BINARY points at a real symbrain (moved unchanged from
-  # brain/project.yml).
+  # SYMBRAIN_CONTRACT_BINARY points at a real symbrain (moved from the retired
+  # Brain project).
   SymBrainCoreContract:
     build:
       targets:

@@ -135,7 +135,9 @@ struct AreaCommands: Commands {
     /// on the Workspace's model, which is hidden while another area is shown.
     /// `selected` is nil when no window is focused, where they stay as they
     /// were.
-    nonisolated static func workspaceCommandsEnabled(selected: DeskArea?) -> Bool { selected != .agents }
+    nonisolated static func workspaceCommandsEnabled(selected: DeskArea?) -> Bool {
+        selected == .workspace || selected == nil
+    }
 
     var body: some Commands {
         CommandGroup(after: .sidebar) {
@@ -155,42 +157,56 @@ struct AreaCommands: Commands {
 }
 
 /// What the main window shows instead of the full-window onboarding: the
-/// shell (`shell`) when there is a vault, or when Agents is visible and can be
-/// used without one (`ShellGate.mountsShell`). The Agents hysteresis uses this
-/// window's selection and what it showed last, as everywhere else, so the page
-/// under the pointer does not disappear when detection flips.
+/// shell (`shell`) when there is a vault, or when Agents or Credentials is
+/// visible and can be used without one (`ShellGate.mountsShell`). Both areas'
+/// hysteresis uses this window's selection and what it showed last, so the
+/// page under the pointer does not disappear when detection flips.
 struct MainWindowMount<Shell: View, Fallback: View>: View {
     let vaultConfigured: Bool
     @ViewBuilder let shell: () -> Shell
     @ViewBuilder let fallback: () -> Fallback
 
     @ObservedObject private var agents: AgentsAreaState
+    @ObservedObject private var credentials: CredentialsAreaState
     @SceneStorage(DeskArea.storageKey) private var storedArea = DeskArea.workspace.rawValue
     @State private var agentsWasVisible = false
+    @State private var credentialsWasVisible = false
 
-    /// `agents` is the live state of the app; tests pass their own.
+    /// `agents` and `credentials` are the live states of the app; tests pass
+    /// their own.
     init(
         vaultConfigured: Bool, agents: AgentsAreaState = .shared,
+        credentials: CredentialsAreaState = .shared,
         @ViewBuilder shell: @escaping () -> Shell, @ViewBuilder fallback: @escaping () -> Fallback
     ) {
         self.vaultConfigured = vaultConfigured
         self.shell = shell
         self.fallback = fallback
         _agents = ObservedObject(wrappedValue: agents)
+        _credentials = ObservedObject(wrappedValue: credentials)
     }
 
     private var agentsVisible: Bool {
         agents.isVisible(inside: storedArea == DeskArea.agents.rawValue, wasVisible: agentsWasVisible)
     }
 
+    private var credentialsVisible: Bool {
+        credentials.isVisible(
+            inside: storedArea == DeskArea.credentials.rawValue, wasVisible: credentialsWasVisible)
+    }
+
     var body: some View {
         Group {
-            if ShellGate.mountsShell(vaultConfigured: vaultConfigured, agentsVisible: agentsVisible) {
+            if ShellGate.mountsShell(
+                vaultConfigured: vaultConfigured, agentsVisible: agentsVisible,
+                credentialsVisible: credentialsVisible)
+            {
                 shell()
             } else {
                 fallback()
             }
         }
         .onChange(of: agentsVisible, initial: true) { _, visible in agentsWasVisible = visible }
+        .onChange(of: credentialsVisible, initial: true) { _, visible in credentialsWasVisible = visible }
     }
 }

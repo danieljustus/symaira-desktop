@@ -577,14 +577,19 @@ jobs:
   # Swift compile error or a failing SymBrainCoreTests used to surface only
   # at release time (precedent: v0.5.1 GUI release-asset failure, #212,
   # fixed by #215). The job is skipped through `changes` unless the diff can
-  # affect the app (scripts/ci-changed-areas.sh), so Rust-only and docs-only
-  # PRs do not queue for a macOS runner. A skipped job still reports `Brain gui`, which
-  # the main protection ruleset requires.
+  # affect the Swift code (scripts/ci-changed-areas.sh), so Rust-only and
+  # docs-only PRs do not queue for a macOS runner. A skipped job still reports
+  # `Brain Core (Desktop)`, which the main protection ruleset requires.
+  # Since A5a-2 the standalone Brain apps are gone: this job builds and tests
+  # SymBrainCore through the Desktop Xcode project only.
   gui:
-    name: Brain gui
+    name: Brain Core (Desktop)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.gui != 'false' }}
     runs-on: macos-26
+    defaults:
+      run:
+        working-directory: .
     permissions:
       contents: read
     steps:
@@ -614,24 +619,12 @@ jobs:
       - name: Verify native AppIcon sources
         run: bash scripts/check-app-icons.sh
 
-      - name: Build SymBrain app
+      - name: Build and test SymBrainCore (Desktop project)
         run: |
-          xcodebuild -project SymBrain.xcodeproj \
-            -scheme SymBrain \
-            -destination 'platform=macOS' \
-            -derivedDataPath "$RUNNER_TEMP/SymBrain-macos-derived-data" \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      - name: Verify compiled macOS AppIcon
-        run: bash scripts/check-app-icons.sh --bundle "$RUNNER_TEMP/SymBrain-macos-derived-data/Build/Products/Debug/Symaira Brain.app" --platform macOS
-
-      - name: Build and test SymBrainCore
-        run: |
-          xcodebuild -project SymBrain.xcodeproj \
+          xcodebuild -project SymDesk.xcodeproj \
             -scheme SymBrainCore \
             -destination 'platform=macOS' \
-            -derivedDataPath "$RUNNER_TEMP/SymBrain-macos-derived-data" \
+            -derivedDataPath "$RUNNER_TEMP/SymBrainCore-derived-data" \
             CODE_SIGNING_ALLOWED=NO \
             build test
 
@@ -651,7 +644,7 @@ jobs:
           import sys
           import xml.etree.ElementTree as ET
 
-          scheme = Path('SymBrain.xcodeproj/xcshareddata/xcschemes/SymBrainCoreContract.xcscheme')
+          scheme = Path('SymDesk.xcodeproj/xcshareddata/xcschemes/SymBrainCoreContract.xcscheme')
           home, binary = sys.argv[1:]
           values = {'HOME': home, 'XDG_CONFIG_HOME': home + '/.config', 'SYMBRAIN_TEST_BINARY': binary}
           tree = ET.parse(scheme)
@@ -664,36 +657,16 @@ jobs:
           assert found == values.keys(), found
           tree.write(scheme, encoding='UTF-8', xml_declaration=True)
           PY
-            xcodebuild -project SymBrain.xcodeproj \
+            xcodebuild -project SymDesk.xcodeproj \
                 -scheme SymBrainCoreContract \
                 -destination 'platform=macOS' \
-                -derivedDataPath "$RUNNER_TEMP/SymBrain-macos-derived-data" \
+                -derivedDataPath "$RUNNER_TEMP/SymBrainCore-derived-data" \
                 -resultBundlePath "$result" \
                 -only-testing:SymBrainCoreTests/ConfiguredBinaryContractTests \
                 CODE_SIGNING_ALLOWED=NO test
             xcrun xcresulttool get test-results summary --path "$result" | \
               python3 -c 'import json,sys; x=json.load(sys.stdin); assert (x["totalTestCount"], x["passedTests"], x["failedTests"], x["skippedTests"]) == (1, 1, 0, 0), x'
           done
-
-      - name: Resolve pinned iOS simulator
-        id: sim
-        run: |
-          set -euo pipefail
-          UDID=$(xcrun simctl list devices available --json | python3 -c "import json,re,sys; data=json.load(sys.stdin); cands=sorted(((int(m.group(1)), d['udid']) for lst in data['devices'].values() for d in lst for m in [re.fullmatch(r'iPhone (\\d+)', d['name'])] if m), reverse=True); print(cands[0][1]) if cands else sys.exit(1)")
-          test -n "$UDID" || { echo "::error::No available plain iPhone simulator found"; xcrun simctl list devices available; exit 1; }
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-
-      - name: Build SymBrainMobile
-        run: |
-          xcodebuild -project SymBrain.xcodeproj \
-            -scheme SymBrainMobile \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath "$RUNNER_TEMP/SymBrain-ios-derived-data" \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      - name: Verify compiled iOS AppIcon
-        run: bash scripts/check-app-icons.sh --bundle "$RUNNER_TEMP/SymBrain-ios-derived-data/Build/Products/Debug-iphonesimulator/Symaira Brain.app" --platform iOS
 
   # Rust workspace line coverage with the tracked floor; also renders the
   # badge files the publish job pushes to the coverage-data-brain branch.

@@ -27,10 +27,12 @@ struct ContentView: View {
 
     @StateObject private var model = ContentViewModel()
     @ObservedObject private var agents = AgentsAreaState.shared
+    @ObservedObject private var credentials = CredentialsAreaState.shared
     @SceneStorage(DeskArea.storageKey) private var storedArea = DeskArea.workspace.rawValue
     @SceneStorage(AgentsDestination.storageKey) private var storedAgentsDestination = AgentsDestination.overview.rawValue
-    /// What this window showed last, for the Agents hysteresis.
+    /// What this window showed last, for each area's hysteresis.
     @State private var agentsWasVisible = false
+    @State private var credentialsWasVisible = false
     @AppStorage("isBlockMode") private var isBlockMode = false
     @AppStorage(DeskPreferenceKey.selectedSettingsTab) private var settingsTab: DeskSettingsTab = .general
     @State private var sidebar = SymairaSidebarState()
@@ -55,11 +57,14 @@ struct ContentView: View {
     /// this window's hysteresis (`AreaShell`).
     private var shell: AreaShell {
         agents.shell(
-            storedArea: storedArea, wasVisible: agentsWasVisible, vaultConfigured: vaultConfigured,
-            coreReady: core.isReady)
+            storedArea: storedArea, wasVisible: agentsWasVisible,
+            credentialsVisible: credentials.isVisible(
+                inside: storedArea == DeskArea.credentials.rawValue, wasVisible: credentialsWasVisible),
+            vaultConfigured: vaultConfigured, coreReady: core.isReady)
     }
 
     private var agentsVisible: Bool { shell.visibleAreas.contains(.agents) }
+    private var credentialsVisible: Bool { shell.visibleAreas.contains(.credentials) }
     private var visibleAreas: [DeskArea] { shell.visibleAreas }
     private var showsSwitcher: Bool { shell.showsSwitcher }
     private var area: DeskArea { shell.area }
@@ -93,6 +98,9 @@ struct ContentView: View {
             AgentsSidebarView(
                 areaSwitcher: areaSwitcher(showsLabels: showsLabels), showsLabels: showsLabels,
                 selection: agentsDestinationBinding)
+        case .credentials:
+            CredentialsSidebarView(
+                areaSwitcher: areaSwitcher(showsLabels: showsLabels), showsLabels: showsLabels)
         case .onboarding, .coreUnavailable:
             AreaOnlySidebarView(areaSwitcher: areaSwitcher(showsLabels: showsLabels), showsLabels: showsLabels)
         }
@@ -105,6 +113,7 @@ struct ContentView: View {
         switch gate {
         case .workspace: workspaceContent
         case .agents: AgentsAreaContent(selection: agentsDestinationBinding)
+        case .credentials: CredentialsAreaContent()
         case .onboarding: OnboardingView(missingVaultPath: missingVaultPath)
         case .coreUnavailable: startupState
         }
@@ -143,6 +152,7 @@ struct ContentView: View {
         switch gate {
         case .workspace: model.displayMode == .dashboard
         case .agents: agentsDestinationBinding.wrappedValue.showsTopography
+        case .credentials: false
         case .onboarding, .coreUnavailable: false
         }
     }
@@ -196,6 +206,7 @@ struct ContentView: View {
                 select: { [areaBinding] in areaBinding.wrappedValue = $0 })
         )
         .onChange(of: agentsVisible, initial: true) { _, visible in agentsWasVisible = visible }
+        .onChange(of: credentialsVisible, initial: true) { _, visible in credentialsWasVisible = visible }
         .onChange(of: shell.workspaceCommandsEnabled, initial: true) { _, enabled in
             model.isKeyMonitorEnabled = enabled
         }

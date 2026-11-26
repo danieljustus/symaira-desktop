@@ -233,8 +233,8 @@ final class AgentsWritePagesTests: XCTestCase {
     func testNoAppSourceNamesTheProcessWorkingDirectoryAPI() throws {
         let repo = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        for relative in ["Sources/SymDeskApp/Agents", "brain/Sources/SymBrainCore/ViewModels.swift",
-                         "brain/Sources/SymBrainCore/SymBrainClient.swift"] {
+        for relative in ["Sources/SymDeskApp/Agents", "Sources/SymBrainCore/ViewModels.swift",
+                         "Sources/SymBrainCore/SymBrainClient.swift"] {
             let root = repo.appending(path: relative)
             var files = [root]
             if root.pathExtension != "swift" {

@@ -117,8 +117,9 @@ public struct VaultClient: Sendable {
 
     /// Base arguments shared by every invocation: colour codes would end up in
     /// the parsed output, and an optional profile selects a named vault.
-    private func arguments(profile: String?, command: [String]) -> [String] {
+    private func arguments(profile: String?, vaultPath: String? = nil, command: [String]) -> [String] {
         var result = ["--color", "never"]
+        if let vaultPath { result += ["--vault", vaultPath] }
         if let profile = profile?.trimmingCharacters(in: .whitespacesAndNewlines),
            !profile.isEmpty {
             result += ["--profile", profile]
@@ -171,12 +172,33 @@ public struct VaultClient: Sendable {
         ttl: String = "15m",
         profile: String? = nil
     ) async throws {
+        try await unlock(passphrase: passphrase, ttl: ttl, profile: profile, vaultPath: nil)
+    }
+
+    /// The GUI's typed path uses the pinned metadata runner for resolution,
+    /// including on pre-27 systems where the bound value runner is unavailable.
+    public func unlockForCredentials(passphrase: String, ttl: String, profile rawProfile: String?) async throws -> VaultClipboardTarget? {
+        let profile = VaultClipboardTarget.selectedProfile(rawProfile)
+        var output: Data
+        do {
+            output = try await sensitiveCommand(try executable(),
+                arguments(profile: profile, command: ["auth", "status", "--json"]), nil, VaultAccessHandshake.statusTimeout)
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw VaultValueError.invalidResponse }
+        defer { output.resetBytes(in: 0..<output.count) }
+        let target = try VaultClipboardTarget.reported(in: output, profile: profile)
+        try Task.checkCancellation()
+        try await unlock(passphrase: passphrase, ttl: ttl, profile: target.profile, vaultPath: target.vaultPath)
+        return target
+    }
+
+    private func unlock(passphrase: String, ttl: String, profile: String?, vaultPath: String?) async throws {
         var input = Data((passphrase + "\n").utf8)
         defer { input.resetBytes(in: 0..<input.count) }
         do {
             _ = try await sensitiveCommand(
                 try executable(),
-                arguments(profile: profile, command: ["unlock", "--ttl", ttl, "--no-pipe-warning"]), input, 60
+                arguments(profile: profile, vaultPath: vaultPath, command: ["unlock", "--ttl", ttl, "--no-pipe-warning"]), input, 60
             )
         } catch is CancellationError {
             throw CancellationError()

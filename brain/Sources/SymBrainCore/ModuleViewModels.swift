@@ -306,6 +306,7 @@ public protocol VaultClientProtocol: Sendable {
     func availability(profile: String?) async -> VaultAvailability
     func version(profile: String?) async throws -> String
     func unlock(passphrase: String, ttl: String, profile: String?) async throws
+    func unlockForCredentials(passphrase: String, ttl: String, profile: String?) async throws -> VaultClipboardTarget?
     func lock(profile: String?) async throws
     func list(profile: String?) async throws -> [VaultEntrySummary]
     /// `search --scope paths`: path and field-name matches, no value scan.
@@ -322,6 +323,11 @@ public protocol VaultClientProtocol: Sendable {
 }
 
 public extension VaultClientProtocol {
+    func unlockForCredentials(passphrase: String, ttl: String, profile: String?) async throws -> VaultClipboardTarget? {
+        try await unlock(passphrase: passphrase, ttl: ttl, profile: profile)
+        return nil
+    }
+
     func approvalList(profile: String?) async throws -> [VaultApprovalRequest] {
         throw CLIRunnerError.invalidJSON(description: "approval service unavailable")
     }
@@ -408,6 +414,7 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
     private var valueClockTask: Task<Void, Never>?
     private var budgetTask: Task<Void, Never>?
     private var unlockTask: Task<Void, Never>?
+    private var unlockedTarget: VaultClipboardTarget?
     private var mayDisplayValues = true
     /// D1's access generation. Every refresh, lock or update invalidates the
     /// ones before it, so an older handshake result can never republish an
@@ -823,7 +830,7 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
 
     public func cancelUnlock() { unlockTask?.cancel(); passphrase = "" }
 
-    public func unlock() async {
+    public func unlock(profile: String? = nil) async {
         guard !isUnlocking, !isLoading, !Task.isCancelled else { return }
         let usePresence = presenceConfigured
         let input = usePresence ? "" : passphrase
@@ -837,11 +844,13 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         clearError()
         defer { isUnlocking = false; passphrase = "" }
         do {
+            let target: VaultClipboardTarget?
             if usePresence {
-                try await presenceClient.unlockPresence(ttl: ttl, profile: nil)
+                target = try await presenceClient.unlockPresence(ttl: ttl, profile: profile)
             } else {
-                try await client.unlock(passphrase: input, ttl: ttl, profile: nil)
+                target = try await client.unlockForCredentials(passphrase: input, ttl: ttl, profile: profile)
             }
+            unlockedTarget = target
             try Task.checkCancellation()
             statusMessage = "Vault unlocked."
             await refresh()
@@ -1003,13 +1012,16 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             if operation == .copy {
                 let target: VaultClipboardTarget
                 do {
-                    target = try await copyClient.resolveClipboardTarget(profile: nil)
+                    target = try await copyClient.resolveClipboardTarget(profile: unlockedTarget?.profile)
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
                     throw VaultValueError.cli(code: "copy_target_unavailable", exitCode: 1)
                 }
                 try Task.checkCancellation()
+                if let unlockedTarget, !target.sameSession(as: unlockedTarget) {
+                    throw VaultValueError.cli(code: "copy_unlock_target_changed", exitCode: 1)
+                }
                 let attempt = try copyRecovery.beginCopy(
                     supportsRecoveryToken: valueAccess.status?.supportsClipboardRecoveryToken == true, target: target
                 )
@@ -1018,7 +1030,7 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
                                                         target: target, recoveryToken: attempt.token)
                 // A successful copy is already external state, even if its UI
                 // became stale. Atomically replace only this attempt's marker.
-                copyRecovery.record(receipt, attemptID: attempt.id, using: copyClient)
+                await copyRecovery.record(receipt, attemptID: attempt.id, using: copyClient)?.value
                 guard token == valueGeneration, !Task.isCancelled else { return }
                 copyReceipt = receipt
                 valueLogger.record(.released(operation.rawValue))
@@ -1064,6 +1076,8 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             errorMessage = "Copy did not start because clipboard recovery could not be saved."
         } else if code == "copy_target_unavailable" {
             errorMessage = "Copy did not start because Symaira Vault could not identify the selected vault."
+        } else if code == "copy_unlock_target_changed" {
+            errorMessage = "The selected vault changed. Unlock it again before copying."
         } else if code == "copy_recovery_queue_full" {
             errorMessage = "Copy did not start because clipboard recovery is full. Relaunch to recover earlier copies."
         } else if code == "copy_in_progress" {

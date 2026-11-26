@@ -11,7 +11,9 @@ extension CredentialsPage {
             if let receipt = vm.copyReceipt {
                 SymairaNotice(
                     title: "Copied by Symaira Vault",
-                    message: "Copy \(receipt.copyID) expires at \(receipt.expiresAt.formatted(date: .omitted, time: .standard)).",
+                    message: receipt.clearerStarted
+                        ? "Copy \(receipt.copyID) expires at \(receipt.expiresAt.formatted(date: .omitted, time: .standard))."
+                        : "Vault could not start its clipboard timer. The app requested an immediate clear.",
                     tone: receipt.clearerStarted ? .positive : .neutral
                 )
             }

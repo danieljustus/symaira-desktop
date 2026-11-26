@@ -40,6 +40,23 @@ public struct VaultClipboardTarget: Codable, Hashable, Sendable {
         vaultPath.hasPrefix("/") && !vaultPath.contains("\0") && !vaultPath.contains("\u{FFFD}")
             && !(profile?.contains("\0") ?? false)
     }
+
+    func sameSession(as other: Self) -> Bool {
+        vaultPath.utf8.elementsEqual(other.vaultPath.utf8) && profile == other.profile
+    }
+
+    static func selectedProfile(_ raw: String?) -> String? {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    static func reported(in data: Data, profile: String?) throws -> Self {
+        struct Wire: Decodable { let vault: String }
+        guard let wire = try? JSONDecoder().decode(Wire.self, from: data) else { throw VaultValueError.invalidResponse }
+        let target = Self(vaultPath: wire.vault, profile: profile)
+        guard target.isValid else { throw VaultValueError.invalidResponse }
+        return target
+    }
 }
 
 public protocol VaultClipboardOperating: Sendable {
@@ -50,28 +67,24 @@ public protocol VaultClipboardOperating: Sendable {
 }
 
 public protocol VaultPresenceUnlocking: Sendable {
-    func unlockPresence(ttl: String, profile: String?) async throws
+    func unlockPresence(ttl: String, profile: String?) async throws -> VaultClipboardTarget
 }
 
 extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPresenceUnlocking {
     /// Resolve with Vault itself, using the same fixed environment and loaded
     /// code validation as copy. Do not recreate its XDG/profile rules in Swift.
     public func resolveClipboardTarget(profile rawProfile: String?) async throws -> VaultClipboardTarget {
-        let trimmed = rawProfile?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let profile = trimmed.flatMap { $0.isEmpty ? nil : $0 }
+        let profile = VaultClipboardTarget.selectedProfile(rawProfile)
         // Auth status shares access copy's resolver, fails on a bad explicit
         // profile, and reports the session path without requesting an unlock.
         // The CLI's normal startup hooks still apply.
         let result = try await run(command: ["auth", "status", "--json"], profile: profile,
                                    timeout: VaultAccessHandshake.statusTimeout)
-        let path = try Self.decode(result, as: TargetStatusWire.self) { wire in
-            guard result.exitCode == 0 else { throw VaultValueError.invalidResponse }
-            return wire.vault
-        }
-        let selected = VaultClipboardTarget(vaultPath: path, profile: profile)
-        guard selected.isValid else { throw VaultValueError.invalidResponse }
+        var data = result.stdout
+        defer { data.resetBytes(in: 0..<data.count) }
+        guard result.exitCode == 0 else { throw VaultValueError.invalidResponse }
         // Vault keys the unlock session by this string, not by its realpath.
-        return selected
+        return try VaultClipboardTarget.reported(in: data, profile: profile)
     }
 
     public func copy(path: String, field: String, version: String, target: VaultClipboardTarget,
@@ -167,10 +180,13 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
         return try Self.writeReceipt(result, path: path, field: nil)
     }
 
-    public func unlockPresence(ttl: String, profile: String?) async throws {
+    public func unlockPresence(ttl: String, profile: String?) async throws -> VaultClipboardTarget {
         guard ["5m", "15m", "1h", "8h"].contains(ttl) else { throw VaultValueError.invalidResponse }
-        let result = try await run(command: ["unlock", "--ttl", ttl, "--no-pipe-warning"], profile: profile)
+        let target = try await resolveClipboardTarget(profile: profile)
+        let result = try await run(command: ["unlock", "--ttl", ttl, "--no-pipe-warning"],
+                                   profile: target.profile, vaultPath: target.vaultPath)
         guard result.exitCode == 0 else { throw VaultValueError.cli(code: "unlock_failed", exitCode: result.exitCode) }
+        return target
     }
 
     static func validCopyID(_ id: String) -> Bool { hexToken(id) }
@@ -213,8 +229,6 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
         }
         return try validate(wire)
     }
-
-    private struct TargetStatusWire: Decodable { let vault: String }
 
     private struct CopyWire: Decodable {
         let schema: Int, path: String, field: String, version: String, copyID: String

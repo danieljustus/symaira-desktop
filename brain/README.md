@@ -98,36 +98,43 @@ registers the child for the same synchronous quit cleanup. Its private FIFOs
 are opened close-on-exec and unlinked before the child starts. This is not a
 fallback for releasing credential values.
 
-The clipboard value and detached clearer belong to `symvault`. Before copy,
-the app privately saves the absolute session path reported by bound
-`auth status --json`, the explicit profile (if supplied), and dispatch time.
-It preserves the reported path verbatim, including symlinks, because Vault
-uses that path string as its unlock-session key. If
+The clipboard value and detached clearer belong to `symvault`. Both GUI
+unlock methods pass the session path reported by `auth status --json`
+verbatim, with the explicit profile if supplied. If the selection later
+resolves to a different session path, the app asks for a new unlock before
+copying. Before dispatch it privately saves the verbatim session path and
+profile, the canonical path at dispatch, the owner PID and process start time,
+and dispatch time. The canonical path is not used as a CLI argument. If
 bound `access status --json` advertises `clipboard_recovery_token`, the marker
 also contains a new random token. A valid receipt replaces only that attempt's
 token with its copy ID. The app keeps up to eight unsettled attempts, oldest
 first. Each writer takes an exclusive lock on a stable sibling lock file,
 reloads the store, and atomically replaces only the affected row in the
 resulting document. A full queue refuses new copies instead of evicting an
-older handle; relaunch lets Vault settle eligible entries.
+older handle; a new instance can settle eligible entries once the owner exits.
 
-On launch, the app queries each stored target with explicit `--vault` (and
-`--profile` if recorded). It uses the exact ID or token, never Vault's latest
-record or the current default. A valid clear or `clipboard_not_ours` settles
-that entry. A token `copy_not_found` is final only if the query began at least
+On launch, the app skips attempts whose owner is still live or whose exit
+cannot be established. If Vault issued a receipt without starting its clearer,
+the owner immediately attempts an exact clear by token, or by receipt ID on
+older Vault versions. Recovery passes explicit `--vault` and `--profile`
+if recorded; it never uses the newest record or the current default. If the
+session path no longer resolves to the recorded canonical path, the app warns
+and retains the handle without querying the CLI. A valid clear or
+`clipboard_not_ours` settles that entry. A token `copy_not_found` is final only if the query began at least
 100 seconds after dispatch (60-second approval timeout, 10-second launch
 margin, 30-second TTL). Within the same boot, both wall age and elapsed uptime
 must cross the window, so a forward clock change or repeated rapid relaunches
 cannot turn an early miss into a settlement.
 This is a bounded policy: a child that survives app force-stop and publishes
-after 100 seconds can still outlive recovery on an earlier miss. Repointing
-a saved symlink can also make the original ledger unreachable through that
-session path; the exact selector never falls back to the newest record.
+after 100 seconds can still outlive recovery on an earlier miss. A local path
+check cannot prevent alias changes between the check and Vault opening its
+ledger, or identify a replacement installed at the same canonical path.
 
 The app warns when recovery is unavailable, including unsupported tokens,
-I/O errors and legacy markers without a usable selector or target. It keeps
-exact handles for another launch. Cancelling a pending operation or quitting
-does not terminate the detached clearer.
+I/O errors and legacy markers without a usable selector, owner or identity.
+A non-owner never removes a tokenless attempt without a receipt; those rows
+can keep the queue full even after relaunch. Cancelling a pending operation
+or quitting does not terminate the detached clearer.
 A queue decision records an agent approval or denial; it does not release a
 value or verify human presence.
 

@@ -61,10 +61,12 @@ struct VaultValueReleaseTests {
     final class EnabledHandshake: VaultAccessChecking {
         let status: VaultAccessStatus
         init(capabilities: Set<VaultAccessCapability> = VaultAccessCapability.required,
-             method: String = "touch_id", available: Bool = true, gate: String = "required", presence: Bool = false) {
+             method: String = "touch_id", available: Bool = true, gate: String = "required", presence: Bool = false,
+             supportsRecoveryToken: Bool = false) {
             status = VaultAccessStatus(
                 schemaVersion: 1, valueGate: gate, approvalMethod: method,
-                approvalAvailable: available, capabilities: capabilities, hardeningState: nil, presenceConfigured: presence
+                approvalAvailable: available, capabilities: capabilities, hardeningState: nil, presenceConfigured: presence,
+                supportsClipboardRecoveryToken: supportsRecoveryToken
             )
         }
         func perform(profile: String?) async -> VaultValueAccess { .enabled(status) }
@@ -76,12 +78,22 @@ struct VaultValueReleaseTests {
         var locked = false
         var fieldReads = 0
         var unlockCommand: ((String, String, String?) async throws -> Void)?
+        var scopedUnlock: VaultClient?
         init(_ detail: VaultEntryDetail) { self.detail = detail }
         var isInstalled: Bool { true }
         func availability(profile: String?) async -> VaultAvailability { locked ? .locked : .ready }
         func version(profile: String?) async throws -> String { "fixture" }
         func unlock(passphrase: String, ttl: String, profile: String?) async throws {
             try await unlockCommand?(passphrase, ttl, profile)
+        }
+        func unlockForCredentials(passphrase: String, ttl: String, profile: String?) async throws -> VaultClipboardTarget? {
+            guard let scopedUnlock else {
+                try await unlock(passphrase: passphrase, ttl: ttl, profile: profile)
+                return nil
+            }
+            let target = try await scopedUnlock.unlockForCredentials(passphrase: passphrase, ttl: ttl, profile: profile)
+            locked = false
+            return target
         }
         func lock(profile: String?) async throws { locked = true }
         func list(profile: String?) async throws -> [VaultEntrySummary] { [] }

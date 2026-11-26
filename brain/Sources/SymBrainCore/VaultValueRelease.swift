@@ -136,7 +136,8 @@ public struct VaultValueClient: VaultValueOperating {
         )
     }
 
-    func run(command: [String], profile: String?, stdin: Data? = nil) async throws -> CLIResult {
+    func run(command: [String], profile: String?, stdin: Data? = nil, vaultPath: String? = nil,
+             timeout: Double = VaultBoundValueRunner.launchDeadlineSeconds) async throws -> CLIResult {
         let binary: VaultPinnedBinary
         switch pin.resolve() {
         case .pinned(let found): binary = found
@@ -144,13 +145,14 @@ public struct VaultValueClient: VaultValueOperating {
         case .rejected: throw VaultValueError.bindingRejected
         }
         var arguments = ["--color", "never"]
+        if let vaultPath { arguments += ["--vault", vaultPath] }
         if let profile = profile?.trimmingCharacters(in: .whitespacesAndNewlines), !profile.isEmpty {
             arguments += ["--profile", profile]
         }
         arguments += command
         do {
             let result = try await runner.run(
-                binary: binary, arguments: arguments, stdin: stdin, timeout: VaultBoundValueRunner.launchDeadlineSeconds
+                binary: binary, arguments: arguments, stdin: stdin, timeout: timeout
             )
             guard !result.isTruncated else { throw VaultValueError.outputTruncated }
             return result

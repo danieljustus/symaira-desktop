@@ -26,10 +26,27 @@ public enum VaultClipboardRecoveryOutcome: Sendable, Equatable {
     case cleared, notOurs, notFound
 }
 
+/// Explicit vault selection takes precedence over mutable profile mappings.
+public struct VaultClipboardTarget: Codable, Hashable, Sendable {
+    let vaultPath: String
+    let profile: String?
+
+    init(vaultPath: String, profile: String?) {
+        self.vaultPath = vaultPath
+        self.profile = profile
+    }
+
+    var isValid: Bool {
+        vaultPath.hasPrefix("/") && !vaultPath.contains("\0") && !vaultPath.contains("\u{FFFD}")
+            && !(profile?.contains("\0") ?? false)
+    }
+}
+
 public protocol VaultClipboardOperating: Sendable {
-    func copy(path: String, field: String, version: String, profile: String?, recoveryToken: String?) async throws -> VaultCopyReceipt
-    func clipboardClear(copyID: String, profile: String?) async throws -> Bool
-    func clipboardClear(recoveryToken: String, profile: String?) async throws -> VaultClipboardRecoveryOutcome
+    func resolveClipboardTarget(profile: String?) async throws -> VaultClipboardTarget
+    func copy(path: String, field: String, version: String, target: VaultClipboardTarget, recoveryToken: String?) async throws -> VaultCopyReceipt
+    func clipboardClear(copyID: String, target: VaultClipboardTarget) async throws -> Bool
+    func clipboardClear(recoveryToken: String, target: VaultClipboardTarget) async throws -> VaultClipboardRecoveryOutcome
 }
 
 public protocol VaultPresenceUnlocking: Sendable {
@@ -37,35 +54,78 @@ public protocol VaultPresenceUnlocking: Sendable {
 }
 
 extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPresenceUnlocking {
-    public func copy(path: String, field: String, version: String, profile: String?,
-                     recoveryToken: String? = nil) async throws -> VaultCopyReceipt {
+    /// Resolve with Vault itself, using the same fixed environment and loaded
+    /// code validation as copy. Do not recreate its XDG/profile rules in Swift.
+    public func resolveClipboardTarget(profile rawProfile: String?) async throws -> VaultClipboardTarget {
+        let profile = rawProfile?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path: String
+        if let profile, !profile.isEmpty {
+            // `doctor` can fall back if a requested profile is invalid. The
+            // profile-aware, non-fixing config validation refuses instead.
+            let result = try await run(command: ["config", "validate", "--json"], profile: profile,
+                                       timeout: VaultAccessHandshake.statusTimeout)
+            let config = try Self.decode(result, as: TargetConfigWire.self) { wire in
+                guard result.exitCode == 0, wire.valid, wire.path.hasPrefix("/"),
+                      (wire.path as NSString).lastPathComponent == "config.yaml" else {
+                    throw VaultValueError.invalidResponse
+                }
+                return wire.path
+            }
+            path = (config as NSString).deletingLastPathComponent
+        } else {
+            // With neither profile nor overrides (the bound runner supplies no
+            // inherited selection variables), doctor reports the same default
+            // `resolve_vault` selects; no explicit-profile fallback is possible.
+            let result = try await run(command: ["doctor", "--quick", "--no-network", "--only", "vault.initialized", "--json"],
+                                       profile: nil, timeout: VaultAccessHandshake.statusTimeout)
+            path = try Self.decode(result, as: TargetDoctorWire.self) { wire in
+                guard result.exitCode == 0, wire.schema == "1.0",
+                      wire.results.contains(where: { $0.id == "vault.initialized" && $0.status == "ok" }) else {
+                    throw VaultValueError.invalidResponse
+                }
+                return wire.vaultDirectory
+            }
+        }
+        let selected = VaultClipboardTarget(vaultPath: path, profile: profile)
+        guard selected.isValid else { throw VaultValueError.invalidResponse }
+        // Do not carry symlink aliases that can be retargeted after dispatch.
+        let resolved = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
+        return VaultClipboardTarget(vaultPath: resolved, profile: profile.flatMap { $0.isEmpty ? nil : $0 })
+    }
+
+    public func copy(path: String, field: String, version: String, target: VaultClipboardTarget,
+                     recoveryToken: String?) async throws -> VaultCopyReceipt {
         try Self.checkTarget(path: path, field: field, version: version)
-        var command = ["access", "copy", path, "--field", field, "--expect-version", version, "--ttl", "30s",
+        guard target.isValid else { throw VaultValueError.invalidResponse }
+        var command = ["access", "copy", path, "--field", field, "--expect-version", version, "--ttl", "\(Self.copyTTLSeconds)s",
                        "--timeout", "\(Int(VaultBoundValueRunner.approvalTimeoutSeconds))s"]
         if let recoveryToken {
             guard Self.validRecoveryToken(recoveryToken) else { throw VaultValueError.invalidResponse }
             command += ["--recovery-token", recoveryToken]
         }
-        let result = try await run(command: command + ["--json"], profile: profile)
+        let result = try await run(command: command + ["--json"], profile: target.profile, vaultPath: target.vaultPath)
         return try Self.decode(result, as: CopyWire.self) { wire in
             guard result.exitCode == 0, wire.schema == 1, wire.path == path, wire.field == field,
-                  wire.version == version, wire.ttl == 30, Self.validCopyID(wire.copyID), wire.expiresAt > 0,
+                  wire.version == version, wire.ttl == Self.copyTTLSeconds, Self.validCopyID(wire.copyID), wire.expiresAt > 0,
                   wire.expiresAt <= 253402300799 else { throw VaultValueError.invalidResponse }
             return VaultCopyReceipt(copyID: wire.copyID, expiresAt: Date(timeIntervalSince1970: Double(wire.expiresAt)),
                                     clearerStarted: wire.clearer)
         }
     }
 
-    public func clipboardClear(copyID: String, profile: String?) async throws -> Bool {
-        guard Self.validCopyID(copyID) else { throw VaultValueError.invalidResponse }
-        let result = try await run(command: ["access", "clipboard-clear", "--copy-id", copyID, "--json"], profile: profile)
+    static let copyTTLSeconds = 30
+
+    public func clipboardClear(copyID: String, target: VaultClipboardTarget) async throws -> Bool {
+        guard Self.validCopyID(copyID), target.isValid else { throw VaultValueError.invalidResponse }
+        let result = try await run(command: ["access", "clipboard-clear", "--copy-id", copyID, "--json"],
+                                   profile: target.profile, vaultPath: target.vaultPath)
         return try Self.clearOutcome(result, expectedID: copyID) == .cleared
     }
 
-    public func clipboardClear(recoveryToken: String, profile: String?) async throws -> VaultClipboardRecoveryOutcome {
-        guard Self.validRecoveryToken(recoveryToken) else { throw VaultValueError.invalidResponse }
+    public func clipboardClear(recoveryToken: String, target: VaultClipboardTarget) async throws -> VaultClipboardRecoveryOutcome {
+        guard Self.validRecoveryToken(recoveryToken), target.isValid else { throw VaultValueError.invalidResponse }
         let result = try await run(command: ["access", "clipboard-clear", "--recovery-token", recoveryToken, "--json"],
-                                   profile: profile)
+                                   profile: target.profile, vaultPath: target.vaultPath)
         if result.exitCode == 2 {
             // A malformed response or unknown schema must not discard the only
             // handle for an interrupted copy. Never retain CLI prose.
@@ -171,6 +231,16 @@ extension VaultValueClient: VaultClipboardOperating, VaultAccessWriting, VaultPr
             throw VaultValueError.invalidResponse
         }
         return try validate(wire)
+    }
+
+    private struct TargetConfigWire: Decodable {
+        let path: String, valid: Bool
+    }
+
+    private struct TargetDoctorWire: Decodable {
+        struct Check: Decodable { let id: String, status: String }
+        let schema: String, vaultDirectory: String, results: [Check]
+        enum CodingKeys: String, CodingKey { case schema = "schema_version", vaultDirectory = "vault_dir", results }
     }
 
     private struct CopyWire: Decodable {

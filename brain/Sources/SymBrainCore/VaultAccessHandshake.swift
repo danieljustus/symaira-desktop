@@ -50,13 +50,14 @@ public struct VaultAccessHandshake: Sendable {
 
     /// Clipboard recovery needs a bound feature advertisement, not permission
     /// to request a new value or the availability of an approval prompt.
-    func supportsClipboardRecoveryToken(profile: String?) async -> Bool {
+    func supportsClipboardRecoveryToken(target: VaultClipboardTarget) async -> Bool {
+        guard target.isValid else { return false }
         var supported = false
-        _ = await perform(profile: profile) { supported = $0.supportsClipboardRecoveryToken }
+        _ = await perform(profile: target.profile, vaultPath: target.vaultPath) { supported = $0.supportsClipboardRecoveryToken }
         return supported
     }
 
-    private func perform(profile: String?, statusRead: (VaultAccessStatus) -> Void) async -> VaultValueAccess {
+    private func perform(profile: String?, vaultPath: String? = nil, statusRead: (VaultAccessStatus) -> Void) async -> VaultValueAccess {
         let binary: VaultPinnedBinary
         switch pin.resolve() {
         case .missing:
@@ -71,7 +72,7 @@ public struct VaultAccessHandshake: Sendable {
         do {
             result = try await runner.run(
                 binary: binary,
-                arguments: Self.arguments(profile: profile),
+                arguments: Self.arguments(profile: profile, vaultPath: vaultPath),
                 timeout: Self.statusTimeout
             )
         } catch let error as VaultBindingError {
@@ -134,8 +135,9 @@ public struct VaultAccessHandshake: Sendable {
 
     /// `--color never` keeps escape codes out of the JSON; a profile selects a
     /// named vault exactly as it does for every other command.
-    static func arguments(profile: String?) -> [String] {
+    static func arguments(profile: String?, vaultPath: String? = nil) -> [String] {
         var arguments = ["--color", "never"]
+        if let vaultPath { arguments += ["--vault", vaultPath] }
         if let profile = profile?.trimmingCharacters(in: .whitespacesAndNewlines),
            !profile.isEmpty {
             arguments += ["--profile", profile]

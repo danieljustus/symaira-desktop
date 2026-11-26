@@ -1001,15 +1001,24 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
         do {
             try Task.checkCancellation()
             if operation == .copy {
-                let recoveryToken = try copyRecovery.beginCopy(
-                    supportsRecoveryToken: valueAccess.status?.supportsClipboardRecoveryToken == true
+                let target: VaultClipboardTarget
+                do {
+                    target = try await copyClient.resolveClipboardTarget(profile: nil)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    throw VaultValueError.cli(code: "copy_target_unavailable", exitCode: 1)
+                }
+                try Task.checkCancellation()
+                let attempt = try copyRecovery.beginCopy(
+                    supportsRecoveryToken: valueAccess.status?.supportsClipboardRecoveryToken == true, target: target
                 )
                 defer { copyRecovery.finishCopy() }
                 let receipt = try await copyClient.copy(path: path, field: field, version: version,
-                                                        profile: nil, recoveryToken: recoveryToken)
+                                                        target: target, recoveryToken: attempt.token)
                 // A successful copy is already external state, even if its UI
-                // became stale. Atomically replace its marker with the receipt ID.
-                copyRecovery.record(receipt, using: copyClient)
+                // became stale. Atomically replace only this attempt's marker.
+                copyRecovery.record(receipt, attemptID: attempt.id, using: copyClient)
                 guard token == valueGeneration, !Task.isCancelled else { return }
                 copyReceipt = receipt
                 valueLogger.record(.released(operation.rawValue))
@@ -1053,6 +1062,10 @@ public final class VaultViewModel: ObservableObject, ModuleViewModelProtocol {
             errorMessage = "This credential changed. Reopen it to review the latest fields before trying again."
         } else if code == "copy_recovery_unavailable" {
             errorMessage = "Copy did not start because clipboard recovery could not be saved."
+        } else if code == "copy_target_unavailable" {
+            errorMessage = "Copy did not start because Symaira Vault could not identify the selected vault."
+        } else if code == "copy_recovery_queue_full" {
+            errorMessage = "Copy did not start because clipboard recovery is full. Relaunch to recover earlier copies."
         } else if code == "copy_in_progress" {
             errorMessage = "Another copy request is still finishing. Wait, then try again."
         } else {

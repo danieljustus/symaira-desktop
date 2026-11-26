@@ -98,22 +98,28 @@ registers the child for the same synchronous quit cleanup. Its private FIFOs
 are opened close-on-exec and unlinked before the child starts. This is not a
 fallback for releasing credential values.
 
-The clipboard value and detached clearer belong to `symvault`. When the bound
-`access status --json` advertises `clipboard_recovery_token`, the app creates
-and privately saves a fresh random attempt token with the timestamp before
-starting a copy. A receipt atomically replaces that marker with the copy ID.
-On launch, the app uses the exact ID if it has a receipt, or the exact token
-if the installed Vault still advertises support. The app never asks Vault to
-clear its newest record.
+The clipboard value and detached clearer belong to `symvault`. Before copy,
+the app resolves the vault through the bound CLI and privately saves the
+absolute vault path, explicit profile (if supplied), and dispatch time. If
+bound `access status --json` advertises `clipboard_recovery_token`, the marker
+also contains a new random token. A valid receipt replaces only that attempt's
+token with its copy ID. The app keeps up to eight unsettled attempts, oldest
+first. A full queue refuses new copies instead of evicting an older handle;
+relaunch lets Vault settle eligible entries.
 
-A token recovery that clears the item or finds it is not that copy settles the
-marker. `copy_not_found` also settles it, except that a first miss within the
-60-second copy timeout plus a 10-second launch margin is retained for one more
-launch in case the prior copy was still registering. A missing feature, a
-legacy timestamp-only marker, or a failed recovery produces the existing
-clipboard warning. I/O errors leave the marker for the next launch; no
-background retry is scheduled. Neither cancelling a pending operation nor
-quitting terminates the detached clearer.
+On launch, the app queries each stored target with explicit `--vault` (and
+`--profile` if recorded). It uses the exact ID or token, never Vault's latest
+record or the current default. A valid clear or `clipboard_not_ours` settles
+that entry. A token `copy_not_found` is final only if the query began at least
+100 seconds after dispatch (60-second approval timeout, 10-second launch
+margin, 30-second TTL). Within the same boot, both wall age and elapsed uptime
+must cross the window, so a forward clock change or repeated rapid relaunches
+cannot turn an early miss into a settlement.
+
+The app warns when recovery is unavailable, including unsupported tokens,
+I/O errors and legacy markers without a usable selector or target. It keeps
+exact handles for another launch. Cancelling a pending operation or quitting
+does not terminate the detached clearer.
 A queue decision records an agent approval or denial; it does not release a
 value or verify human presence.
 

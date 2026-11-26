@@ -34,17 +34,25 @@ struct VaultDesktopAccessTests {
         }
         private let state: Mutex<State>
         private let beforeReply: @Sendable () async throws -> Void
-        init(_ replies: [Reply], beforeReply: @escaping @Sendable () async throws -> Void = {}) {
+        private let doctorReply: CLIResult
+        init(_ replies: [Reply], doctorReply: CLIResult = VaultDesktopAccessTests.doctorResult(),
+             beforeReply: @escaping @Sendable () async throws -> Void = {}) {
             state = Mutex(State(replies: replies))
+            self.doctorReply = doctorReply
             self.beforeReply = beforeReply
         }
-        var calls: [Invocation] { state.withLock { $0.calls } }
+        var calls: [Invocation] { state.withLock { $0.calls.filter { !$0.arguments.contains("doctor") } } }
+        var doctorCalls: [Invocation] { state.withLock { $0.calls.filter { $0.arguments.contains("doctor") } } }
 
         func run(binary: VaultPinnedBinary, arguments: [String], timeout: Double) async throws -> CLIResult {
             try await run(binary: binary, arguments: arguments, stdin: nil, timeout: timeout)
         }
 
         func run(binary: VaultPinnedBinary, arguments: [String], stdin: Data?, timeout: Double) async throws -> CLIResult {
+            if arguments.contains("doctor") {
+                state.withLock { $0.calls.append(Invocation(arguments: arguments, stdin: stdin, timeout: timeout)) }
+                return doctorReply
+            }
             let reply = state.withLock { state in
                 state.calls.append(Invocation(arguments: arguments, stdin: stdin, timeout: timeout))
                 return state.replies.isEmpty ? nil : state.replies.removeFirst()
@@ -105,6 +113,23 @@ struct VaultDesktopAccessTests {
         return model
     }
 
+    static let originalVault = "/pinned-fixture/vault A"
+    static let originalTarget = VaultClipboardTarget(vaultPath: originalVault, profile: nil)
+    static let scopedArgs = ["--color", "never", "--vault", originalVault]
+    static let doctorArgs = ["--color", "never", "doctor", "--quick", "--no-network", "--only", "vault.initialized", "--json"]
+
+    static func doctorResult(_ vault: String = originalVault) -> CLIResult {
+        CLIResult(stdout: Data("""
+        {"schema_version":"1.0","vault_dir":"\(vault)","results":[{"id":"vault.initialized","status":"ok"}]}
+        """.utf8), stderr: Data(), exitCode: 0, isTruncated: false)
+    }
+
+    static func state(_ file: URL) throws -> ([String: Any], [[String: Any]]) {
+        let state = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let pending = try #require(state["pending"] as? [[String: Any]])
+        return (state, pending)
+    }
+
     static func status(_ features: String?, gate: String = "required") -> Reply {
         let member = features.map { "\"features\":\($0)," } ?? ""
         return result("""
@@ -123,11 +148,13 @@ struct VaultDesktopAccessTests {
         {"schema_version":1,"path":"\(Self.path)","field":"password","version":"\(Self.version)","ttl":30,"copy_id":"\(Self.copyID)","expires_at":1800000030,"clearer":true}
         """)
         let runner = Runner([receipt, receipt]) {
-            let marker = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
-            #expect(marker?["inFlightAt"] != nil)
+            let (_, pending) = try Self.state(file)
+            let marker = try #require(pending.last)
+            #expect(marker["inFlightAt"] != nil)
+            #expect((marker["target"] as? [String: String])?["vaultPath"] == Self.originalVault)
             let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber
             #expect(mode?.intValue == 0o600)
-            let candidate = try #require(marker?["recoveryToken"] as? String, "No recovery token was saved before dispatch")
+            let candidate = try #require(marker["recoveryToken"] as? String, "No recovery token was saved before dispatch")
             #expect(candidate.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil)
             persisted.withLock { $0.append(candidate) }
         }
@@ -136,15 +163,21 @@ struct VaultDesktopAccessTests {
         let model = await Self.model(client: client, metadata: Metadata(Self.detail()),
                                      handshake: VaultAccessHandshake(pin: pin, runner: statusRunner),
                                      recovery: VaultCopyRecovery(file: file), logger: logger)
-        for _ in 0..<2 {
+        var priorReceipts: [String] = []
+        for count in 1...2 {
             await model.requestValue(.copy, path: Self.path, field: "password", version: Self.version)
-            let saved = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
-            #expect(saved == ["copyID": Self.copyID])
+            let (_, saved) = try Self.state(file)
+            #expect(saved.count == count)
+            #expect(saved.allSatisfy { $0["copyID"] as? String == Self.copyID && $0["recoveryToken"] == nil })
+            let ids = saved.compactMap { $0["id"] as? String }
+            #expect(Array(ids.prefix(priorReceipts.count)) == priorReceipts)
+            priorReceipts = ids
         }
+        #expect(runner.doctorCalls == Array(repeating: Invocation(arguments: Self.doctorArgs, stdin: nil, timeout: 5), count: 2))
         let issued = persisted.withLock { $0 }
         #expect(issued.count == 2 && Set(issued).count == 2)
         for (call, candidate) in zip(runner.calls, issued) {
-            let expected = ["--color", "never", "access", "copy", Self.path, "--field", "password",
+            let expected = Self.scopedArgs + ["access", "copy", Self.path, "--field", "password",
                             "--expect-version", Self.version, "--ttl", "30s", "--timeout", "60s",
                             "--recovery-token", candidate, "--json"]
             let exact = call.arguments == expected && call.stdin == nil && call.timeout == 70
@@ -179,18 +212,19 @@ struct VaultDesktopAccessTests {
         #expect(receipt.copyID == Self.copyID)
         #expect(receipt.expiresAt == Date(timeIntervalSince1970: 1_800_000_030))
         #expect(receipt.clearerStarted)
-        let saved = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
-        #expect(saved == ["copyID": Self.copyID])
+        let (_, saved) = try Self.state(file)
+        #expect(saved.count == 1 && saved.first?["copyID"] as? String == Self.copyID)
+        #expect(saved.first?["recoveryToken"] == nil)
         #expect(model.visibleValue == nil)
         #expect(runner.calls.count == 1) // owns a detached clearer; no client timer/re-query
         let relaunch = VaultCopyRecovery(file: file)
         #expect(!relaunch.hasUnconfirmedCopy)
         await relaunch.recoverOnLaunch(using: client)
         await relaunch.recoverOnLaunch(using: client)
-        #expect(try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file)).isEmpty)
+        #expect(try Self.state(file).1.isEmpty)
         #expect(runner.calls.map(\.arguments) == [
-            ["--color", "never", "access", "copy", Self.path, "--field", "password", "--expect-version", Self.version, "--ttl", "30s", "--timeout", "60s", "--json"],
-            ["--color", "never", "access", "clipboard-clear", "--copy-id", Self.copyID, "--json"]
+            Self.scopedArgs + ["access", "copy", Self.path, "--field", "password", "--expect-version", Self.version, "--ttl", "30s", "--timeout", "60s", "--json"],
+            Self.scopedArgs + ["access", "clipboard-clear", "--copy-id", Self.copyID, "--json"]
         ])
         #expect(runner.calls.allSatisfy { $0.stdin == nil && $0.timeout == 70 })
         #expect(!(logger.messages.joined() + String(describing: receipt)).contains(Self.canary))
@@ -208,8 +242,10 @@ struct VaultDesktopAccessTests {
             """)]) {
             // Simulate the CLI's write and clearer-spawn outcome. Block the
             // receipt until the app is interrupted; no real pasteboard is used.
-            let marker = try JSONDecoder().decode([String: Date].self, from: Data(contentsOf: file))
-            #expect(marker == ["inFlightAt": copiedAt])
+            let (_, rows) = try Self.state(file)
+            let marker = try #require(rows.first)
+            #expect(marker["inFlightAt"] as? Double == copiedAt.timeIntervalSinceReferenceDate)
+            #expect(marker["recoveryToken"] == nil && rows.count == 1)
             published.withLock { $0 = clearerStarted }
             try await Task.sleep(for: .seconds(15))
         }
@@ -259,7 +295,7 @@ struct VaultDesktopAccessTests {
 
     enum RecoveryResult: CaseIterable, Sendable {
         case cleared, foreign, youngMiss, secondMiss, lateMiss, pasteboardUnavailable, writeFailed
-        case invalidToken, conflictingFlags, unknownSchema, truncated, noFeature
+        case invalidToken, conflictingFlags, unknownSchema, truncated, noFeature, targetMissing, clockJump
 
         func reply(echoing token: String) -> Reply {
             switch self {
@@ -268,8 +304,10 @@ struct VaultDesktopAccessTests {
                 return VaultDesktopAccessTests.result("""
                 {"schema_version":1,"copy_id":"\(VaultDesktopAccessTests.copyID)","cleared":\(self == .cleared),"ignored":"\(token)"\(code)}
                 """, exit: self == .cleared ? 0 : 1)
-            case .youngMiss, .secondMiss, .lateMiss:
+            case .youngMiss, .secondMiss, .lateMiss, .clockJump:
                 return Self.error("copy_not_found", 2, token)
+            case .targetMissing:
+                return Self.error("not_initialized", 3, token)
             case .pasteboardUnavailable:
                 return Self.error("pasteboard_unavailable", 1, token)
             case .writeFailed:
@@ -306,47 +344,46 @@ struct VaultDesktopAccessTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("copy-state.json")
         let copyTime = Date(timeIntervalSince1970: 1_800_000_000)
-        let first = VaultCopyRecovery(file: file, wallNow: { copyTime })
-        let candidate = try #require(try first.beginCopy(supportsRecoveryToken: true))
+        let first = VaultCopyRecovery(file: file, wallNow: { copyTime }, uptimeNow: { 1000 })
+        let candidate = try #require(try first.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget).token)
         first.finishCopy()
         let pin = VaultValueReleaseTests.acceptingPin()
-        let after = copyTime.addingTimeInterval(outcome == .lateMiss ? 70 : 69)
         let sequences: [RecoveryResult] = switch outcome {
-        case .youngMiss: [.youngMiss, .cleared]
-        case .secondMiss: [.youngMiss, .secondMiss]
-        case .pasteboardUnavailable, .writeFailed, .invalidToken, .conflictingFlags, .unknownSchema, .truncated, .noFeature:
+        case .youngMiss, .clockJump: [.youngMiss, .cleared]
+        case .secondMiss: [.youngMiss, .youngMiss, .cleared]
+        case .pasteboardUnavailable, .writeFailed, .invalidToken, .conflictingFlags, .unknownSchema, .truncated, .noFeature, .targetMissing:
             [outcome, .cleared]
         default: [outcome]
         }
-        for answer in sequences {
+        for (index, answer) in sequences.enumerated() {
+            let elapsed: Double = outcome == .lateMiss ? 100 : 2 + Double(index)
+            let after = copyTime.addingTimeInterval(outcome == .clockJump ? 3600 : elapsed)
             let statusRunner = Runner([Self.status(answer == .noFeature ? nil : Self.features, gate: "off")])
             let handshake = VaultAccessHandshake(pin: pin, runner: statusRunner)
             let runner = Runner(answer == .noFeature ? [] : [answer.reply(echoing: candidate)])
             let client = VaultValueClient(pin: pin, runner: runner)
-            let relaunched = VaultCopyRecovery(file: file, wallNow: { after })
+            let relaunched = VaultCopyRecovery(file: file, wallNow: { after }, uptimeNow: { 1000 + elapsed })
             #expect(!relaunched.hasUnconfirmedCopy) // No warning while recovery is pending.
             await relaunched.recoverOnLaunch(using: client, handshake: handshake)
             await relaunched.recoverOnLaunch(using: client, handshake: handshake)
-            #expect(statusRunner.calls.map(\.arguments) == [["--color", "never", "access", "status", "--json"]])
+            #expect(statusRunner.calls.map(\.arguments) == [Self.scopedArgs + ["access", "status", "--json"]])
             let exact = runner.calls == (answer == .noFeature ? [] : [Invocation(
-                arguments: ["--color", "never", "access", "clipboard-clear", "--recovery-token", candidate, "--json"],
+                arguments: Self.scopedArgs + ["access", "clipboard-clear", "--recovery-token", candidate, "--json"],
                 stdin: nil, timeout: 70
             )])
             #expect(exact, "Expected one exact token clear or no clear on feature absence")
-            let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+            let (_, saved) = try Self.state(file)
             switch answer {
-            case .cleared, .foreign, .lateMiss, .secondMiss:
-                #expect(saved?.isEmpty == true)
+            case .cleared, .foreign, .lateMiss:
+                #expect(saved.isEmpty)
                 #expect(!relaunched.hasUnconfirmedCopy)
             case .youngMiss:
-                let retained = saved?["recoveryToken"] as? String == candidate
-                #expect(retained)
-                #expect(saved?["retriedNotFound"] as? Bool == true)
+                let retained = saved.first?["recoveryToken"] as? String == candidate
+                #expect(retained && saved.count == 1)
                 #expect(!relaunched.hasUnconfirmedCopy)
             default:
-                let retained = saved?["recoveryToken"] as? String == candidate
-                #expect(retained)
-                #expect(saved?["retriedNotFound"] == nil)
+                let retained = saved.first?["recoveryToken"] as? String == candidate
+                #expect(retained && saved.count == 1)
                 #expect(relaunched.hasUnconfirmedCopy)
             }
         }
@@ -356,6 +393,161 @@ struct VaultDesktopAccessTests {
                                           handshake: VaultAccessHandshake(pin: pin, runner: noCommands))
         #expect(noCommands.calls.isEmpty)
         #expect(!cleanLaunch.hasUnconfirmedCopy)
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func newerDeniedCopyPreservesOlderUnsettledAttempt(secondAdvertises: Bool) async throws {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("copy-state.json")
+        let pin = VaultValueReleaseTests.acceptingPin()
+        let status = { VaultAccessHandshake(pin: pin, runner: Runner([Self.status(Self.features)])) }
+        let copiedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = VaultCopyRecovery(file: file, wallNow: { copiedAt }, uptimeNow: { 1000 })
+        // Vault may have published just before this simulated transport timeout.
+        let firstClient = VaultValueClient(pin: pin, runner: Runner([.failure(.timeout)]))
+        let aModel = await Self.model(client: firstClient, metadata: Metadata(Self.detail()), handshake: status(), recovery: first)
+        await aModel.requestValue(.copy, path: Self.path, field: "password", version: Self.version)
+        let a = try #require(try Self.state(file).1.first?["recoveryToken"] as? String)
+        #expect(aModel.copyReceipt == nil)
+
+        let second = VaultCopyRecovery(file: file, wallNow: { copiedAt.addingTimeInterval(1) }, uptimeNow: { 1001 })
+        let failedRecovery = Runner([RecoveryResult.pasteboardUnavailable.reply(echoing: a)])
+        await second.recoverOnLaunch(using: VaultValueClient(pin: pin, runner: failedRecovery), handshake: status())
+        #expect(second.hasUnconfirmedCopy)
+        let secondRunner = Runner([Self.refusal("approval_denied", exit: 3)])
+        let secondHandshake = VaultAccessHandshake(pin: pin, runner: Runner([Self.status(secondAdvertises ? Self.features : nil)]))
+        let bModel = await Self.model(client: VaultValueClient(pin: pin, runner: secondRunner), metadata: Metadata(Self.detail()),
+                                      handshake: secondHandshake, recovery: second)
+        await bModel.requestValue(.copy, path: Self.path, field: "password", version: Self.version)
+        let (_, two) = try Self.state(file)
+        try #require(two.count == 2)
+        let priorKept = two.first?["recoveryToken"] as? String == a
+        #expect(priorKept)
+        let b = two.last?["recoveryToken"] as? String
+        #expect((b != nil) == secondAdvertises)
+        #expect(secondRunner.calls.count == 1 && bModel.copyReceipt == nil)
+
+        let third = VaultCopyRecovery(file: file, wallNow: { copiedAt.addingTimeInterval(2) }, uptimeNow: { 1002 })
+        let recovery = Runner([RecoveryResult.cleared.reply(echoing: a)] + (b.map { [RecoveryResult.youngMiss.reply(echoing: $0)] } ?? []))
+        await third.recoverOnLaunch(using: VaultValueClient(pin: pin, runner: recovery), handshake: status())
+        let tokens = [a] + (b.map { [$0] } ?? [])
+        let exact = recovery.calls.map(\.arguments) == tokens.map {
+            Self.scopedArgs + ["access", "clipboard-clear", "--recovery-token", $0, "--json"]
+        }
+        #expect(exact, "Newer denial must not overwrite the earlier exact selector")
+        let (state, remaining) = try Self.state(file)
+        #expect(remaining.count == (secondAdvertises ? 1 : 0))
+        let correctSurvivor = remaining.first?["recoveryToken"] as? String == b
+        #expect(correctSurvivor)
+        #expect(state["legacyWarning"] as? Bool == !secondAdvertises)
+    }
+
+    @MainActor @Test func fullCopyQueueKeepsEveryOlderHandle() throws {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("copy-state.json")
+        let recovery = VaultCopyRecovery(file: file)
+        for _ in 0..<8 {
+            _ = try recovery.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget)
+            recovery.finishCopy()
+        }
+        #expect(try Self.state(file).1.count == 8)
+        let before = try Data(contentsOf: file)
+        do {
+            _ = try recovery.beginCopy(supportsRecoveryToken: true, target: Self.originalTarget)
+            Issue.record("A full recovery store must refuse rather than evict")
+        } catch {
+            #expect((error as? VaultValueError)?.code == "copy_recovery_queue_full")
+        }
+        let preserved = try Data(contentsOf: file) == before
+        #expect(preserved)
+    }
+
+    @MainActor @Test(arguments: [false, true], [false, true])
+    func changedSelectionStillRecoversOriginalVault(namedProfile: Bool, hasReceipt: Bool) async throws {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("copy-state.json")
+        let pin = VaultValueReleaseTests.acceptingPin()
+        let secondVault = "/pinned-fixture/vault B"
+        let profile = namedProfile ? "team" : nil
+        let scope = Self.scopedArgs + (profile.map { ["--profile", $0] } ?? [])
+        let config = Self.result("{\"valid\":true,\"path\":\"\(Self.originalVault)/config.yaml\"}")
+        let receipt = Self.result("""
+        {"schema_version":1,"path":"\(Self.path)","field":"password","version":"\(Self.version)","ttl":30,"copy_id":"\(Self.copyID)","expires_at":1800000030,"clearer":true}
+        """)
+        let runner = Runner((namedProfile ? [config] : []) + [receipt])
+        let client = VaultValueClient(pin: pin, runner: runner)
+        let target = try await client.resolveClipboardTarget(profile: profile)
+        #expect(target == VaultClipboardTarget(vaultPath: Self.originalVault, profile: profile))
+        if namedProfile {
+            #expect(runner.calls.map(\.arguments) == [["--color", "never", "--profile", "team", "config", "validate", "--json"]])
+            #expect(runner.doctorCalls.isEmpty)
+        } else {
+            #expect(runner.doctorCalls.map(\.arguments) == [Self.doctorArgs])
+        }
+        let first = VaultCopyRecovery(file: file)
+        let attempt = try first.beginCopy(supportsRecoveryToken: true, target: target)
+        let token = try #require(attempt.token)
+        let copied = try await client.copy(path: Self.path, field: "password", version: Self.version, target: target, recoveryToken: token)
+        let exactCopy = runner.calls.last?.arguments == scope + ["access", "copy", Self.path, "--field", "password",
+            "--expect-version", Self.version, "--ttl", "30s", "--timeout", "60s", "--recovery-token", token, "--json"]
+        #expect(exactCopy)
+        if hasReceipt { first.record(copied, attemptID: attempt.id, using: client) }
+        first.finishCopy()
+        let saved = try #require(try Self.state(file).1.first?["target"] as? [String: String])
+        #expect(saved["vaultPath"] == Self.originalVault && saved["profile"] == profile)
+
+        let recoveryRunner = Runner([.commandResult { args in
+            // A new default/repointed profile resolves to B if any call omits
+            // the explicit path. Only the original vault has the fixture item.
+            guard args.contains(Self.originalVault) else {
+                return RecoveryResult.errorResult("copy_not_found", 2, token)
+            }
+            return CLIResult(stdout: Data("{\"schema_version\":1,\"copy_id\":\"\(Self.copyID)\",\"cleared\":true}".utf8),
+                             stderr: Data(), exitCode: 0, isTruncated: false)
+        }], doctorReply: Self.doctorResult(secondVault))
+        let statusRunner = Runner(hasReceipt ? [] : [Self.status(Self.features, gate: "off")], doctorReply: Self.doctorResult(secondVault))
+        let relaunched = VaultCopyRecovery(file: file)
+        await relaunched.recoverOnLaunch(using: VaultValueClient(pin: pin, runner: recoveryRunner),
+                                         handshake: VaultAccessHandshake(pin: pin, runner: statusRunner))
+        let selector = hasReceipt ? ["--copy-id", Self.copyID] : ["--recovery-token", token]
+        let exact = recoveryRunner.calls.map(\.arguments) == [scope + ["access", "clipboard-clear"] + selector + ["--json"]]
+        #expect(exact, "Recovery did not pin the original vault and profile")
+        #expect(statusRunner.calls.map(\.arguments) == (hasReceipt ? [] : [scope + ["access", "status", "--json"]]))
+        #expect(recoveryRunner.doctorCalls.isEmpty && statusRunner.doctorCalls.isEmpty)
+        #expect(try Self.state(file).1.isEmpty)
+        #expect(!relaunched.hasUnconfirmedCopy)
+    }
+
+    @MainActor @Test func malformedTargetRefusesBeforeAnyCopyOrMarker() async {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("copy-state.json")
+        let pin = VaultValueReleaseTests.acceptingPin()
+        let runner = Runner([], doctorReply: Self.doctorResult("relative/untrusted"))
+        let model = await Self.model(client: VaultValueClient(pin: pin, runner: runner), metadata: Metadata(Self.detail()),
+                                     recovery: VaultCopyRecovery(file: file))
+        await model.requestValue(.copy, path: Self.path, field: "password", version: Self.version)
+        #expect(runner.doctorCalls.count == 1 && runner.calls.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(model.errorMessage == "Copy did not start because Symaira Vault could not identify the selected vault.")
+    }
+
+    @MainActor @Test func unboundLegacyAttemptNeverTargetsNewDefault() async throws {
+        let directory = symBrainTestTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("copy-state.json")
+        try Data("{\"copyID\":\"\(Self.copyID)\",\"inFlightAt\":0}".utf8).write(to: file)
+        let runner = Runner([])
+        let pin = VaultValueReleaseTests.acceptingPin()
+        let launch = VaultCopyRecovery(file: file)
+        await launch.recoverOnLaunch(using: VaultValueClient(pin: pin, runner: runner),
+                                     handshake: VaultAccessHandshake(pin: pin, runner: runner))
+        #expect(launch.hasUnconfirmedCopy)
+        #expect(runner.calls.isEmpty && runner.doctorCalls.isEmpty)
     }
 
     @MainActor @Test func recoveryTokenNeverSurfacesInCopyFailureOrClearError() async throws {
@@ -391,7 +583,7 @@ struct VaultDesktopAccessTests {
         for code in ["unknown_error", "recovery_token_reused"] {
             do {
                 _ = try await errorClient.copy(path: Self.path, field: "password", version: Self.version,
-                                               profile: nil, recoveryToken: candidate)
+                                               target: Self.originalTarget, recoveryToken: candidate)
                 Issue.record("Expected a code-only copy failure")
             } catch {
                 let leaked = String(reflecting: error).contains(candidate)
@@ -401,7 +593,7 @@ struct VaultDesktopAccessTests {
         }
         let clearClient = VaultValueClient(pin: pin, runner: Runner([RecoveryResult.error(candidate, 9, candidate)]))
         do {
-            _ = try await clearClient.clipboardClear(recoveryToken: candidate, profile: nil)
+            _ = try await clearClient.clipboardClear(recoveryToken: candidate, target: Self.originalTarget)
             Issue.record("Expected a code-only recovery failure")
         } catch {
             let leaked = String(reflecting: error).contains(candidate)
@@ -526,7 +718,7 @@ struct VaultDesktopAccessTests {
         let clock = Clock()
         let runner = Runner([Self.reveal("password")])
         let client = VaultValueClient(pin: VaultValueReleaseTests.acceptingPin(), runner: runner)
-        let recovery = VaultCopyRecovery(storedID: nil, wallNow: { clock.wall }) { _ in }
+        let recovery = VaultCopyRecovery(wallNow: { clock.wall })
         let receipt = VaultCopyReceipt(copyID: Self.copyID, expiresAt: clock.wall.addingTimeInterval(10), clearerStarted: false)
         let model = await Self.model(client: client, metadata: Metadata(Self.detail()), clock: clock, recovery: recovery)
         await model.requestValue(.reveal, path: Self.path, field: "password", version: Self.version)

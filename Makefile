@@ -228,20 +228,22 @@ FUZZ_RUNS ?= 10000
 
 # RUST-019: the Go core is retired (last Go commit 36aad3d4, branch
 # oracle-pins/last-go-36aad3d4; last Go release tag v0.12.2 = 29520267); build,
-# test and lint map to the Rust workspace. `build` stamps symdesk with VERSION and
-# copies it to bin/. The project journal is linked into symdesk (`symdesk room
-# ...`); bin/symroom is a symlink to symdesk that answers as `symroom`
-# (product contract revision 8).
+# `build` stamps symdesk/symaira with VERSION and copies both to bin/. The
+# project journal is linked into symdesk (`symdesk room ...`); bin/symroom is a
+# symlink to symdesk that answers as `symroom` (product contract revision 8).
+# N2a adds the unified `symaira` entry point; release symlinks follow in
+# scripts/release.
 # Default features include embedded memory (plan P4), so the release binary
 # carries it. The process-only build is
 # `cargo build -p symdesk-cli --no-default-features`; see README.md and
 # docs/one-core/k1-memory.md §11.
 build:
-	SYMDESK_VERSION="$(if $(VERSION),$(VERSION),devel)" SYMROOM_VERSION="$(if $(VERSION),$(VERSION),dev)" \
-		$(CARGO) build --release --locked -p symdesk-cli --bin symdesk
+	SYMDESK_VERSION="$(if $(VERSION),$(VERSION),devel)" SYMROOM_VERSION="$(if $(VERSION),$(VERSION),dev)" SYMBRAIN_VERSION="$(if $(VERSION),$(VERSION),dev)" \
+		$(CARGO) build --release --locked -p symdesk-cli -p symaira-cli --bin symdesk --bin symaira
 	@mkdir -p bin
-	rm -f bin/symdesk bin/symroom
+	rm -f bin/symdesk bin/symroom bin/symaira
 	cp "$(RUST_TARGET_DIR)/release/symdesk" bin/symdesk
+	cp "$(RUST_TARGET_DIR)/release/symaira" bin/symaira
 	ln -s symdesk bin/symroom
 
 test: rust-test

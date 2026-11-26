@@ -1,0 +1,30 @@
+[package]
+name = "symaira-cli"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "symaira"
+path = "src/main.rs"
+
+# The Brain binary's own source, built under a test-only name so parity
+# comparisons do not depend on which packages Cargo happened to select.
+[[bin]]
+name = "symbrain-oracle"
+path = "../../brain/rust/symbrain-cli/src/main.rs"
+
+[dependencies]
+symdesk-cli = { path = "../symdesk-cli" }
+symbrain-cli = { path = "../../brain/rust/symbrain-cli" }
+symroom-cli.workspace = true
+# Test-only oracle: the frozen `symbrain` binary's own main, built as a
+# separate bin target so parity tests can run under `-p symaira-cli` alone.
+symaira-cutover.workspace = true
+
+[dev-dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

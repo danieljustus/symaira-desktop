@@ -89,7 +89,7 @@ class InstallerTestCase: XCTestCase {
     private(set) var root: URL!
     let version = "0.14.0"
     let team = "ABCDE12345"
-    var assetName: String { "SymDesk-\(version).zip" }
+    var assetName: String { "Symaira-\(version).zip" }
     var downloadURL: URL {
         URL(string: "https://github.com/danieljustus/symaira-desktop/releases/download/v\(version)/\(assetName)")!
     }

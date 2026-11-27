@@ -57,11 +57,11 @@ enum DeskUpdatePolicy {
         archiveNames(forTag: tag)?.first
     }
 
-    /// The current name first, then the last release's name. A v0.17.0 update
-    /// may be fetched from a release whose ZIP is still called `SymDesk-…`;
-    /// accepting both keeps the update path working during the rename.
+    /// Only the shipped ZIP name. `SymDesk-<v>.zip` is a pre-rename
+    /// `com.symaira.desktop` build, which `verifyApp` rejects on identity
+    /// anyway; accepting it adds dead surface without a use.
     static func archiveNames(forTag tag: String) -> [String]? {
-        version(fromTag: tag).map { ["Symaira-\($0).zip", "SymDesk-\($0).zip"] }
+        version(fromTag: tag).map { ["Symaira-\($0).zip"] }
     }
 
     /// Only a file on this repository's release downloads, over https.

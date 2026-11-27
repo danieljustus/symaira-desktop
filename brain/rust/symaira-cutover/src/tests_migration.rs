@@ -199,6 +199,48 @@ fn temp_leftovers(store: &std::path::Path) -> bool {
         .any(|entry| entry.unwrap().file_name().to_string_lossy().contains("symaira-migrate"))
 }
 
+/// I2: a checkpoint racing between the `.db` and `-wal` file copies must not
+/// produce a database that lost committed frames.
+#[test]
+fn wal_group_is_copied_consistently_when_a_checkpoint_races() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let store = root.join("store");
+    let pair = pair(root, "data", "old-data", "new-data");
+    fs::create_dir(&pair.from).unwrap();
+    let db = pair.from.join("default.db");
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    connection
+        .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE notes (id INTEGER PRIMARY KEY);")
+        .unwrap();
+    for id in 0..50 {
+        connection
+            .execute("INSERT INTO notes (id) VALUES (?1)", [id])
+            .unwrap();
+    }
+    assert!(pair.from.join("default.db-wal").exists(), "prepared WAL frames");
+
+    crate::tests_wal::arm(Box::new(move || {
+        connection
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO notes (id) VALUES (50);")
+            .unwrap();
+        // Keep the writer alive so the WAL group exists for the retry.
+        std::mem::forget(connection);
+    }));
+
+    let outcome = ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap();
+    assert!(matches!(outcome, Outcome::Created { .. }), "{outcome:?}");
+    let copied = rusqlite::Connection::open(pair.to.join("default.db")).unwrap();
+    let count: i64 = copied
+        .query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 51, "the copy must contain the committed WAL frames");
+    let integrity: String = copied
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+}
+
 #[test]
 fn a_live_lock_holder_waits_then_copies() {
     let temp = tempfile::tempdir().unwrap();

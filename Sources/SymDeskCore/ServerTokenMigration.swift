@@ -2,6 +2,14 @@ import Foundation
 import Security
 import SymairaKeychain
 
+/// Errors from a keychain store that the migration can classify. A denied
+/// read (user dismissed the system prompt) is retryable and must never burn
+/// the one-time marker.
+public enum ServerTokenStoreError: Error, Equatable, Sendable {
+    case denied
+    case failed(String)
+}
+
 /// A keychain seam. Production uses `KeychainServerTokenStore`; tests inject an
 /// in-memory store so no test ever reads the real login keychain.
 public protocol ServerTokenStoring: Sendable {
@@ -28,9 +36,32 @@ public enum ServerTokenMigration {
         public var alreadyMigrated = false
         public var copied = false
         public var keptExisting = false
+        /// The user must enter the token again (no item, inaccessible item,
+        /// failed write). Shown as a hint in the first-launch notice and the
+        /// connect sheet.
         public var needsReentry = false
+        /// A system prompt was dismissed or refused: retry on a later launch.
+        public var denied = false
+        /// A read or write failed for a reason other than "no item": retry.
+        public var failed = false
 
         public init() {}
+    }
+
+    /// The user-facing re-entry hint, only for a result that actually failed.
+    public static let reentryHint = "The server token was not carried over. "
+        + "Enter it again in Connect server so Symaira can reach your server."
+
+    private static func isDenied(_ error: Error) -> Bool {
+        if case .denied? = error as? ServerTokenStoreError { return true }
+        guard case .readFailed(let status)? = error as? SymairaKeychainError else { return false }
+        return [errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed].contains(status)
+    }
+
+    private static func recordFailure(_ error: Error, in result: inout Result) {
+        result.needsReentry = true
+        result.failed = true
+        result.denied = isDenied(error)
     }
 
     /// - Parameters:
@@ -51,28 +82,39 @@ public enum ServerTokenMigration {
             result.alreadyMigrated = true
             return result
         }
-        defer { defaults.set(now, forKey: markerKey) }
-        // A token already in the new service wins; the old one is not touched.
-        if let current = try? store.readToken(service: newService, account: account),
-           !current.isEmpty
-        {
-            result.keptExisting = true
+        // A token already in the new service wins. A failed read here is a
+        // reason to retry, not a reason to skip the legacy item.
+        do {
+            if let current = try store.readToken(service: newService, account: account),
+               !current.isEmpty
+            {
+                result.keptExisting = true
+                defaults.set(now, forKey: markerKey)
+                return result
+            }
+        } catch {
+            recordFailure(error, in: &result)
             return result
         }
-        guard let legacy = try? store.readToken(service: legacyService, account: account),
-              !legacy.isEmpty
-        else {
-            result.needsReentry = true
+
+        let legacy: String?
+        do {
+            legacy = try store.readToken(service: legacyService, account: account)
+        } catch {
+            recordFailure(error, in: &result)
+            return result
+        }
+        guard let legacy, !legacy.isEmpty else {
+            // A definitive "nothing to copy": there is no prompt to retry.
+            defaults.set(now, forKey: markerKey)
             return result
         }
         do {
             try store.saveToken(legacy, service: newService, account: account)
             result.copied = true
+            defaults.set(now, forKey: markerKey)
         } catch {
-            // An iOS access group can reject the write. Report the re-entry
-            // hint instead of losing the marker: re-running would repeat a
-            // prompt on every launch.
-            result.needsReentry = true
+            recordFailure(error, in: &result)
         }
         return result
     }

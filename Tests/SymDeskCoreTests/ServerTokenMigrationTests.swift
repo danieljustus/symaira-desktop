@@ -57,14 +57,15 @@ final class ServerTokenMigrationTests: XCTestCase {
         XCTAssertEqual(box.items[item(ServerTokenMigration.newMacService)], "new")
     }
 
-    func testMissingLegacyTokenReportsReentry() {
+    func testMissingLegacyTokenIsADefinitiveNothingToCopy() {
         let result = ServerTokenMigration.migrateIfNeeded(
             legacyService: ServerTokenMigration.legacyIOSService,
             newService: ServerTokenMigration.newIOSService,
             store: InMemoryServerTokenStore(), defaults: defaults)
 
-        XCTAssertTrue(result.needsReentry)
+        XCTAssertFalse(result.needsReentry)
         XCTAssertFalse(result.copied)
+        XCTAssertNotNil(defaults.object(forKey: ServerTokenMigration.markerKey))
     }
 
     func testMigrationRunsOnce() {
@@ -86,5 +87,69 @@ final class ServerTokenMigrationTests: XCTestCase {
 
         XCTAssertTrue(second.alreadyMigrated)
         XCTAssertNil(box.items[item(ServerTokenMigration.newMacService)])
+    }
+
+    // MARK: - I2: a failed or denied migration must not burn its marker
+
+    private struct FailingStore: ServerTokenStoring {
+        let failure: ServerTokenStoreError
+        func readToken(service: String, account: String) throws -> String? {
+            if case .failed = failure, service == ServerTokenMigration.newMacService { return nil }
+            if case .failed = failure, service == ServerTokenMigration.legacyMacService { return "legacy-token" }
+            throw failure
+        }
+        func saveToken(_ token: String, service: String, account: String) throws {
+            throw ServerTokenStoreError.failed("save")
+        }
+        func deleteToken(service: String, account: String) {}
+    }
+
+    func testReadErrorDoesNotSetMarkerSoThePromptCanBeRetried() {
+        let result = ServerTokenMigration.migrateIfNeeded(
+            legacyService: ServerTokenMigration.legacyMacService,
+            newService: ServerTokenMigration.newMacService,
+            store: FailingStore(failure: .failed("new-service read")), defaults: defaults)
+
+        XCTAssertTrue(result.needsReentry)
+        XCTAssertTrue(result.failed)
+        XCTAssertFalse(result.denied)
+        XCTAssertNil(defaults.object(forKey: ServerTokenMigration.markerKey),
+                     "a read error is not a definitive 'nothing to copy'")
+    }
+
+    func testDeniedKeychainReadDoesNotSetMarker() {
+        let result = ServerTokenMigration.migrateIfNeeded(
+            legacyService: ServerTokenMigration.legacyMacService,
+            newService: ServerTokenMigration.newMacService,
+            store: FailingStore(failure: .denied), defaults: defaults)
+
+        XCTAssertTrue(result.needsReentry)
+        XCTAssertTrue(result.denied)
+        XCTAssertNil(defaults.object(forKey: ServerTokenMigration.markerKey),
+                     "a dismissed system prompt must come back on the next launch")
+        XCTAssertEqual(ServerTokenMigration.reentryHint.contains("Enter it again"), true)
+    }
+
+    func testSaveErrorDoesNotSetMarkerAndKeepsTheOldToken() {
+        let result = ServerTokenMigration.migrateIfNeeded(
+            legacyService: ServerTokenMigration.legacyMacService,
+            newService: ServerTokenMigration.newMacService,
+            store: FailingStore(failure: .failed("save")), defaults: defaults)
+
+        XCTAssertTrue(result.needsReentry)
+        XCTAssertTrue(result.failed)
+        XCTAssertNil(defaults.object(forKey: ServerTokenMigration.markerKey),
+                     "a failed write leaves the migration retryable")
+    }
+
+    func testDefinitiveNothingToCopySetsTheMarkerWithoutAReentryHint() {
+        let result = ServerTokenMigration.migrateIfNeeded(
+            legacyService: ServerTokenMigration.legacyMacService,
+            newService: ServerTokenMigration.newMacService,
+            store: InMemoryServerTokenStore(), defaults: defaults)
+
+        XCTAssertFalse(result.copied)
+        XCTAssertFalse(result.needsReentry, "a fresh install is not a failed migration")
+        XCTAssertNotNil(defaults.object(forKey: ServerTokenMigration.markerKey))
     }
 }

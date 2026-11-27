@@ -44,13 +44,32 @@ public enum ServerConnectionConfig {
     // The renamed product uses `com.symaira.server`. The old item is copied
     // once by `ServerTokenMigration` (which keeps the old service for
     // rollback); the login keychain is still required on macOS.
-    private static let keychain = KeychainServerTokenStore()
+    public static let keychain = KeychainServerTokenStore()
 
-    public static var tokenMigrationResult: ServerTokenMigration.Result {
-        ServerTokenMigration.migrateIfNeeded(
+    /// Set only when a token actually needs re-entry; cleared after a
+    /// successful copy (or when a new token was already present).
+    public static let reentryHintKey = "symaira.server.tokenReentryHint"
+
+    @discardableResult
+    public static func migrateTokenIfNeeded() -> ServerTokenMigration.Result {
+        let result = ServerTokenMigration.migrateIfNeeded(
             legacyService: ServerTokenMigration.legacyMacService,
             newService: ServerTokenMigration.newMacService,
             store: keychain)
+        if result.needsReentry {
+            UserDefaults.standard.set(ServerTokenMigration.reentryHint, forKey: reentryHintKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: reentryHintKey)
+        }
+        return result
+    }
+
+    public static func tokenReentryHint(in defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: reentryHintKey)
+    }
+
+    public static var tokenMigrationResult: ServerTokenMigration.Result {
+        migrateTokenIfNeeded()
     }
 
     public static var hasConnection: Bool {

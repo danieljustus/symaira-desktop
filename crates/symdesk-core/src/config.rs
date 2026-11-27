@@ -61,7 +61,10 @@ fn collect_environment(
     Ok(environment)
 }
 
-fn is_configuration_environment_name(name: &str) -> bool {
+/// Whether a non-UTF-8 value for `name` is a configuration error (public for
+/// the alias contract test in the `symaira` CLI crate).
+#[must_use]
+pub fn is_configuration_environment_name(name: &str) -> bool {
     // Match the keys consumed by these loaders, not whole namespaces. Keep
     // this exact list aligned with the configuration and path lookups below.
     matches!(
@@ -1069,27 +1072,6 @@ mod environment_snapshot_tests {
                 Err(format!("environment variable {name} is not valid UTF-8"))
             );
         }
-    }
-}
-
-#[cfg(test)]
-mod configuration_environment_name_tests {
-    use super::is_configuration_environment_name;
-
-    #[test]
-    fn new_names_come_from_the_allow_list_without_changing_the_frozen_legacy_set() {
-        for name in [
-            "SYMAIRA_SERVER_TOKEN",
-            "SYMAIRA_WORKER_TOKEN",
-            "SYMAIRA_ANTHROPIC_URL",
-        ] {
-            assert!(is_configuration_environment_name(name), "{name}");
-        }
-        // The frozen `symdesk` binary ignored non-UTF-8 values of these legacy
-        // names; adding them would change its exit code.
-        assert!(!is_configuration_environment_name("SYMDESK_SERVER_TOKEN"));
-        assert!(!is_configuration_environment_name("SYMDESK_WORKER_TOKEN"));
-        assert!(is_configuration_environment_name("SYMDESK_VAULT"));
     }
 }
 

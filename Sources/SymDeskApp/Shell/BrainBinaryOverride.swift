@@ -29,11 +29,11 @@ enum BrainBinaryOverride: Equatable {
         }
         switch info.st_mode & S_IFMT {
         case S_IFDIR:
-            return .invalid("\(path) is a folder. Enter the path of the symbrain file itself.")
+            return .invalid("\(path) is a folder. Enter the path of the Symaira CLI file itself.")
         case S_IFREG:
             break
         default:
-            return .invalid("\(path) is not a regular file. Enter the path of the symbrain program.")
+            return .invalid("\(path) is not a regular file. Enter the path of the Symaira CLI program.")
         }
         guard FileManager.default.isExecutableFile(atPath: path) else {
             return .invalid("\(path) is not executable. Run chmod +x on it or choose another file.")

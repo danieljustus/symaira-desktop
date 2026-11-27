@@ -88,7 +88,7 @@ enum MobileVaultError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreadableVault:
-            return "SymDesk could not read this folder. Select the vault again in Files."
+            return "Symaira could not read this folder. Select the vault again in Files."
         case .invalidBookmark:
             return "The saved vault permission expired. Select the vault again."
         }
@@ -462,7 +462,7 @@ final class MobileVaultStore: ObservableObject {
             // a temporary directory instead.
             resolvedOutbox = (try? MobileOutbox(directory: MobileOutbox.defaultDirectory()))
                 ?? (try? MobileOutbox(directory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent("SymDeskMobile-Outbox-\(UUID().uuidString)")))!
+                    .appendingPathComponent("SymairaMobile-Outbox-\(UUID().uuidString)")))!
         }
         self.outbox = resolvedOutbox
         self.writeCoordinator = MobileWriteCoordinator(outbox: resolvedOutbox)
@@ -478,7 +478,7 @@ final class MobileVaultStore: ObservableObject {
                 create: true
             )) ?? FileManager.default.temporaryDirectory
             self.searchIndex = MobileSearchIndex(
-                fileURL: base.appendingPathComponent("SymDeskMobile/search-index.json")
+                fileURL: base.appendingPathComponent("SymairaMobile/search-index.json")
             )
         }
         Task { await writeCoordinator.setOnChange { [weak self] in

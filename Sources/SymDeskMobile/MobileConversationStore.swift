@@ -78,7 +78,7 @@ actor MobileConversationStore {
                 appropriateFor: nil,
                 create: true
             )
-            self.directory = base.appendingPathComponent("SymDeskMobile/Chats", isDirectory: true)
+            self.directory = base.appendingPathComponent("SymairaMobile/Chats", isDirectory: true)
         }
         self.encoder = JSONEncoder()
         self.encoder.dateEncodingStrategy = .iso8601

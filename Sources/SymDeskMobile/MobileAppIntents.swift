@@ -21,7 +21,7 @@ enum MobileAppAction: String, Codable, Sendable {
 /// container decision for all of them.
 enum MobileAppActionStore {
     /// Shared App Group container. `var` so tests can isolate the suite.
-    nonisolated(unsafe) static var suiteName = "group.com.symaira.desktop.ios"
+    nonisolated(unsafe) static var suiteName = MobileAppGroupMigration.newGroupID
     static let didSetNotification = Notification.Name("symdesk.mobile.app-action-set")
     private static let key = "symdesk.mobile.pending-action.v1"
 
@@ -30,7 +30,7 @@ enum MobileAppActionStore {
     }
 
     static func pending() -> MobileAppAction? {
-        guard let raw = defaults().string(forKey: key) else { return nil }
+        guard let raw = MobileAppGroupStore.object(forKey: key, in: defaults()) as? String else { return nil }
         return MobileAppAction(rawValue: raw)
     }
 
@@ -52,7 +52,7 @@ enum MobileAppActionStore {
 struct OpenNewNoteIntent: AppIntent {
     static var title: LocalizedStringResource { "New note" }
     static var description: IntentDescription {
-        "Opens the SymDesk composer to write a new note."
+        "Opens the Symaira composer to write a new note."
     }
     static var openAppWhenRun: Bool { true }
 
@@ -68,7 +68,7 @@ struct OpenNewNoteIntent: AppIntent {
 struct OpenScanDocumentIntent: AppIntent {
     static var title: LocalizedStringResource { "Scan document" }
     static var description: IntentDescription {
-        "Opens the SymDesk document scanner to capture a document."
+        "Opens the Symaira document scanner to capture a document."
     }
     static var openAppWhenRun: Bool { true }
 

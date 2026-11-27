@@ -25,9 +25,9 @@ final class DeskUpdatePolicyTests: XCTestCase {
         return folder
     }
 
-    static let zipURL = "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/SymDesk-0.14.0.zip"
+    static let zipURL = "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip"
     static let dmgURL =
-        "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-Desktop-0.14.0-macos.dmg"
+        "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0-macos.dmg"
 
     /// The assets `release.yml` uploads for the app, next to the CLI archives.
     static func release(tag: String = "v0.14.0", assets: [Asset]? = nil) -> ReleaseInfo {
@@ -35,14 +35,14 @@ final class DeskUpdatePolicyTests: XCTestCase {
             tagName: tag, htmlURL: "https://github.com/danieljustus/symaira-desktop/releases/tag/\(tag)",
             assets: assets ?? [
                 Asset(name: "symdesk_0.14.0_darwin_arm64.tar.gz", browserDownloadURL: "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/symdesk_0.14.0_darwin_arm64.tar.gz", size: 10),
-                Asset(name: "SymDesk-0.14.0.zip", browserDownloadURL: zipURL, size: 20),
-                Asset(name: "Symaira-Desktop-0.14.0-macos.dmg", browserDownloadURL: dmgURL, size: 30),
+                Asset(name: "Symaira-0.14.0.zip", browserDownloadURL: zipURL, size: 20),
+                Asset(name: "Symaira-0.14.0-macos.dmg", browserDownloadURL: dmgURL, size: 30),
             ])
     }
 
     static func environment(
         method: InstallMethod = .directDownload, cask: Bool = false, team: String? = "ABCDE12345",
-        path: String = "/Applications/SymDesk.app"
+        path: String = "/Applications/Symaira.app"
     ) -> DeskUpdatePolicy.Environment {
         DeskUpdatePolicy.Environment(
             appURL: URL(fileURLWithPath: path), installMethod: { _ in method }, isCaskManaged: { cask },
@@ -54,7 +54,7 @@ final class DeskUpdatePolicyTests: XCTestCase {
     func testOnlyAPlainStableTagYieldsAVersionAndAnArchiveName() {
         XCTAssertEqual(DeskUpdatePolicy.version(fromTag: "v0.14.0"), "0.14.0")
         XCTAssertEqual(DeskUpdatePolicy.version(fromTag: "0.14.0"), "0.14.0")
-        XCTAssertEqual(DeskUpdatePolicy.archiveName(forTag: "v1.2.3"), "SymDesk-1.2.3.zip")
+        XCTAssertEqual(DeskUpdatePolicy.archiveName(forTag: "v1.2.3"), "Symaira-1.2.3.zip")
         for bad in ["", "v", "v1.2", "v1.2.3.4", "v1.2.3-rc1", "v1.2.x", "main", "v1.2.3/../x", "../v1.2.3", "v1..3", "v١.٢.٣"] {
             XCTAssertNil(DeskUpdatePolicy.version(fromTag: bad), bad)
             XCTAssertNil(DeskUpdatePolicy.archiveName(forTag: bad), bad)
@@ -65,9 +65,21 @@ final class DeskUpdatePolicyTests: XCTestCase {
         XCTAssertEqual(DeskUpdatePolicy.installAsset(in: Self.release()), .archive(URL(string: Self.zipURL)!))
     }
 
+    /// A v0.17.0 release may still carry the previous ZIP name; both names
+    /// stay installable while the artifact rename rolls out.
+    func testThePreviousArchiveNameIsAlsoAccepted() {
+        let legacyURL = Self.zipURL.replacingOccurrences(of: "Symaira-0.14.0.zip", with: "SymDesk-0.14.0.zip")
+        let legacy = Self.release(assets: [
+            Asset(name: "SymDesk-0.14.0.zip", browserDownloadURL: legacyURL, size: 20)
+        ])
+        XCTAssertEqual(DeskUpdatePolicy.installAsset(in: legacy), .archive(URL(string: legacyURL)!))
+        XCTAssertEqual(DeskUpdatePolicy.archiveNames(forTag: "v0.14.0"),
+                       ["Symaira-0.14.0.zip", "SymDesk-0.14.0.zip"])
+    }
+
     func testAReleaseWithOnlyTheDiskImageHasNoInstallableAsset() {
         let dmgOnly = Self.release(assets: [
-            Asset(name: "Symaira-Desktop-0.14.0-macos.dmg", browserDownloadURL: Self.dmgURL, size: 30)
+            Asset(name: "Symaira-0.14.0-macos.dmg", browserDownloadURL: Self.dmgURL, size: 30)
         ])
         XCTAssertEqual(DeskUpdatePolicy.installAsset(in: dmgOnly), .missing)
         XCTAssertEqual(DeskUpdatePolicy.block(for: dmgOnly, in: Self.environment()), .noArchive)
@@ -86,21 +98,21 @@ final class DeskUpdatePolicyTests: XCTestCase {
         let good = URL(string: Self.zipURL)!
         XCTAssertTrue(DeskUpdatePolicy.isTrustedDownload(good, tag: tag))
         let bad = [
-            "http://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/SymDesk-0.14.0.zip",
-            "https://example.com/danieljustus/symaira-desktop/releases/download/v0.14.0/SymDesk-0.14.0.zip",
-            "https://github.com.evil.example/danieljustus/symaira-desktop/releases/download/v0.14.0/SymDesk-0.14.0.zip",
-            "https://github.com/someone/symaira-desktop/releases/download/v0.14.0/SymDesk-0.14.0.zip",
-            "https://github.com/danieljustus/symaira-brain/releases/download/v0.14.0/SymDesk-0.14.0.zip",
-            "https://github.com/danieljustus/symaira-desktop/releases/download/v0.13.0/SymDesk-0.14.0.zip",
-            "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/SymDesk-0.14.0.zip?token=x",
+            "http://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://example.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://github.com.evil.example/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://github.com/someone/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://github.com/danieljustus/symaira-brain/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://github.com/danieljustus/symaira-desktop/releases/download/v0.13.0/Symaira-0.14.0.zip",
+            "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip?token=x",
             "https://github.com/danieljustus/symaira-desktop/archive/refs/tags/v0.14.0.zip",
-            "file:///tmp/SymDesk-0.14.0.zip",
+            "file:///tmp/Symaira-0.14.0.zip",
         ]
         for text in bad {
             XCTAssertFalse(DeskUpdatePolicy.isTrustedDownload(URL(string: text)!, tag: tag), text)
         }
         let redirected = Self.release(assets: [
-            Asset(name: "SymDesk-0.14.0.zip", browserDownloadURL: "https://example.com/SymDesk-0.14.0.zip", size: 20)
+            Asset(name: "Symaira-0.14.0.zip", browserDownloadURL: "https://example.com/Symaira-0.14.0.zip", size: 20)
         ])
         XCTAssertEqual(DeskUpdatePolicy.installAsset(in: redirected), .untrusted)
         XCTAssertEqual(DeskUpdatePolicy.block(for: redirected, in: Self.environment()), .untrustedArchive)
@@ -116,7 +128,7 @@ final class DeskUpdatePolicyTests: XCTestCase {
         // ... and by receipt: a cask puts a plain copy into /Applications, whose path says nothing.
         XCTAssertEqual(DeskUpdatePolicy.block(for: release, in: Self.environment(cask: true)), .homebrew)
         let note = DeskUpdatePolicy.Block.homebrew.note
-        XCTAssertTrue(note.contains("brew upgrade --cask symdesk-app"))
+        XCTAssertTrue(note.contains("brew upgrade --cask symaira"))
         XCTAssertTrue(note.contains("Homebrew"))
     }
 
@@ -159,17 +171,17 @@ final class DeskUpdatePolicyTests: XCTestCase {
     func testACaskReceiptFolderWithContentMeansHomebrewOwnsTheApp() throws {
         let root = try makeFolder()
         let caskroom = root.appending(path: "Caskroom").path
-        XCTAssertFalse(HomebrewCask.isInstalled(token: "symdesk-app", roots: [caskroom]), "no Caskroom at all")
+        XCTAssertFalse(HomebrewCask.isInstalled(token: "symaira", roots: [caskroom]), "no Caskroom at all")
 
-        let folder = URL(fileURLWithPath: caskroom).appending(path: "symdesk-app")
+        let folder = URL(fileURLWithPath: caskroom).appending(path: "symaira")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        XCTAssertFalse(HomebrewCask.isInstalled(token: "symdesk-app", roots: [caskroom]), "an empty leftover folder")
+        XCTAssertFalse(HomebrewCask.isInstalled(token: "symaira", roots: [caskroom]), "an empty leftover folder")
 
         try FileManager.default.createDirectory(
             at: folder.appending(path: "0.13.3/.metadata"), withIntermediateDirectories: true)
-        XCTAssertTrue(HomebrewCask.isInstalled(token: "symdesk-app", roots: [caskroom]))
+        XCTAssertTrue(HomebrewCask.isInstalled(token: "symaira", roots: [caskroom]))
         XCTAssertFalse(HomebrewCask.isInstalled(token: "symbrain", roots: [caskroom]), "another cask")
-        XCTAssertTrue(HomebrewCask.isInstalled(token: "symdesk-app", roots: ["/nonexistent", caskroom]))
+        XCTAssertTrue(HomebrewCask.isInstalled(token: "symaira", roots: ["/nonexistent", caskroom]))
     }
 
     func testTheCaskroomRootsCoverTheStandardPrefixesTheUsersPrefixesAndHomebrewPrefix() {
@@ -191,18 +203,18 @@ final class DeskUpdatePolicyTests: XCTestCase {
     /// Finder-launched app does not inherit.
     func testACaskInAUserPrefixIsFoundWithoutHomebrewPrefixInTheEnvironment() throws {
         let home = try makeFolder()
-        let receipt = home.appending(path: "homebrew/Caskroom/symdesk-app/0.13.3/.metadata")
+        let receipt = home.appending(path: "homebrew/Caskroom/symaira/0.13.3/.metadata")
         try FileManager.default.createDirectory(at: receipt, withIntermediateDirectories: true)
         let roots = HomebrewCask.roots(environment: [:], home: home.path)
-        XCTAssertTrue(HomebrewCask.isInstalled(token: "symdesk-app", roots: roots))
+        XCTAssertTrue(HomebrewCask.isInstalled(token: "symaira", roots: roots))
     }
 
     func testAnAppInsideACaskroomIsHomebrewsEvenWithNoReceiptAndAnUnknownInstallMethod() {
         let environment = Self.environment(
-            method: .unknown, cask: false, path: "/custom/prefix/Caskroom/symdesk-app/0.13.3/SymDesk.app")
+            method: .unknown, cask: false, path: "/custom/prefix/Caskroom/symaira/0.13.3/SymDesk.app")
         XCTAssertEqual(DeskUpdatePolicy.block(for: Self.release(), in: environment), .homebrew)
         XCTAssertTrue(HomebrewCask.isInsideCaskroom(URL(fileURLWithPath: "/x/Caskroom/y/SymDesk.app")))
-        XCTAssertFalse(HomebrewCask.isInsideCaskroom(URL(fileURLWithPath: "/Applications/SymDesk.app")))
+        XCTAssertFalse(HomebrewCask.isInsideCaskroom(URL(fileURLWithPath: "/Applications/Symaira.app")))
     }
 
     /// Residual, documented in `HomebrewCask`: a cask under a custom prefix that nothing here can

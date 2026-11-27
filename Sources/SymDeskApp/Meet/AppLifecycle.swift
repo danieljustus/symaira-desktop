@@ -146,7 +146,7 @@ enum BoundedWait {
 
 /// The one fact the `App` scene needs from the recorder: whether a capture is
 /// active. The recorder republishes its state every second while recording (the
-/// elapsed time); observing it from `SymDeskApp` re-evaluated the whole scene
+/// elapsed time); observing it from `SymairaApp` re-evaluated the whole scene
 /// body, window content and commands included, on every tick. This object
 /// changes only when `isActive` does, and the views that show the elapsed time
 /// observe the recorder themselves.
@@ -251,7 +251,7 @@ final class RecordingHost {
 @MainActor
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     private var host: RecordingHost { RecordingHost.shared }
-    private let log = Logger(subsystem: "com.symaira.desktop", category: "recording")
+    private let log = Logger(subsystem: "com.symaira", category: "recording")
     /// A second Quit while the first is still resolving must not start another.
     private var terminationInFlight = false
 
@@ -324,7 +324,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
 
     private func confirmStopAndQuit() -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Quit Symaira Desktop?"
+        alert.messageText = "Quit Symaira?"
         alert.informativeText = LifecyclePolicy.stopRecordingMessage(
             processingActive: host.processor.isBusy)
         alert.addButton(withTitle: "Stop and Quit")

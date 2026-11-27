@@ -30,7 +30,7 @@ enum DictationStatusText {
 
     /// Shown once after the Meet agent's settings were carried over and dictation was on there.
     static let migrationHint =
-        "Dictation was on in the old Meet agent. Turn it on here to use it in Symaira Desktop."
+        "Dictation was on in the old Meet agent. Turn it on here to use it in Symaira."
 
     /// Cause and next step for a failed model load (STATE-3).
     static func failureDetail(_ message: String) -> String {
@@ -76,7 +76,7 @@ struct DictationSettingsSection: View {
             SymairaFormRow(
                 "Enable dictation",
                 description: "Insert spoken text into the active window with a key press. "
-                    + "Keeps Symaira Desktop running in the menu bar while it is on."
+                    + "Keeps Symaira running in the menu bar while it is on."
             ) {
                 Toggle(
                     isOn: Binding(
@@ -112,7 +112,7 @@ struct DictationSettingsSection: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "Symaira Desktop asks macOS for microphone access and downloads a speech model once. "
+                "Symaira asks macOS for microphone access and downloads a speech model once. "
                     + "Audio is recorded only while you hold the key, and speech recognition runs on this Mac."
             )
         }

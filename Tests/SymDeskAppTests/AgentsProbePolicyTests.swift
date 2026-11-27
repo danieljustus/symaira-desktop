@@ -221,7 +221,7 @@ final class AgentsProbePolicyTests: XCTestCase {
         }
         let text = try XCTUnwrap(status.guidance)
         XCTAssertTrue(text.contains(cause.trimmingCharacters(in: CharacterSet(charactersIn: "."))), "cause: \(text)")
-        XCTAssertTrue(text.contains("symbrain version"), "next step: \(text)")
+        XCTAssertTrue(text.contains("symaira agents version"), "next step: \(text)")
         XCTAssertFalse(text.contains(".."), text)
         XCTAssertEqual(status.label, "CLI not responding")
     }

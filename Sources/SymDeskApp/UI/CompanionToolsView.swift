@@ -57,7 +57,7 @@ struct CompanionToolsView: View {
             Text("Companion Tools")
                 .symairaText(.title)
 
-            Text("Optional companion tools that extend SymDesk. Search, memory and OCR are built in; install the rest with one click.")
+            Text("Optional companion tools that extend Symaira. Search, memory and OCR are built in; install the rest with one click.")
                 .symairaText(.secondary)
         }
     }
@@ -69,7 +69,7 @@ struct CompanionToolsView: View {
             VStack(alignment: .leading, spacing: SymairaSpacing.xSmall) {
                 Text("Homebrew not found")
                     .symairaText(.bodyEmphasized)
-                Text("Homebrew is required to install companion tools. Install it from [brew.sh](https://brew.sh) and restart SymDesk.")
+                Text("Homebrew is required to install companion tools. Install it from [brew.sh](https://brew.sh) and restart Symaira.")
                     .symairaText(.secondary)
             }
         }

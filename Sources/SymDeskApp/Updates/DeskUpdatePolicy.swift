@@ -25,10 +25,12 @@ enum DeskUpdatePolicy {
     static let owner = "danieljustus"
     static let repo = "symaira-desktop"
     /// `AppUpdateChecker` forms its keys as `<prefix>.autoCheckEnabled`.
-    static let preferencePrefix = "com.symaira.desktop"
-    static let skippedTagKey = "com.symaira.desktop.updateSkippedTag"
-    /// The cask that installs the app (`homebrew-tap/Casks/symdesk-app.rb`).
-    static let caskToken = "symdesk-app"
+    static let preferencePrefix = "com.symaira"
+    static let skippedTagKey = "com.symaira.updateSkippedTag"
+    /// The cask that installs the app (`homebrew-tap/Casks/symaira.rb`).
+    static let caskToken = "symaira"
+    /// The previous cask, still installed on machines that have not migrated.
+    static let legacyCaskToken = "symdesk-app"
     /// What an update must be: `project.yml` `PRODUCT_BUNDLE_IDENTIFIER`.
     static let bundleIdentifier = UpdateInstaller.appBundleIdentifier
     static let releasePageURL = URL(string: "https://github.com/danieljustus/symaira-desktop/releases")!
@@ -47,12 +49,19 @@ enum DeskUpdatePolicy {
         return trimmed
     }
 
-    /// The release's app archive. `release.yml` uploads `SymDesk-<version>.zip`
-    /// (`ditto -c -k --keepParent SymDesk.app`, stapled and notarized) next to
+    /// The release's app archive. `release.yml` uploads `Symaira-<version>.zip`
+    /// (`ditto -c -k --keepParent Symaira.app`, stapled and notarized) next to
     /// the DMG; `UpdateInstaller` extracts a ZIP with `ditto`, so the ZIP is the
     /// installable asset. The DMG is for the cask and for people.
     static func archiveName(forTag tag: String) -> String? {
-        version(fromTag: tag).map { "SymDesk-\($0).zip" }
+        archiveNames(forTag: tag)?.first
+    }
+
+    /// The current name first, then the last release's name. A v0.17.0 update
+    /// may be fetched from a release whose ZIP is still called `SymDesk-…`;
+    /// accepting both keeps the update path working during the rename.
+    static func archiveNames(forTag tag: String) -> [String]? {
+        version(fromTag: tag).map { ["Symaira-\($0).zip", "SymDesk-\($0).zip"] }
     }
 
     /// Only a file on this repository's release downloads, over https.
@@ -74,13 +83,15 @@ enum DeskUpdatePolicy {
     }
 
     static func installAsset(in release: ReleaseInfo) -> AssetChoice {
-        guard let name = archiveName(forTag: release.tagName),
-            let asset = release.assets.first(where: { $0.name == name })
-        else { return .missing }
-        guard let url = URL(string: asset.browserDownloadURL), isTrustedDownload(url, tag: release.tagName) else {
-            return .untrusted
+        guard let names = archiveNames(forTag: release.tagName) else { return .missing }
+        for name in names {
+            guard let asset = release.assets.first(where: { $0.name == name }) else { continue }
+            guard let url = URL(string: asset.browserDownloadURL), isTrustedDownload(url, tag: release.tagName) else {
+                return .untrusted
+            }
+            return .archive(url)
         }
-        return .archive(url)
+        return .missing
     }
 
     // MARK: - Installation
@@ -98,7 +109,7 @@ enum DeskUpdatePolicy {
         var note: String {
             switch self {
             case .homebrew:
-                "Symaira Desktop was installed by Homebrew, which manages its updates. "
+                "Symaira was installed by Homebrew, which manages its updates. "
                     + "Run `brew upgrade --cask \(DeskUpdatePolicy.caskToken)` instead; "
                     + "an in-app install would replace a file Homebrew owns."
             case .translocated:
@@ -131,7 +142,8 @@ enum DeskUpdatePolicy {
             Environment(
                 appURL: bundleURL,
                 installMethod: { UpdateApplier.detectInstallMethod(at: $0) },
-                isCaskManaged: { HomebrewCask.isInstalled(token: caskToken) },
+                isCaskManaged: { HomebrewCask.isInstalled(token: caskToken)
+                    || HomebrewCask.isInstalled(token: legacyCaskToken) },
                 teamIdentifier: { CodeSignature.teamIdentifier(of: bundleURL) })
         }
     }

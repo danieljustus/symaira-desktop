@@ -14,7 +14,7 @@ public enum RoomCLIError: Error, LocalizedError, Sendable {
             // The project journal is part of symdesk (`symdesk room ...`); a
             // standalone symroom binary is only a fallback. The separate
             // danieljustus/tap/symroom formula is disabled since v0.10.0 (#608).
-            return "The symdesk binary (project journal: 'symdesk room') could not be found in PATH or Homebrew paths. Install it via 'brew install danieljustus/tap/symdesk'."
+            return "The symdesk binary (project journal: 'symdesk room') could not be found in PATH or Homebrew paths. Install it via 'brew install danieljustus/tap/symaira'."
         case .notARoom:
             return "The selected folder is not a Project Journal folder (no .symroom found). Initialize Project Journal there first."
         case .executionFailed(let code, let message):
@@ -90,6 +90,7 @@ public final class RoomCLIClient: Sendable {
         // adopted in #608 — without it `isInstalled` was always false on a
         // stock Homebrew install.
         let candidates: [(name: String, prefix: [String])] = [
+            ("symaira", ["room"]),
             ("symdesk", ["room"]),
             ("symroom", []),
         ]

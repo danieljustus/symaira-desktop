@@ -59,4 +59,31 @@ struct SymBrainClientSearchPathTests {
         #expect(SymBrainClient.expandingTilde("/a/~/b", home: "/h") == "/a/~/b")
         #expect(SymBrainClient.expandingTilde("rel", home: "/h") == "rel")
     }
+
+    /// One-release CLI handover: the unified binary wins when both are
+    /// installed; the old binary still resolves and keeps its argument vector.
+    @Test func unifiedCLIIsPreferredAndLegacyBinaryIsAFallback() throws {
+        let home = symBrainTestTemporaryDirectory()
+            .appendingPathComponent("home-\(UUID().uuidString)", isDirectory: true)
+        let bin = home.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let new = bin.appendingPathComponent("symaira")
+        let old = bin.appendingPathComponent("symbrain")
+        for stub in [new, old] {
+            try "#!/bin/sh\nexit 0\n".write(to: stub, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        }
+        let client = SymBrainClient(searchPATH: "", extraDirectories: [bin.path], bundle: nil, home: home.path)
+        #expect(client.resolveBinary()?.path == new.path)
+        #expect(client.usesUnifiedCLI)
+        #expect(client.preferredArguments(["status"]) == ["agents", "status"])
+        #expect(client.resolvedToolName == "symaira agents")
+
+        try FileManager.default.removeItem(at: new)
+        #expect(client.resolveBinary()?.path == old.path)
+        #expect(!client.usesUnifiedCLI)
+        #expect(client.preferredArguments(["status"]) == ["status"])
+        #expect(client.resolvedToolName == "symbrain")
+    }
 }

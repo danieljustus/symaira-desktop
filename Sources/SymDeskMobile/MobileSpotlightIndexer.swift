@@ -15,8 +15,9 @@ import Foundation
 /// serial queue so calls from the store's background tasks are safe.
 final class MobileSpotlightIndexer: @unchecked Sendable {
     private let index = CSSearchableIndex.default()
-    private let domainIdentifier = "com.symaira.desktop.ios.vault"
-    private let queue = DispatchQueue(label: "symdesk.mobile.spotlight")
+    static let domainIdentifier = "com.symaira.ios.vault"
+    private let domainIdentifier = MobileSpotlightIndexer.domainIdentifier
+    private let queue = DispatchQueue(label: "symaira.mobile.spotlight")
 
     /// Replaces the whole Spotlight index with the given notes. Cheap for
     /// typical vault sizes (one batch) and always consistent — partial
@@ -45,16 +46,20 @@ final class MobileSpotlightIndexer: @unchecked Sendable {
 
     static func deepLink(forPath path: String) -> URL {
         var components = URLComponents()
-        components.scheme = "symdesk"
+        components.scheme = Self.scheme
         components.host = "open"
         components.path = "/" + path
-        return components.url ?? URL(string: "symdesk://open/")!
+        return components.url ?? URL(string: "symaira://open/")!
     }
 
-    /// Parses a `symdesk://open/<path>` URL back into a vault-relative
-    /// path, or nil when the URL is not an open link.
+    static let scheme = "symaira"
+    /// Old saved links keep working for one release (Info.plist registers both).
+    static let legacyScheme = "symdesk"
+
+    /// Parses a `symaira://open/<path>` URL (or a legacy `symdesk://` one)
+    /// back into a vault-relative path, or nil when it is not an open link.
     static func path(from url: URL) -> String? {
-        guard url.scheme == "symdesk", url.host == "open" else { return nil }
+        guard [scheme, legacyScheme].contains(url.scheme ?? ""), url.host == "open" else { return nil }
         let path = url.path
         guard path.count > 1 else { return nil }
         return String(path.dropFirst())
@@ -70,7 +75,7 @@ final class MobileSpotlightIndexer: @unchecked Sendable {
 
         let item = CSSearchableItem(
             uniqueIdentifier: note.path,
-            domainIdentifier: "com.symaira.desktop.ios.vault",
+            domainIdentifier: MobileSpotlightIndexer.domainIdentifier,
             attributeSet: attributeSet
         )
         return item

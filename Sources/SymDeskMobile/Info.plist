@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>SymDesk</string>
+	<string>Symaira</string>
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
 	<key>CFBundleExecutable</key>
@@ -24,9 +24,11 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.symaira.desktop.ios.open</string>
+			<string>com.symaira.ios.open</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>symaira</string>
+				<!-- One release of compatibility: links saved by SymDesk still open. -->
 				<string>symdesk</string>
 			</array>
 		</dict>
@@ -43,9 +45,9 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>SymDesk uses the camera to scan paper documents into your vault. Scans are sent to your self-hosted server (or written to the vault's consume folder) for OCR and archiving.</string>
+	<string>Symaira uses the camera to scan paper documents into your vault. Scans are sent to your self-hosted server (or written to the vault's consume folder) for OCR and archiving.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>SymDesk connects to your self-hosted document server on the local network.</string>
+	<string>Symaira connects to your self-hosted document server on the local network.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>
@@ -54,7 +56,7 @@
 	<array>
 		<dict>
 			<key>UIApplicationShortcutItemType</key>
-			<string>com.symaira.desktop.ios.new-note</string>
+			<string>com.symaira.ios.new-note</string>
 			<key>UIApplicationShortcutItemTitle</key>
 			<string>New note</string>
 			<key>UIApplicationShortcutItemIconType</key>
@@ -62,7 +64,7 @@
 		</dict>
 		<dict>
 			<key>UIApplicationShortcutItemType</key>
-			<string>com.symaira.desktop.ios.scan</string>
+			<string>com.symaira.ios.scan</string>
 			<key>UIApplicationShortcutItemTitle</key>
 			<string>Scan document</string>
 			<key>UIApplicationShortcutItemIconType</key>

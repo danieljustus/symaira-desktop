@@ -4,6 +4,9 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
+		<string>group.com.symaira.ios</string>
+		<!-- One release of dual membership: the new app and its extensions
+		     keep reading the old shared container until data is copied. -->
 		<string>group.com.symaira.desktop.ios</string>
 	</array>
 </dict>

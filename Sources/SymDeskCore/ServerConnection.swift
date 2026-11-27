@@ -13,9 +13,9 @@ public enum ServerConnectionError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "Enter a valid http:// or https:// SymDesk Server URL."
+            return "Enter a valid http:// or https:// Symaira Server URL."
         case .missingConfiguration:
-            return "No SymDesk Server connection is configured."
+            return "No Symaira Server connection is configured."
         case .invalidResponse:
             return "The server returned an invalid response."
         case .server(let status, let message):
@@ -38,24 +38,27 @@ public struct ServerConnection: Equatable, Sendable {
 
 public enum ServerConnectionConfig {
     private static let urlKey = "symdesk.server.url.v1"
-    // Reusing the existing service/account naming keeps this a drop-in
-    // replacement for the previous direct Keychain access: SymairaKeychain
-    // stores items under kSecClassGenericPassword exactly as before, so any
-    // already-saved token remains readable without a migration step.
     // The macOS app has no keychain-access-groups entitlement, so it must use
     // the login keychain; the data-protection keychain would reject every
     // write with errSecMissingEntitlement.
-    private static let keychain = SymairaKeychain(
-        service: "com.symaira.desktop.server",
-        storage: .loginKeychain
-    )
-    private static let account = "self-hosted-token"
+    // The renamed product uses `com.symaira.server`. The old item is copied
+    // once by `ServerTokenMigration` (which keeps the old service for
+    // rollback); the login keychain is still required on macOS.
+    private static let keychain = KeychainServerTokenStore()
+
+    public static var tokenMigrationResult: ServerTokenMigration.Result {
+        ServerTokenMigration.migrateIfNeeded(
+            legacyService: ServerTokenMigration.legacyMacService,
+            newService: ServerTokenMigration.newMacService,
+            store: keychain)
+    }
 
     public static var hasConnection: Bool {
         connection() != nil
     }
 
     public static func connection() -> ServerConnection? {
+        _ = tokenMigrationResult
         guard let rawURL = UserDefaults.standard.string(forKey: urlKey),
               let url = normalizedURL(rawURL),
               let token = try? readToken(), !token.isEmpty else {
@@ -77,7 +80,10 @@ public enum ServerConnectionConfig {
 
     public static func reset() {
         UserDefaults.standard.removeObject(forKey: urlKey)
-        keychain.delete(key: account)
+        keychain.deleteToken(
+            service: ServerTokenMigration.newMacService,
+            account: ServerTokenMigration.account
+        )
     }
 
     public static func normalizedURL(_ value: String) -> URL? {
@@ -96,7 +102,10 @@ public enum ServerConnectionConfig {
 
     private static func readToken() throws -> String {
         do {
-            guard let token = try keychain.read(key: account) else {
+            guard let token = try keychain.readToken(
+                service: ServerTokenMigration.newMacService,
+                account: ServerTokenMigration.account
+            ) else {
                 throw ServerConnectionError.keychain(errSecItemNotFound)
             }
             return token
@@ -108,7 +117,11 @@ public enum ServerConnectionConfig {
 
     private static func writeToken(_ token: String) throws {
         do {
-            try keychain.save(token, key: account)
+            try keychain.saveToken(
+                token,
+                service: ServerTokenMigration.newMacService,
+                account: ServerTokenMigration.account
+            )
         } catch let error as SymairaKeychainError {
             if case .saveFailed(let status) = error { throw ServerConnectionError.keychain(status) }
             throw error
@@ -203,7 +216,7 @@ public final class RemoteDeskClient: @unchecked Sendable {
     }
 
     public func ingest(fileURL: URL) async throws -> String {
-        let boundary = "SymDesk-\(UUID().uuidString)"
+        let boundary = "Symaira-\(UUID().uuidString)"
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".multipart")
         FileManager.default.createFile(atPath: temporary.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: temporary) }
@@ -228,7 +241,7 @@ public final class RemoteDeskClient: @unchecked Sendable {
 
     public func cachedFile(path: String) async throws -> URL {
         let cacheRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SymDeskRemote", isDirectory: true)
+            .appendingPathComponent("SymairaRemote", isDirectory: true)
         try FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
         let digest = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
         let output = cacheRoot.appendingPathComponent(digest + "-" + URL(fileURLWithPath: path).lastPathComponent)

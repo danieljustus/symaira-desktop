@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SymairaTheme
 import SymroomKit
 
 /// Root dashboard: Project Journal folder picker, three panes (journal,
@@ -71,13 +72,13 @@ private struct InstallTileView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "door.left.hand.open")
-                .font(.system(size: 40))
+                .font(SymairaTypography.display)
                 .foregroundStyle(.secondary)
             Text("Project Journal tools are unavailable")
                 .font(.headline)
             // danieljustus/tap/symroom is disabled since v0.10.0 — symroom
             // ships inside the symdesk formula now (#608).
-            Text("Install it via 'brew install danieljustus/tap/symdesk' to use Project Journal. The Project Journal helper ships with Symaira Desktop.")
+            Text("Install it via 'brew install danieljustus/tap/symaira' to use Project Journal. The Project Journal helper ships with Symaira.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -96,7 +97,7 @@ private struct ProvenanceWarningView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(SymairaTokens.warning)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Project Journal needs attention")
@@ -115,10 +116,10 @@ private struct ProvenanceWarningView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .background(SymairaTokens.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+                .stroke(SymairaTokens.warning.opacity(0.35), lineWidth: 1)
         }
         .padding(10)
         .accessibilityElement(children: .contain)
@@ -132,7 +133,7 @@ private struct RoomPickerView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "folder.badge.questionmark")
-                .font(.system(size: 40))
+                .font(SymairaTypography.display)
                 .foregroundStyle(.secondary)
             Text("No Project Journal folder selected")
                 .font(.headline)

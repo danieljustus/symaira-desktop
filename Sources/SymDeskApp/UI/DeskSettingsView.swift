@@ -91,9 +91,9 @@ private struct GeneralSettingsPage: View {
                 LegacyAgentNoticeView()
                 SymairaFormSection(
                     "Appearance",
-                    footer: "Applies to every SymDesk window."
+                    footer: "Applies to every Symaira window."
                 ) {
-                    SymairaFormRow("Appearance", description: "Follow the system or keep SymDesk light or dark.") {
+                    SymairaFormRow("Appearance", description: "Follow the system or keep Symaira light or dark.") {
                         SymairaAppearancePicker(selection: $appearance)
                     }
                 }
@@ -103,7 +103,7 @@ private struct GeneralSettingsPage: View {
                 ) {
                     SymairaFormRow(
                         "Show recording controls in the menu bar",
-                        description: "Keeps Symaira Desktop running in the menu bar after you close its last window. While a recording is active the controls always appear."
+                        description: "Keeps Symaira running in the menu bar after you close its last window. While a recording is active the controls always appear."
                     ) {
                         Toggle(isOn: $menuBarEnabled) { EmptyView() }
                             .toggleStyle(.symairaSwitch)

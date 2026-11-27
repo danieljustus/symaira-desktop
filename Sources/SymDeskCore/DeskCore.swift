@@ -928,7 +928,7 @@ public struct DeskChatContext: Equatable, Sendable {
         let question = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isEmpty else { return question }
 
-        var lines = ["[Current SymDesk context — reference only]"]
+        var lines = ["[Current Symaira context — reference only]"]
         if let scope { lines.append("Scope: \(scope)") }
         if let activeDocument { lines.append("Active document: \(activeDocument)") }
         if let selectionText {
@@ -1036,22 +1036,35 @@ public final class DeskCore: ObservableObject {
 				errorMessage = nil
 				return
 			} catch {
-				errorMessage = "Could not connect to SymDesk Server: \(error.localizedDescription)"
+				errorMessage = "Could not connect to Symaira Server: \(error.localizedDescription)"
 				isReady = false
 				return
 			}
 		}
-        guard let deskTool = SymairaToolRegistry.tool(id: "symdesk") else {
-            self.errorMessage = "symdesk not found in registry"
-            return
-        }
+        // Revision 11: CoreKit still registers the retired `symdesk` entry.
+        // Construct the app-local equivalent here instead of editing the
+        // shared pin; a CoreKit change is tracked as a follow-up. The legacy
+        // registry entry remains a one-release fallback.
+        let primaryTool = SymairaTool(
+            id: "symdesk",
+            displayName: "Symaira",
+            binaryName: "symaira",
+            homebrewFormula: "danieljustus/tap/symaira"
+        )
+        let candidates = [primaryTool, SymairaToolRegistry.tool(id: "symdesk")].compactMap { $0 }
 
-        guard let detection = await CoreBinaryDiscovery.detect(
-            deskTool,
-            strict: detector,
-            relaxed: relaxedDetector
-        ) else {
-            self.errorMessage = "symdesk binary not found. If Symbrain is installed, run 'symbrain setup'; otherwise install via Homebrew."
+        var detection: CoreBinaryDiscovery.Detection?
+        for tool in candidates {
+            if let found = await CoreBinaryDiscovery.detect(
+                tool, strict: detector, relaxed: relaxedDetector
+            ) {
+                detection = found
+                break
+            }
+        }
+        guard let detection else {
+            self.errorMessage = "symaira binary not found (legacy symbrain is also accepted for one release). "
+                + "Install Symaira or set a Binary Path Override in Settings."
             return
         }
         let detected = detection.tool
@@ -1070,7 +1083,7 @@ public final class DeskCore: ObservableObject {
             }
             self.isReady = true
         } catch {
-            self.errorMessage = "symdesk schema mismatch: \(error)"
+            self.errorMessage = "symaira schema mismatch: \(error)"
         }
     }
 

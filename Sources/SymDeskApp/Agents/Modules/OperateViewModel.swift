@@ -125,11 +125,11 @@ enum ManagedModuleSupport {
     /// documented default (internal/config/config.go).
     static func isEnabled(module: String, symbrain: SymBrainClient) async throws -> Bool {
         guard let binary = symbrain.resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: symbrain.resolvedToolName)
         }
         let result = try await symbrain.runner.run(
             binary,
-            arguments: ["config", "get", "modules.\(module)"],
+            arguments: symbrain.preferredArguments(["config", "get", "modules.\(module)"]),
             timeout: 10
         )
         guard result.exitCode == 0 else { return false }
@@ -159,11 +159,13 @@ enum ManagedModuleSupport {
         timeout: Double = 300
     ) async throws -> SetupSourceReport {
         guard let binary = symbrain.resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: symbrain.resolvedToolName)
         }
+        let arguments = symbrain.preferredArguments(
+            ModuleSourceBuild.setupArguments(module: module, sourceRoot: sourceRoot))
         let result = try await symbrain.runner.runAllowingFailure(
             binary,
-            arguments: ModuleSourceBuild.setupArguments(module: module, sourceRoot: sourceRoot),
+            arguments: arguments,
             timeout: timeout
         )
         return try decodePlain(SetupSourceReport.self, stdout: result.stdoutText, stderr: result.stderrText)
@@ -309,7 +311,7 @@ final class OperateViewModel: ObservableObject, ModuleViewModelProtocol {
     }
 
     /// The command shown when the module is disabled in config.
-    var enableCommand: String { "symbrain config set modules.operate true" }
+    var enableCommand: String { "symaira agents config set modules.operate true" }
 
     /// Loads everything the Operate screen shows on its own, without
     /// triggering a screenshot, an accessibility query, or a network call.
@@ -436,6 +438,6 @@ final class OperateViewModel: ObservableObject, ModuleViewModelProtocol {
         }
     }
 
-    private static let sourceCheckoutGuidance = "Choose the Symaira Brain checkout root containing Cargo.toml, browse/, operate/Package.swift, scope/Package.swift, and history/Package.swift."
+    private static let sourceCheckoutGuidance = "Choose the Symaira checkout root containing Cargo.toml, browse/, operate/Package.swift, scope/Package.swift, and history/Package.swift."
 }
 #endif

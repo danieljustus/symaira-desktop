@@ -34,10 +34,10 @@ enum LegacyAgent {
 
     static func message(for notice: Notice) -> String {
         let moved =
-            "Recording and dictation are now part of Symaira Desktop. "
+            "Recording and dictation are now part of Symaira. "
             + "Quit and remove \(displayName) so two apps do not compete for the dictation key."
         let permissions =
-            " Permissions must be granted again to Symaira Desktop: Microphone, Screen Recording and Accessibility."
+            " Permissions must be granted again to Symaira: Microphone, Screen Recording and Accessibility."
         let untouched = " Nothing was changed or deleted."
         switch notice {
         case .installed: return moved + permissions + untouched

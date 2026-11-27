@@ -71,7 +71,7 @@ struct AgentsSettingsPage: View {
         switch probe.outcome {
         case .detected(let names): return "Detected: " + names.joined(separator: ", ")
         case .noHarness: return "No harness found"
-        case .binaryMissing: return "No harness found: symbrain is not installed."
+        case .binaryMissing: return "No harness found: Symaira is not installed."
         case .failed(let message): return "Could not check: \(message)"
         case nil: return probe.detected ? "A harness was found on the last check." : "Not checked yet."
         }
@@ -82,8 +82,8 @@ struct AgentsSettingsPage: View {
     private var connectionSection: some View {
         SymairaFormSection(
             "Connection",
-            footer: "Leave the path empty to find symbrain in the app, on PATH and in the install folders. "
-                + "A path you enter is used as is: an absolute path to the symbrain file, or one starting with ~/."
+            footer: "Leave the path empty to find Symaira in the app, on PATH and in the install folders. "
+                + "A path you enter is used as is: an absolute path to the Symaira CLI file, or one starting with ~/."
         ) {
             if status.state == .missing {
                 SymairaNotice(message: BrainConnection.installHint, tone: .informative)
@@ -102,7 +102,7 @@ struct AgentsSettingsPage: View {
             }
             if let info = status.versionInfo {
                 SymairaFormDivider()
-                SymairaFormRow("Version", description: "From symbrain version --json.") {
+                SymairaFormRow("Version", description: "From symaira agents version --json.") {
                     Text(verbatim: info.version).symairaText(.body).textSelection(.enabled)
                 }
                 SymairaFormDivider()
@@ -112,14 +112,14 @@ struct AgentsSettingsPage: View {
             }
             if let path = connection.resolvedBinaryPath {
                 SymairaFormDivider()
-                SymairaFormRow("Using", description: "The symbrain file that runs.") {
+                SymairaFormRow("Using", description: "The Symaira CLI file that runs.") {
                     Text(path)
                         .symairaText(.caption)
                         .textSelection(.enabled)
                         .lineLimit(2)
                         .truncationMode(.middle)
                         .frame(maxWidth: 280, alignment: .trailing)
-                        .accessibilityLabel("symbrain in use: \(path)")
+                        .accessibilityLabel("Symaira CLI in use: \(path)")
                 }
             }
             SymairaFormDivider()

@@ -190,7 +190,7 @@ class PackageTests(unittest.TestCase):
         out = self.unified_dir()
         package.write_checksums(out)
         for extra in ("symbrain_1.2.3_linux_amd64.tar.gz.sbom.json", "checksums.txt.sig", "checksums.txt.pem",
-                      "Symaira-Desktop-1.2.3-macos.dmg", "SymDesk-1.2.3.zip"):
+                      "Symaira-1.2.3-macos.dmg", "Symaira-1.2.3.zip"):
             (out / extra).write_bytes(b"x")
         self.assertEqual(package.verify_release_set("1.2.3", out), [])
 
@@ -217,8 +217,8 @@ class PackageTests(unittest.TestCase):
     def app_dir(self, version="1.2.3") -> Path:
         out = self.unified_dir(version)
         package.write_checksums(out)
-        (out / f"SymDesk-{version}.zip").write_bytes(b"zip bytes")
-        (out / f"Symaira-Desktop-{version}-macos.dmg").write_bytes(b"dmg bytes")
+        (out / f"Symaira-{version}.zip").write_bytes(b"zip bytes")
+        (out / f"Symaira-{version}-macos.dmg").write_bytes(b"dmg bytes")
         return out
 
     def test_app_checksums_add_the_zip_and_the_dmg_sorted_and_keep_the_nine_archives(self):
@@ -230,8 +230,8 @@ class PackageTests(unittest.TestCase):
         names = [l.split("  ")[1] for l in lines]
         self.assertEqual(len(lines), 11)
         self.assertEqual(names, sorted(names))
-        self.assertIn(f"{package.sha256(out / 'SymDesk-1.2.3.zip')}  SymDesk-1.2.3.zip", lines)
-        self.assertIn(f"{package.sha256(out / 'Symaira-Desktop-1.2.3-macos.dmg')}  Symaira-Desktop-1.2.3-macos.dmg", lines)
+        self.assertIn(f"{package.sha256(out / 'Symaira-1.2.3.zip')}  Symaira-1.2.3.zip", lines)
+        self.assertIn(f"{package.sha256(out / 'Symaira-1.2.3-macos.dmg')}  Symaira-1.2.3-macos.dmg", lines)
         for line in before:
             self.assertIn(line, lines)
         self.assertEqual(package.verify_app_checksums("1.2.3", sums, out), [])
@@ -243,7 +243,7 @@ class PackageTests(unittest.TestCase):
         out = self.app_dir()
         sums = out / "checksums.txt"
         package.add_app_checksums("1.2.3", sums, out)
-        (out / "SymDesk-1.2.3.zip").write_bytes(b"rebuilt zip")
+        (out / "Symaira-1.2.3.zip").write_bytes(b"rebuilt zip")
         package.add_app_checksums("1.2.3", sums, out)
         names = [l.split("  ")[1] for l in sums.read_text().splitlines()]
         self.assertEqual(len(names), len(set(names)))
@@ -251,7 +251,7 @@ class PackageTests(unittest.TestCase):
 
     def test_missing_app_asset_is_refused_when_adding(self):
         out = self.app_dir()
-        (out / "SymDesk-1.2.3.zip").unlink()
+        (out / "Symaira-1.2.3.zip").unlink()
         with self.assertRaises(SystemExit):
             package.add_app_checksums("1.2.3", out / "checksums.txt", out)
 
@@ -260,12 +260,12 @@ class PackageTests(unittest.TestCase):
         sums = out / "checksums.txt"
         # Nine-archive file written before the app job: no ZIP line.
         problems = package.verify_app_checksums("1.2.3", sums, out)
-        self.assertIn("checksums.txt has no line for SymDesk-1.2.3.zip", problems)
+        self.assertIn("checksums.txt has no line for Symaira-1.2.3.zip", problems)
         self.assertEqual(package.main(["verify-app-checksums", "--version", "1.2.3", "--checksums", str(sums), str(out)]), 1)
         package.add_app_checksums("1.2.3", sums, out)
-        (out / "SymDesk-1.2.3.zip").write_bytes(b"tampered zip")
-        self.assertIn("SymDesk-1.2.3.zip: checksum mismatch", package.verify_app_checksums("1.2.3", sums, out))
-        self.assertIn("SymDesk-1.2.4.zip" , " ".join(package.verify_app_checksums("1.2.4", sums, out)))
+        (out / "Symaira-1.2.3.zip").write_bytes(b"tampered zip")
+        self.assertIn("Symaira-1.2.3.zip: checksum mismatch", package.verify_app_checksums("1.2.3", sums, out))
+        self.assertIn("Symaira-1.2.4.zip" , " ".join(package.verify_app_checksums("1.2.4", sums, out)))
 
     def test_verify_set_rejects_a_foreign_extra_line_but_not_the_app_lines(self):
         out = self.app_dir()
@@ -280,7 +280,7 @@ class PackageTests(unittest.TestCase):
         sums = out / "checksums.txt"
         package.add_app_checksums("1.2.3", sums, out)
         formula = package.render_formula("1.2.3", sums)
-        self.assertNotIn("SymDesk-1.2.3.zip", formula)
+        self.assertNotIn("Symaira-1.2.3.zip", formula)
         self.assertNotIn("macos.dmg", formula)
 
 

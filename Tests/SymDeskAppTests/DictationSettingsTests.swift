@@ -126,7 +126,7 @@ final class DictationSettingsTests: XCTestCase {
     func testTheMigrationHintSaysWhereToTurnItOn() {
         XCTAssertEqual(
             DictationStatusText.migrationHint,
-            "Dictation was on in the old Meet agent. Turn it on here to use it in Symaira Desktop.")
+            "Dictation was on in the old Meet agent. Turn it on here to use it in Symaira.")
     }
 
     func testTheTwoOptionPickersHaveShortSegmentTitles() {

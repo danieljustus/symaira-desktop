@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Symaira Desktop</string>
+	<string>Symaira</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconName</key>
@@ -30,12 +30,12 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>SymDesk connects to your self-hosted document server on the local network.</string>
+	<string>Symaira connects to your self-hosted document server on the local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Symaira Desktop requires microphone access to record meetings and, if you turn it on, for push-to-talk dictation.</string>
+	<string>Symaira requires microphone access to record meetings and, if you turn it on, for push-to-talk dictation.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Symaira Desktop requires Screen Recording permission to capture system audio.</string>
+	<string>Symaira requires Screen Recording permission to capture system audio.</string>
 </dict>
 </plist>

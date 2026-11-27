@@ -89,7 +89,7 @@ public final class MemoryViewModel: ObservableObject, ModuleViewModelProtocol {
 
     /// Memory ships inside symbrain, so the only thing that can be missing
     /// is symbrain itself.
-    public var homebrewCommand: String { "brew install danieljustus/tap/symbrain" }
+    public var homebrewCommand: String { "brew install danieljustus/tap/symaira" }
 
     public var selectedMemory: MemoryRecord? {
         memories.first { $0.id == selectedMemoryID }
@@ -166,8 +166,8 @@ public final class MemoryViewModel: ObservableObject, ModuleViewModelProtocol {
         guard client.isInstalled else {
             isBinaryNotFound = true
             availability = .missing
-            errorMessage = "The \u{201C}symbrain\u{201D} command could not be found. Install it with "
-                + "`brew install danieljustus/tap/symbrain`."
+            errorMessage = "The \u{201C}symaira agents\u{201D} command could not be found. Install it with "
+                + "`brew install danieljustus/tap/symaira`."
             return
         }
 
@@ -1183,7 +1183,7 @@ public final class SkillsViewModel: ObservableObject, ModuleViewModelProtocol {
 
     /// Skills ships inside symbrain, so the only thing that can be missing
     /// is symbrain itself.
-    public var homebrewCommand: String { "brew install danieljustus/tap/symbrain" }
+    public var homebrewCommand: String { "brew install danieljustus/tap/symaira" }
 
     /// Library skills narrowed by the search field (name or description).
     public var skills: [SkillSummary] {
@@ -1213,8 +1213,8 @@ public final class SkillsViewModel: ObservableObject, ModuleViewModelProtocol {
         guard client.isInstalled else {
             isBinaryNotFound = true
             availability = .missing
-            errorMessage = "The \u{201C}symbrain\u{201D} command could not be found. Install it with "
-                + "`brew install danieljustus/tap/symbrain`."
+            errorMessage = "The \u{201C}symaira agents\u{201D} command could not be found. Install it with "
+                + "`brew install danieljustus/tap/symaira`."
             return
         }
 

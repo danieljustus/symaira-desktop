@@ -182,7 +182,7 @@ private struct ModuleSheetBody<Model: ManagedModuleModel, Probes: View>: View {
         VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
             SymairaNotice(
                 title: "\(module.title) Is Not Installed",
-                message: "Build it from a local Symaira Brain checkout, or run the command below in Terminal.",
+                message: "Build it from a local Symaira checkout, or run the command below in Terminal.",
                 tone: .warning
             )
             CopyableCommandView(vm.setupCommand)
@@ -207,7 +207,7 @@ private struct ModuleSheetBody<Model: ManagedModuleModel, Probes: View>: View {
 
     private func chooseCheckout() {
         let panel = NSOpenPanel()
-        panel.title = "Choose Symaira Brain Checkout"
+        panel.title = "Choose Symaira Checkout"
         panel.message = "Select the checkout root that contains the module source packages."
         panel.prompt = "Use Checkout"
         panel.canChooseFiles = false

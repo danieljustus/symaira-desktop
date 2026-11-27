@@ -72,13 +72,13 @@ private struct MobileOnboardingView: View {
                             .foregroundStyle(SymairaTokens.ink2)
                             .accessibilityHidden(true)
 
-                        Text("SymDesk")
+                        Text("Symaira")
                             .symairaText(.display)
 
                         Text("Your vault. Wherever you are.")
                             .symairaText(.heading)
 
-						Text("Open a local Markdown vault from Files or connect to your self-hosted SymDesk Server.")
+						Text("Open a local Markdown vault from Files or connect to your self-hosted Symaira Server.")
                             .font(SymairaTypography.body)
                             .foregroundStyle(SymairaTokens.ink2)
                             .lineSpacing(4)
@@ -117,12 +117,12 @@ private struct MobileOnboardingView: View {
                     Button {
                         isServerSheetPresented = true
 					} label: {
-						Label("Connect to SymDesk Server", symairaIcon: .server)
+						Label("Connect to Symaira Server", symairaIcon: .server)
 						    .frame(maxWidth: .infinity)
 					}
 					.symairaButtonStyle(.secondary)
 
-                    Text("Choose the vault folder itself, not an individual note. SymDesk never uploads your files.")
+                    Text("Choose the vault folder itself, not an individual note. Symaira never uploads your files.")
                         .symairaText(.caption)
                         .frame(maxWidth: .infinity)
                         .multilineTextAlignment(.center)
@@ -1093,11 +1093,11 @@ private struct MobileServerConnectionView: View {
 					VStack(alignment: .leading, spacing: 20) {
 						Label("Your server, native on iPhone", symairaIcon: .server)
 						    .symairaText(.heading)
-						Text("Connect to the SymDesk container on your Mac mini, Raspberry Pi, NAS or Home Assistant host.")
+						Text("Connect to your self-hosted Symaira server on a Mac, Raspberry Pi, NAS or other host.")
 						    .symairaText(.secondary)
 
 						VStack(alignment: .leading, spacing: 14) {
-							TextField("https://symdesk.example.net", text: $serverURL)
+							TextField("https://symaira.example.net", text: $serverURL)
 								.textInputAutocapitalization(.never)
 								.keyboardType(.URL)
 								.textFieldStyle(.symaira)
@@ -1128,7 +1128,8 @@ private struct MobileServerConnectionView: View {
 						.symairaButtonStyle(.primary)
 						.disabled(MobileServerConfig.normalizedURL(serverURL) == nil || token.count < 32 || isConnecting)
 
-						Text("Use HTTPS or a trusted VPN outside your home network. The token is stored in Keychain.")
+						(Text("Use HTTPS or a trusted VPN outside your home network. The token is stored in Keychain. ")
+							+ Text(MobileServerConfig.tokenReentryHint))
 							.symairaText(.caption)
 					}
 					.padding(20)

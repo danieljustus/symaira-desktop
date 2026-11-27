@@ -1,4 +1,5 @@
 import SwiftUI
+import SymairaTheme
 import SymroomKit
 
 /// Pending runs with an approve/deny sheet showing scope and TTL.
@@ -33,7 +34,7 @@ private struct PendingRunRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "clock.badge.questionmark")
-                .foregroundStyle(.orange)
+                .foregroundStyle(SymairaTokens.warning)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
                 Text(run.title)
@@ -118,7 +119,7 @@ struct ApprovalSheet: View {
             if errorText != nil {
                 Text(errorText ?? "")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(SymairaTokens.critical)
             }
 
             HStack {

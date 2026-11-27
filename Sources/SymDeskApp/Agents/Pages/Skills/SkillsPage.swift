@@ -91,7 +91,7 @@ struct SkillsPage: View {
             SymairaPageEmpty(
                 icon: .library,
                 title: "Agents Unavailable",
-                message: "Skills run in Agents. Install symbrain, then refresh this page."
+                message: "Skills run in Agents. Install Symaira, then refresh this page."
             ) {
                 CopyableCommandView(vm.homebrewCommand).frame(maxWidth: 420)
             }
@@ -151,7 +151,7 @@ struct SkillsPage: View {
                     icon: .library,
                     title: vm.searchText.isEmpty ? "No Skills" : "No Matching Skills",
                     message: vm.searchText.isEmpty
-                        ? "The library is empty. Import skills with symbrain skills import, then refresh."
+                        ? "The library is empty. Import skills with symaira agents skills import, then refresh."
                         : "Nothing matches this search. Try a shorter name."
                 )
             case .content:

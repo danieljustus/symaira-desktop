@@ -76,7 +76,7 @@ final class AboutAndCompatibilityTests: XCTestCase {
         let garbage = try makeScript("echo 'not json'")
         let model = AboutModel(locateSymdesk: { .found(failing) }, locateSymbrain: { .found(garbage) })
         await model.refresh()
-        for (name, state) in [("symdesk", model.symdesk), ("symbrain", model.symbrain)] {
+        for (name, state) in [("symaira", model.symdesk), ("symaira agents", model.symbrain)] {
             guard case .unavailable(let reason) = state else { return XCTFail("\(name): \(state)") }
             XCTAssertTrue(reason.hasPrefix("\(name) could not report its version"), reason)
         }
@@ -89,8 +89,8 @@ final class AboutAndCompatibilityTests: XCTestCase {
         let started = ContinuousClock.now
         await model.refresh()
         XCTAssertLessThan(started.duration(to: .now), .seconds(10))
-        XCTAssertEqual(model.symdesk, .unavailable("symdesk did not answer in time"))
-        XCTAssertEqual(model.symbrain, .unavailable("symbrain did not answer in time"))
+        XCTAssertEqual(model.symdesk, .unavailable("symaira did not answer in time"))
+        XCTAssertEqual(model.symbrain, .unavailable("symaira agents did not answer in time"))
     }
 
     func testSymdeskIsReportedUnavailableForAServerConnectionOrBeforeTheCoreIsUp() {
@@ -99,7 +99,7 @@ final class AboutAndCompatibilityTests: XCTestCase {
         guard case .unavailable(let remote) = AboutLocator.symdesk(core: nil, isRemote: true) else {
             return XCTFail("expected unavailable")
         }
-        XCTAssertTrue(remote.contains("SymDesk Server"))
+        XCTAssertTrue(remote.contains("Symaira Server"))
         guard case .unavailable(let missing) = AboutLocator.symdesk(core: nil, isRemote: false) else {
             return XCTFail("expected unavailable")
         }
@@ -131,7 +131,7 @@ final class AboutAndCompatibilityTests: XCTestCase {
         guard case .unavailable(let missing) = BrainAboutLocation.location(
             areaMode: .automatic, override: .automatic, resolve: { nil })
         else { return XCTFail("expected unavailable") }
-        XCTAssertTrue(missing.contains("brew install danieljustus/tap/symbrain"))
+        XCTAssertTrue(missing.contains("brew install danieljustus/tap/symaira"))
 
         let url = URL(fileURLWithPath: "/x/symbrain")
         XCTAssertEqual(
@@ -183,7 +183,7 @@ final class AboutAndCompatibilityTests: XCTestCase {
             BrainCompatibility.notice(appVersion: "0.14.0", brainVersion: "0.9.4", brainSchemaVersion: 1))
         XCTAssertTrue(release.contains("0.9.4"))
         XCTAssertTrue(release.contains("different release"))
-        XCTAssertTrue(release.contains("brew upgrade symbrain"))
+        XCTAssertTrue(release.contains("brew upgrade symaira"))
         let both = try XCTUnwrap(
             BrainCompatibility.notice(appVersion: "0.14.0", brainVersion: "1.0.0", brainSchemaVersion: 3))
         XCTAssertTrue(both.contains("schema 3") && both.contains("different release"))

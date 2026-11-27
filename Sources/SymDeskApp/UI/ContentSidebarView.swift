@@ -51,8 +51,8 @@ struct ContentSidebarView: View {
             SymairaIconView(.productDesk)
                 .foregroundStyle(SymairaTokens.ink2)
                 .frame(width: 32, height: 36)
-                .help(core.vaultPath.map { ($0 as NSString).lastPathComponent } ?? "SymDesk")
-                .accessibilityLabel("SymDesk")
+                .help(core.vaultPath.map { ($0 as NSString).lastPathComponent } ?? "Symaira")
+                .accessibilityLabel("Symaira")
         }
     }
 

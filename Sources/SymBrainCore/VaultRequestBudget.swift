@@ -35,7 +35,7 @@ public final class VaultRequestBudget {
 @MainActor
 public final class VaultCopyRecovery: ObservableObject {
     public static let application = VaultCopyRecovery(
-        file: URL.applicationSupportDirectory.appending(path: "Symaira Brain/vault-copy-recovery.json"),
+        file: URL.applicationSupportDirectory.appending(path: "Symaira/vault-copy-recovery.json"),
         legacyID: UserDefaults.standard.string(forKey: "vaultOutstandingCopyID")
     )
 

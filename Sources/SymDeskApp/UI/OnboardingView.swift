@@ -38,7 +38,7 @@ struct OnboardingView: View {
         case localFolder = "Local folder on this Mac"
         case customFolder = "Custom folder"
         case existingVault = "Existing vault"
-		case selfHostedServer = "Self-hosted SymDesk Server"
+		case selfHostedServer = "Self-hosted Symaira Server"
         case demoData = "Try demo data"
 
         var id: String { rawValue }
@@ -81,7 +81,7 @@ struct OnboardingView: View {
 		.sheet(isPresented: $isShowingServerConnection) {
 			ServerConnectionSheet { url, token in
 				isLoading = true
-				progressMessage = "Connecting securely to SymDesk Server…"
+				progressMessage = "Connecting securely to Symaira Server…"
 				errorMessage = nil
 				Task {
 					do {
@@ -108,7 +108,7 @@ struct OnboardingView: View {
             VStack(spacing: SymairaSpacing.small) {
                 SymairaIconView(.folderAdd, size: 24)
                     .foregroundStyle(SymairaTokens.ink2)
-                Text("Welcome to SymDesk")
+                Text("Welcome to Symaira")
                     .symairaText(.display)
                 Text("Where should your documents and notes live?")
                     .symairaText(.heading, respectsForeground: false)
@@ -209,13 +209,13 @@ struct OnboardingView: View {
             Text("You're all set!")
                 .symairaText(.display)
 
-            Text("SymDesk is ready to explore your vault.")
+            Text("Symaira is ready to explore your vault.")
                 .symairaText(.heading, respectsForeground: false)
                 .foregroundStyle(SymairaTokens.ink2)
 
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
                 capabilityRow(icon: .folder, title: "Watch Folder", desc: "Auto-detects changes in your vault")
-                capabilityRow(icon: .terminal, title: "CLI Access", desc: "Run `symdesk` commands from Terminal")
+                capabilityRow(icon: .terminal, title: "CLI Access", desc: "Run `symaira` commands from Terminal")
                 capabilityRow(icon: .cpu, title: "MCP / Agents", desc: "Connect AI agents to your knowledge")
                 capabilityRow(icon: .search, title: "Search", desc: "Full-text search across all documents")
             }
@@ -334,7 +334,7 @@ struct OnboardingView: View {
         progressMessage = "Setting up demo vault…"
 
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let demoDir = appSupport.appendingPathComponent("SymDesk").appendingPathComponent("DemoVault")
+        let demoDir = appSupport.appendingPathComponent("Symaira").appendingPathComponent("DemoVault")
 
         Task {
             do {
@@ -388,7 +388,7 @@ struct ServerConnectionSheet: View {
 
 	var body: some View {
 		SymairaSheetScaffold(
-			title: "Connect to SymDesk Server",
+			title: "Connect to Symaira Server",
 			dismiss: { dismiss() },
 			primaryTitle: "Connect",
 			primaryDisabled: ServerConnectionConfig.normalizedURL(serverURL) == nil || token.count < 32,
@@ -399,7 +399,7 @@ struct ServerConnectionSheet: View {
 
 			SymairaFormSection {
 				SymairaFormRow("Server URL") {
-					TextField("https://symdesk.example.net", text: $serverURL)
+					TextField("https://symaira.example.net", text: $serverURL)
 						.textFieldStyle(.symaira)
 						.frame(width: 300)
 				}
@@ -427,7 +427,7 @@ private struct MissingVaultNotice: View {
     var body: some View {
         SymairaNotice(
             title: "Your last vault is no longer there",
-            message: "SymDesk did not change or delete anything. Pick the folder again if it moved, or choose another vault below. Previous location: \(path)",
+            message: "Symaira did not change or delete anything. Pick the folder again if it moved, or choose another vault below. Previous location: \(path)",
             tone: .warning
         )
         .padding(.horizontal, 40)

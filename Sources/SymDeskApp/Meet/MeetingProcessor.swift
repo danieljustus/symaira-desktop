@@ -80,7 +80,7 @@ final class MeetingProcessor: ObservableObject {
 
     private let dataRoot: URL
     private let backend: any RecordingTranscriptionBackend
-    private let log = Logger(subsystem: "com.symaira.desktop", category: "transcription")
+    private let log = Logger(subsystem: "com.symaira", category: "transcription")
     private var job: Task<Void, Never>?
     private var autoStart: Task<Void, Never>?
     private var pipeline: TranscriptionPipeline?

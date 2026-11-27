@@ -15,8 +15,8 @@ private final class StubReleases: UpdateHTTPClient, @unchecked Sendable {
     init(tag: String = "v0.14.0", assets: [(String, String)]? = nil) {
         let list = assets ?? [
             ("symdesk_0.14.0_darwin_arm64.tar.gz", "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/symdesk_0.14.0_darwin_arm64.tar.gz"),
-            ("SymDesk-0.14.0.zip", DeskUpdatePolicyTests.zipURL),
-            ("Symaira-Desktop-0.14.0-macos.dmg", DeskUpdatePolicyTests.dmgURL),
+            ("Symaira-0.14.0.zip", DeskUpdatePolicyTests.zipURL),
+            ("Symaira-0.14.0-macos.dmg", DeskUpdatePolicyTests.dmgURL),
         ]
         let items = list.map {
             #"{"name":"\#($0.0)","browser_download_url":"\#($0.1)","size":1}"#
@@ -218,10 +218,10 @@ final class DeskUpdateModelTests: XCTestCase {
 
         model.skip(release)
         XCTAssertEqual(model.status, .skipped(release))
-        XCTAssertEqual(defaults.string(forKey: "com.symaira.desktop.updateSkippedTag"), "v0.14.0")
+        XCTAssertEqual(defaults.string(forKey: "com.symaira.updateSkippedTag"), "v0.14.0")
 
         // The launch check respects the skip; "Check for Updates" is a deliberate ask.
-        var prefs = UserDefaultsAutoUpdatePreferenceStore(keyPrefix: "com.symaira.desktop", defaults: defaults)
+        var prefs = UserDefaultsAutoUpdatePreferenceStore(keyPrefix: "com.symaira", defaults: defaults)
         prefs.autoCheckEnabled = true
         await model.checkOnLaunchIfEnabled()
         XCTAssertEqual(model.status, .skipped(release))
@@ -255,7 +255,7 @@ final class DeskUpdateModelTests: XCTestCase {
         XCTAssertEqual(model.status, .unknown)
 
         model.autoCheckEnabled = true
-        XCTAssertTrue(defaults.bool(forKey: "com.symaira.desktop.autoCheckEnabled"))
+        XCTAssertTrue(defaults.bool(forKey: "com.symaira.autoCheckEnabled"))
         await model.checkOnLaunchIfEnabled()
         XCTAssertEqual(http.requests, 1)
         _ = try availableRelease(model)
@@ -274,7 +274,7 @@ final class DeskUpdateModelTests: XCTestCase {
         await model.install(release)
         XCTAssertTrue(box.requests.isEmpty, "nothing is downloaded or replaced")
         XCTAssertEqual(model.stage, .idle)
-        XCTAssertTrue(try XCTUnwrap(model.installError).contains("brew upgrade --cask symdesk-app"))
+        XCTAssertTrue(try XCTUnwrap(model.installError).contains("brew upgrade --cask symaira"))
     }
 
     func testInstallIsRefusedWithoutARunningTeamOrAnArchive() async throws {
@@ -286,7 +286,7 @@ final class DeskUpdateModelTests: XCTestCase {
         XCTAssertEqual(unsigned.installError, DeskUpdatePolicy.Block.unsigned.note)
 
         let dmgOnly = try makeModel(
-            http: StubReleases(assets: [("Symaira-Desktop-0.14.0-macos.dmg", DeskUpdatePolicyTests.dmgURL)]),
+            http: StubReleases(assets: [("Symaira-0.14.0-macos.dmg", DeskUpdatePolicyTests.dmgURL)]),
             installer: { box.add($0) })
         await dmgOnly.checkForUpdates()
         await dmgOnly.install(try availableRelease(dmgOnly))
@@ -310,7 +310,7 @@ final class DeskUpdateModelTests: XCTestCase {
         let request = try XCTUnwrap(box.requests.first)
         XCTAssertEqual(box.requests.count, 1)
         XCTAssertEqual(request.downloadURL.absoluteString, DeskUpdatePolicyTests.zipURL)
-        XCTAssertEqual(request.installedAppURL.path, "/Applications/SymDesk.app")
+        XCTAssertEqual(request.installedAppURL.path, "/Applications/Symaira.app")
         XCTAssertEqual(request.expectedVersion, "0.14.0")
         XCTAssertEqual(request.expectedTeamIdentifier, "M4744F3TAA")
         XCTAssertEqual(model.stage, .succeeded)
@@ -327,7 +327,7 @@ final class DeskUpdateModelTests: XCTestCase {
     }
 
     func testEveryInstallerErrorHasAnExplanationThatSaysWhatHappenedToTheInstalledApp() {
-        let backup = "/Applications/SymDesk.app.backup"
+        let backup = "/Applications/Symaira.app.backup"
         let all: [UpdateInstallError] = [
             .appTranslocated, .installLocationNotWritable, .downloadFailed, .checksumUnavailable, .checksumMismatch,
             .extractionFailed, .unsafeArchive, .noAppBundleInArchive, .multipleAppsInArchive, .bundleIdentityMismatch,
@@ -346,7 +346,7 @@ final class DeskUpdateModelTests: XCTestCase {
 
     /// The UI must never claim a recovery that did not happen, and must say where the old app is.
     func testAFailedRecoveryNamesTheBackupAndNeverClaimsARestoredApp() {
-        let backup = "/Applications/SymDesk.app.backup"
+        let backup = "/Applications/Symaira.app.backup"
         let failed: [UpdateInstallError] = [
             .rollbackFailed(backupPath: backup),
             .installedAppInvalid(restored: false, backupPath: backup),
@@ -386,12 +386,12 @@ final class DeskUpdateModelTests: XCTestCase {
     }
 
     func testARollbackFailureReachesTheUserWithTheBackupPath() async throws {
-        let model = try makeModel(installer: { _ in throw UpdateInstallError.rollbackFailed(backupPath: "/Applications/SymDesk.app.backup") })
+        let model = try makeModel(installer: { _ in throw UpdateInstallError.rollbackFailed(backupPath: "/Applications/Symaira.app.backup") })
         await model.checkForUpdates()
         await model.install(try availableRelease(model))
-        XCTAssertEqual(model.stage, .failed(.rollbackFailed(backupPath: "/Applications/SymDesk.app.backup")))
+        XCTAssertEqual(model.stage, .failed(.rollbackFailed(backupPath: "/Applications/Symaira.app.backup")))
         let text = try XCTUnwrap(model.installError)
-        XCTAssertTrue(text.contains("/Applications/SymDesk.app.backup"))
+        XCTAssertTrue(text.contains("/Applications/Symaira.app.backup"))
         XCTAssertFalse(text.contains("still in place"))
     }
 
@@ -409,7 +409,7 @@ final class DeskUpdateModelTests: XCTestCase {
 
     // MARK: - The real installer, with a fixture
 
-    private func infoPlist(identifier: String = "com.symaira.desktop", version: String = "0.14.0") -> String {
+    private func infoPlist(identifier: String = "com.symaira", version: String = "0.14.0") -> String {
         """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -420,18 +420,18 @@ final class DeskUpdateModelTests: XCTestCase {
         """
     }
 
-    /// The release ZIP is `ditto -c -k --sequesterRsrc --keepParent SymDesk.app` (`release.yml`,
+    /// The release ZIP is `ditto -c -k --sequesterRsrc --keepParent Symaira.app` (`release.yml`,
     /// "Package release assets"): build one the same way from a fixture app.
     private func makeReleaseZip(
-        in root: URL, marker: String = "new", identifier: String = "com.symaira.desktop", version: String = "0.14.0"
+        in root: URL, marker: String = "new", identifier: String = "com.symaira", version: String = "0.14.0"
     ) throws -> URL {
         let staging = root.appending(path: "staging", directoryHint: .isDirectory)
-        let fresh = staging.appending(path: "SymDesk.app", directoryHint: .isDirectory)
+        let fresh = staging.appending(path: "Symaira.app", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: fresh.appending(path: "Contents"), withIntermediateDirectories: true)
         try marker.write(to: fresh.appending(path: "Contents/version"), atomically: true, encoding: .utf8)
         try infoPlist(identifier: identifier, version: version)
             .write(to: fresh.appending(path: "Contents/Info.plist"), atomically: true, encoding: .utf8)
-        let zip = root.appending(path: "SymDesk-0.14.0.zip")
+        let zip = root.appending(path: "Symaira-0.14.0.zip")
         let result = try DefaultUpdateProcessRunner().run(
             "/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", fresh.path, zip.path])
         XCTAssertEqual(result.status, 0, result.output)
@@ -440,14 +440,14 @@ final class DeskUpdateModelTests: XCTestCase {
 
     private func installedApp(in root: URL) throws -> (applications: URL, app: URL) {
         let applications = root.appending(path: "Applications", directoryHint: .isDirectory)
-        let installed = applications.appending(path: "SymDesk.app", directoryHint: .isDirectory)
+        let installed = applications.appending(path: "Symaira.app", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: installed.appending(path: "Contents"), withIntermediateDirectories: true)
         try "old".write(to: installed.appending(path: "Contents/version"), atomically: true, encoding: .utf8)
         return (applications, installed)
     }
 
     private func checksum(of zip: URL) throws -> String {
-        "\(try UpdateInstaller.sha256Hex(of: zip))  SymDesk-0.14.0.zip\n"
+        "\(try UpdateInstaller.sha256Hex(of: zip))  Symaira-0.14.0.zip\n"
     }
 
     /// The model with the real `UpdateInstaller`, fed from local files.
@@ -513,7 +513,7 @@ final class DeskUpdateModelTests: XCTestCase {
         let runner = RecordingRunner()
         let counter = TerminationCounter()
         let model = try realInstallerModel(
-            installed: installed, zip: zip, checksums: String(repeating: "0", count: 64) + "  SymDesk-0.14.0.zip\n",
+            installed: installed, zip: zip, checksums: String(repeating: "0", count: 64) + "  Symaira-0.14.0.zip\n",
             scratch: try makeFolder(), runner: runner, relauncher: CapturingRelauncher(), terminate: { counter.terminate() })
         await model.checkForUpdates()
         await model.install(try availableRelease(model))
@@ -557,7 +557,7 @@ final class DeskUpdateModelTests: XCTestCase {
         XCTAssertEqual(relauncher.relaunched?.path, installed.path)
         XCTAssertEqual(counter.count, 1)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: applications.path)
-        XCTAssertEqual(leftovers, ["SymDesk.app"], "no .backup is left behind")
+        XCTAssertEqual(leftovers, ["Symaira.app"], "no .backup is left behind")
         // verify, team readout, requirement: once on the staged app and once on the installed one.
         let codesign = runner.calls.filter { $0.first == "/usr/bin/codesign" }
         XCTAssertEqual(codesign.count, 6)
@@ -580,7 +580,7 @@ final class DeskUpdateModelTests: XCTestCase {
 
         XCTAssertEqual(
             model.stage,
-            .failed(.relaunchFailed(restored: true, backupPath: applications.appending(path: "SymDesk.app.backup").path)))
+            .failed(.relaunchFailed(restored: true, backupPath: applications.appending(path: "Symaira.app.backup").path)))
         XCTAssertTrue(try XCTUnwrap(model.installError).contains("did not start"))
         XCTAssertEqual(counter.count, 0, "the running app is not quit")
         XCTAssertEqual(try String(contentsOf: installed.appending(path: "Contents/version"), encoding: .utf8), "old")
@@ -592,7 +592,7 @@ final class DeskUpdateModelTests: XCTestCase {
         let staging = root.appending(path: "notapp", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try "not an app".write(to: staging.appending(path: "README.txt"), atomically: true, encoding: .utf8)
-        let zip = root.appending(path: "SymDesk-0.14.0.zip")
+        let zip = root.appending(path: "Symaira-0.14.0.zip")
         XCTAssertEqual(try DefaultUpdateProcessRunner().run("/usr/bin/ditto", ["-c", "-k", staging.path, zip.path]).status, 0)
         let model = try realInstallerModel(
             installed: installed, zip: zip, checksums: try checksum(of: zip), scratch: try makeFolder(),
@@ -667,12 +667,12 @@ final class DeskUpdateModelTests: XCTestCase {
     func testTheUpdateWiringUsesTheDesktopStreamAndPrefixAndTheDesktopInstaller() throws {
         XCTAssertEqual(DeskUpdatePolicy.owner, "danieljustus")
         XCTAssertEqual(DeskUpdatePolicy.repo, "symaira-desktop")
-        XCTAssertEqual(DeskUpdatePolicy.preferencePrefix, "com.symaira.desktop")
+        XCTAssertEqual(DeskUpdatePolicy.preferencePrefix, "com.symaira")
         // The identifier an update must carry is the one the Mac target is built with.
-        XCTAssertEqual(DeskUpdatePolicy.bundleIdentifier, "com.symaira.desktop")
+        XCTAssertEqual(DeskUpdatePolicy.bundleIdentifier, "com.symaira")
         let project = try String(contentsOf: Self.root.appending(path: "project.yml"), encoding: .utf8)
         XCTAssertTrue(project.contains("PRODUCT_BUNDLE_IDENTIFIER: \(DeskUpdatePolicy.bundleIdentifier)\n"))
-        XCTAssertEqual(DeskUpdatePolicy.skippedTagKey, "com.symaira.desktop.updateSkippedTag")
+        XCTAssertEqual(DeskUpdatePolicy.skippedTagKey, "com.symaira.updateSkippedTag")
         let model = try code("Sources/SymDeskApp/Updates/DeskUpdateModel.swift")
         XCTAssertTrue(model.contains("UpdateInstaller.performInstall"))
         XCTAssertTrue(model.contains("expectedTeamIdentifier: request.expectedTeamIdentifier"))

@@ -50,7 +50,7 @@ struct RulesSettingsView: View {
 				displayCard
 				if core.isRemote {
 					messageCard(
-						title: "Processing is managed by SymDesk Server",
+						title: "Processing is managed by Symaira Server",
 						message: "Upload and queue status work from this Mac. Classification and mail-ingest settings remain server-side for now.",
 						icon: .server
 					) { EmptyView() }
@@ -147,7 +147,7 @@ struct RulesSettingsView: View {
             VStack(alignment: .leading, spacing: SymairaSpacing.xSmall) {
                 Text("Rules & Settings")
                     .symairaText(.display)
-                Text("Manage classification and mail-ingest behavior through symdesk's versioned contract.")
+                Text("Manage classification and mail-ingest behavior through Symaira's versioned contract.")
                     .symairaText(.secondary)
             }
             Spacer()
@@ -425,7 +425,7 @@ struct RulesSettingsView: View {
                                     .symairaText(.subheading)
                                 Text(status.configuredPath.isEmpty
                                      ? "Default path (not explicitly configured)"
-                                     : "Configured in symdesk config")
+                                     : "Configured in symaira config")
                                     .symairaText(.caption)
                             }
                             Spacer()

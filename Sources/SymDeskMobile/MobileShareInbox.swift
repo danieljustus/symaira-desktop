@@ -5,7 +5,7 @@ import Foundation
 /// running; on the next launch (or foreground) this moves each item into
 /// the write layer as an uploadOriginal, then removes the inbox copy.
 final class MobileShareInbox: @unchecked Sendable {
-    static let appGroupID = "group.com.symaira.desktop.ios"
+    static let appGroupID = MobileAppGroupMigration.newGroupID
 
     private let fileManager: FileManager
     private let coordinator: MobileWriteCoordinator
@@ -25,9 +25,19 @@ final class MobileShareInbox: @unchecked Sendable {
         if let inboxOverride {
             return inboxOverride
         }
-        guard let container = fileManager.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupID) else {
-            return nil
+        let containers = [Self.appGroupID, MobileAppGroupMigration.legacyGroupID]
+        for group in containers {
+            guard let container = fileManager.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+                continue
+            }
+            let inbox = container.appendingPathComponent("ShareInbox", isDirectory: true)
+            if fileManager.fileExists(atPath: inbox.path) { return inbox }
         }
+        // No container yet (unit test without an entitlement): the first one
+        // is still the right place for callers that inject a directory.
+        guard let container = fileManager.containerURL(
+            forSecurityApplicationGroupIdentifier: Self.appGroupID
+        ) else { return nil }
         return container.appendingPathComponent("ShareInbox", isDirectory: true)
     }
 

@@ -166,9 +166,9 @@ final class AgentsProbe: ObservableObject {
             consecutiveFailures += 1
             lastFailureAt = now()
             if error is ProbeProcess.TimedOut {
-                outcome = .failed("symbrain did not respond in time. Check that it runs, then try again.")
+                outcome = .failed("Symaira did not respond in time. Check that it runs, then try again.")
             } else if case CLIRunnerError.timeout = error {
-                outcome = .failed("symbrain did not respond in time. Check that it runs, then try again.")
+                outcome = .failed("Symaira did not respond in time. Check that it runs, then try again.")
             } else if let failure = error as? BrainConnectionError {
                 outcome = .failed(failure.message)
             } else {

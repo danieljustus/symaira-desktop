@@ -22,7 +22,7 @@ struct MeetingRecordingMenu: View {
             Divider()
             DictationMenuSection()
             Divider()
-            Button("Open Symaira Desktop") {
+            Button("Open Symaira") {
                 RecordingHost.shared.revealMainWindow {
                     openWindow(id: DeskWindowID.main)
                 }

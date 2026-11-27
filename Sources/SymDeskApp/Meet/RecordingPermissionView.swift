@@ -35,7 +35,7 @@ struct RecordingPermissionView: View {
 
             if !recorder.microphoneAuthorized || !recorder.screenRecordingAuthorized {
                 Text(
-                    "If you already answered, change it in System Settings. macOS may ask you to reopen Symaira Desktop after you allow Screen Recording."
+                    "If you already answered, change it in System Settings. macOS may ask you to reopen Symaira after you allow Screen Recording."
                 )
                 .symairaText(.caption)
                 .fixedSize(horizontal: false, vertical: true)

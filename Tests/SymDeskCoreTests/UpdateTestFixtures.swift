@@ -75,7 +75,7 @@ enum TestZip {
 
     /// The entries of one release-shaped app, named `SymDesk.app` unless told otherwise.
     static func app(
-        _ name: String = "SymDesk.app", identifier: String = "com.symaira.desktop", version: String = "0.14.0"
+        _ name: String = "SymDesk.app", identifier: String = "com.symaira", version: String = "0.14.0"
     ) -> [TestZipEntry] {
         [
             .directory(name), .directory(name + "/Contents"),
@@ -126,11 +126,11 @@ class InstallerTestCase: XCTestCase {
     /// A temporary "Applications" folder holding an installed app with a marker file.
     func installedApp(marker: String = "old") throws -> (applications: URL, app: URL) {
         let applications = try folder("Applications")
-        let app = applications.appendingPathComponent("SymDesk.app", isDirectory: true)
+        let app = applications.appendingPathComponent("Symaira.app", isDirectory: true)
         try FileManager.default.createDirectory(
             at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
         try marker.write(to: app.appendingPathComponent("Contents/marker"), atomically: true, encoding: .utf8)
-        try TestZip.infoPlist(identifier: "com.symaira.desktop", version: "0.13.3")
+        try TestZip.infoPlist(identifier: "com.symaira", version: "0.13.3")
             .write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true, encoding: .utf8)
         return (applications, app)
     }
@@ -248,7 +248,7 @@ final class ScriptedFileSystem: UpdateFileSystem, @unchecked Sendable {
     var writable = true
     /// 1-based numbers of the `moveItem` calls that throw.
     var failingMoves: Set<Int> = []
-    var installedIdentity: UpdateBundleIdentity? = UpdateBundleIdentity(identifier: "com.symaira.desktop", version: "0.14.0")
+    var installedIdentity: UpdateBundleIdentity? = UpdateBundleIdentity(identifier: "com.symaira", version: "0.14.0")
     private let lock = NSLock()
     private var existing: Set<String>
     private(set) var moves: [(src: URL, dst: URL)] = []

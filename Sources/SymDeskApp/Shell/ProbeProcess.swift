@@ -217,6 +217,15 @@ enum ProbeProcess {
                     self.lock.lock()
                     killpg(self.pid, SIGKILL)
                     while waitpid(self.pid, &status, 0) < 0 && errno == EINTR {}
+                    // One SIGKILL can miss a member that a dying shell was forking at
+                    // that moment: the new child holds the output pipes, so the drains
+                    // never see EOF. While any member is left, the group id cannot be
+                    // reused, so repeat until the group is empty (ESRCH), bounded.
+                    var sweeps = 0
+                    while killpg(self.pid, SIGKILL) == 0 && sweeps < 200 {
+                        sweeps += 1
+                        usleep(10_000)
+                    }
                     self.reaped = true
                     self.lock.unlock()
                     let code: Int32

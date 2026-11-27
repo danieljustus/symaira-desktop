@@ -19,7 +19,7 @@ public enum ModuleSourceBuild {
         public var errorDescription: String? {
             switch self {
             case .notLocalFile:
-                "Choose a local Symaira Brain source checkout."
+                "Choose a local Symaira source checkout."
             case .notDirectory:
                 "The selected location is not a directory."
             case .missingDirectory(let path):
@@ -74,7 +74,7 @@ public enum ModuleSourceBuild {
     public static func copyableSetupCommand(module: String, sourceRoot: URL?) -> String {
         let rootArgument = sourceRoot.map { shellQuote($0.path) }
             ?? "'<select-brain-source-checkout>'"
-        return "symbrain setup --from-source \(rootArgument) --modules \(module) --json"
+        return "symaira agents setup --from-source \(rootArgument) --modules \(module) --json"
     }
 
     private static func isDirectory(_ url: URL) -> Bool {

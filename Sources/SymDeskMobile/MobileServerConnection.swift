@@ -11,7 +11,7 @@ enum MobileServerError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "Enter a valid http:// or https:// SymDesk Server URL."
+        case .invalidURL: return "Enter a valid http:// or https:// Symaira Server URL."
         case .invalidResponse: return "The server returned an invalid response."
         case .server(let status, let message): return "Server error \(status): \(message)"
         case .keychain(let status): return "The access token could not be stored in Keychain (\(status))."
@@ -26,14 +26,21 @@ struct MobileServerConnection: Sendable {
 
 enum MobileServerConfig {
     private static let urlKey = "symdesk.mobile.server-url.v1"
-    // Reusing the existing service/account naming keeps this a drop-in
-    // replacement for the previous direct Keychain access: SymairaKeychain
-    // stores items under kSecClassGenericPassword exactly as before, so any
-    // already-saved token remains readable without a migration step.
-    private static let keychain = SymairaKeychain(service: "com.symaira.desktop.ios.server")
-    private static let account = "self-hosted-token"
+    // The renamed iOS app reads `com.symaira.ios.server`. A copy from the old
+    // service is attempted once; when its access group belongs to the old app
+    // ID the user is asked to re-enter the token (ServerTokenMigration).
+    private static let keychain = KeychainServerTokenStore()
+
+    static var tokenReentryHint: String {
+        "If your server token is missing, enter it again: iOS keychain items "
+            + "from an earlier install may be tied to the previous app ID."
+    }
 
     static func connection() -> MobileServerConnection? {
+        _ = ServerTokenMigration.migrateIfNeeded(
+            legacyService: ServerTokenMigration.legacyIOSService,
+            newService: ServerTokenMigration.newIOSService,
+            store: keychain)
         guard let rawURL = UserDefaults.standard.string(forKey: urlKey),
               let url = normalizedURL(rawURL), let token = try? readToken(), !token.isEmpty else { return nil }
         return MobileServerConnection(url: url, token: token)
@@ -50,7 +57,10 @@ enum MobileServerConfig {
 
     static func reset() {
         UserDefaults.standard.removeObject(forKey: urlKey)
-        keychain.delete(key: account)
+        keychain.deleteToken(
+            service: ServerTokenMigration.newIOSService,
+            account: ServerTokenMigration.account
+        )
     }
 
     static func normalizedURL(_ raw: String) -> URL? {
@@ -68,7 +78,10 @@ enum MobileServerConfig {
 
     private static func readToken() throws -> String {
         do {
-            guard let token = try keychain.read(key: account) else {
+            guard let token = try keychain.readToken(
+                service: ServerTokenMigration.newIOSService,
+                account: ServerTokenMigration.account
+            ) else {
                 throw MobileServerError.keychain(errSecItemNotFound)
             }
             return token
@@ -80,7 +93,11 @@ enum MobileServerConfig {
 
     private static func writeToken(_ token: String) throws {
         do {
-            try keychain.save(token, key: account)
+            try keychain.saveToken(
+                token,
+                service: ServerTokenMigration.newIOSService,
+                account: ServerTokenMigration.account
+            )
         } catch let error as SymairaKeychainError {
             if case .saveFailed(let status) = error { throw MobileServerError.keychain(status) }
             throw error
@@ -172,7 +189,7 @@ final class MobileRemoteClient: @unchecked Sendable {
 
     private func cachedFile(path: String) async throws -> URL {
         let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SymDeskRemote", isDirectory: true)
+            .appendingPathComponent("SymairaRemote", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let digest = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
         let output = cache.appendingPathComponent(digest + "-" + URL(fileURLWithPath: path).lastPathComponent)

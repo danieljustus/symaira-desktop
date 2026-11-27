@@ -65,11 +65,11 @@ struct MobileAgentsView: View {
     }
 
     private let steps = [
-        Step(id: 1, title: "Install the CLI", command: "brew install danieljustus/tap/symbrain", note: nil),
-        Step(id: 2, title: "Initialize", command: "symbrain init", note: nil),
-        Step(id: 3, title: "Check Health", command: "symbrain doctor", note: nil),
-        Step(id: 4, title: "Connect a Harness", command: "symbrain install --harness claude --profile personal", note: nil),
-        Step(id: 5, title: "Verify", command: "symbrain doctor", note: "The harness now shows as installed."),
+        Step(id: 1, title: "Install the CLI", command: "brew install danieljustus/tap/symaira", note: nil),
+        Step(id: 2, title: "Initialize", command: "symaira agents init", note: nil),
+        Step(id: 3, title: "Check Health", command: "symaira agents doctor", note: nil),
+        Step(id: 4, title: "Connect a Harness", command: "symaira agents install --harness claude --profile personal", note: nil),
+        Step(id: 5, title: "Verify", command: "symaira agents doctor", note: "The harness now shows as installed."),
         Step(id: 6, title: "Restart the Harness", command: nil, note: "Reload the MCP connections in your harness."),
     ]
 
@@ -95,7 +95,7 @@ struct MobileAgentsView: View {
     @ViewBuilder
     private var aboutSections: some View {
         SymairaNotice(
-            message: "This screen is read-only. Manage profiles, harnesses and credentials in Symaira Desktop on your Mac.",
+            message: "This screen is read-only. Manage profiles, harnesses and credentials in Symaira on your Mac.",
             tone: .informative
         )
         SymairaFormSection("State Cores") {
@@ -109,7 +109,7 @@ struct MobileAgentsView: View {
             "How It Works",
             footer: "A harness such as Claude Code or Codex connects to one MCP gateway instead of each tool separately."
         ) {
-            Text("Agents in Symaira Desktop put the state cores behind one MCP gateway. Every harness connection gets its own profile, which decides exactly which tools that harness can see.")
+            Text("Agents in Symaira put the state cores behind one MCP gateway. Every harness connection gets its own profile, which decides exactly which tools that harness can see.")
                 .symairaText(.body)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, SymairaSpacing.small)

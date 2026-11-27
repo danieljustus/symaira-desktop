@@ -6,7 +6,7 @@ import WidgetKit
 /// `AppIntentConfiguration` has an intent type; the real work is done by
 /// the action button intents.
 struct VaultWidgetConfigurationIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource { "SymDesk Vault" }
+    static var title: LocalizedStringResource { "Symaira Vault" }
 }
 
 @main
@@ -22,13 +22,15 @@ struct SymDeskWidgetBundle: WidgetBundle {
 struct SymDeskVaultWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
-            kind: "SymDeskVaultWidget",
+            // The kind is persisted in WidgetKit configurations. Keep the
+            // old identifier so installed widgets keep their timeline.
+            kind: "SymairaVaultWidget",
             intent: VaultWidgetConfigurationIntent.self,
             provider: RecentsTimelineProvider()
         ) { entry in
             SymDeskVaultWidgetView(entry: entry)
         }
-        .configurationDisplayName("SymDesk Vault")
+        .configurationDisplayName("Symaira Vault")
         .description("Recent notes and quick actions — new note or scan document.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
     }
@@ -82,7 +84,7 @@ struct SymDeskVaultWidgetView: View {
         default:
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("SymDesk")
+                    Text("Symaira")
                         .font(.headline)
                     Spacer()
                     Button(intent: OpenNewNoteIntent()) {

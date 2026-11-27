@@ -175,7 +175,7 @@ struct DashboardView: View {
                 HStack {
                     SymairaIconView(.ai, size: 16)
                         .foregroundStyle(SymairaTokens.ink2)
-                    Text("Discover what SymDesk can do")
+                    Text("Discover what Symaira can do")
                         .symairaText(.body)
                     Spacer()
                     SymairaIconView(.forward, size: 16)

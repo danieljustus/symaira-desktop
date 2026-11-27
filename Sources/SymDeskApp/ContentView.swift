@@ -130,16 +130,16 @@ struct ContentView: View {
             if let err = core.errorMessage {
                 SymairaEmptyState(
                     icon: .warning,
-                    title: "SymDesk Core Unavailable",
+                    title: "Symaira Core Unavailable",
                     message: "\(err) "
                         + (ServerConnectionConfig.hasConnection
-                            ? "Check the server URL, network and access token, then restart SymDesk."
-                            : "Run `brew install danieljustus/tap/symdesk` to install the core CLI, then restart SymDesk.")
+                            ? "Check the server URL, network and access token, then restart Symaira."
+                            : "Run `brew install danieljustus/tap/symaira` to install the core CLI, then restart Symaira.")
                 )
                 .frame(maxWidth: SymairaMetrics.readableContentWidth)
                 .padding(SymairaSpacing.xLarge)
             } else {
-                SymairaLoadingState("Connecting to SymDesk Core…")
+                SymairaLoadingState("Connecting to Symaira Core…")
             }
         }
     }

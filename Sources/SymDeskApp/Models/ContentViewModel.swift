@@ -391,7 +391,7 @@ final class ContentViewModel: ObservableObject {
 
     var doctorSummaryText: String {
         guard let report = doctorReport else {
-            return "Vault check unavailable. Run symdesk doctor in Terminal."
+            return "Vault check unavailable. Run symaira doctor in Terminal."
         }
         var issues: [String] = []
         if let v = report.vault, v.status != "ok" { issues.append("Vault") }
@@ -418,7 +418,7 @@ final class ContentViewModel: ObservableObject {
             self.doctorStatus = "Vault check unavailable"
             appErrors.append(AppErrorMessage(
                 message: "Doctor check failed: \(error.localizedDescription)",
-                detail: "Run `symdesk doctor` in a terminal for detailed diagnostics."
+                detail: "Run `symaira doctor` in a terminal for detailed diagnostics."
             ))
         }
     }

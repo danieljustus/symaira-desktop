@@ -18,7 +18,7 @@ Subcommands:
   formula   render Formula/symaira.rb from checksums.txt
   add-app-checksums / verify-app-checksums
             add / check the app ZIP and DMG lines in checksums.txt (the in-app
-            updater verifies `SymDesk-<v>.zip` against that line)
+            updater verifies `Symaira-<v>.zip` against that line)
   verify-set  check the complete unified release set in a directory: the three
             symaira archives plus the six Brain archives (symbrain and
             symbrowse), one combined checksums.txt, nothing else
@@ -175,7 +175,7 @@ def write_checksums(directory: Path) -> Path:
 
 def app_asset_names(version: str) -> tuple[str, str]:
     """The macOS app assets that `release-macos-app` publishes: the update ZIP and the DMG."""
-    return (f"SymDesk-{version}.zip", f"Symaira-Desktop-{version}-macos.dmg")
+    return (f"Symaira-{version}.zip", f"Symaira-{version}-macos.dmg")
 
 
 def _read_checksum_lines(path: Path) -> dict[str, str]:
@@ -191,7 +191,7 @@ def _read_checksum_lines(path: Path) -> dict[str, str]:
 def add_app_checksums(version: str, checksums: Path, directory: Path) -> Path:
     """Merge the app ZIP and DMG in `directory` into an existing checksums.txt.
 
-    The in-app updater downloads `SymDesk-<v>.zip` and checks it against its
+    The in-app updater downloads `Symaira-<v>.zip` and checks it against its
     `checksums.txt` line before it extracts anything, so the ZIP must be in the
     same signed file as the nine archives. Both app assets are required; an
     older line for either is replaced; the result stays sorted by name.

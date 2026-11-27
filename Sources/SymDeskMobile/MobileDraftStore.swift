@@ -34,7 +34,7 @@ actor MobileDraftStore {
                 appropriateFor: nil,
                 create: true
             )
-            self.directory = base.appendingPathComponent("SymDeskMobile/Drafts", isDirectory: true)
+            self.directory = base.appendingPathComponent("SymairaMobile/Drafts", isDirectory: true)
         }
         self.encoder = JSONEncoder()
         self.encoder.dateEncodingStrategy = .iso8601

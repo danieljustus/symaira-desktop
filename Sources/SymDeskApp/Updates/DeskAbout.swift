@@ -1,8 +1,8 @@
 import Foundation
 import SymairaCLIRunner
 
-/// The `version --json` document of `symdesk` and `symbrain`:
-/// `{"tool":"symbrain","version":"0.13.3","schema_version":1}`.
+/// The `version --json` document of the one `symaira` CLI:
+/// `{"tool":"symaira","version":"0.13.3","schema_version":1}`.
 struct ToolVersion: Decodable, Equatable, Sendable {
     let tool: String?
     let version: String
@@ -47,9 +47,12 @@ enum ToolLocation: Equatable {
     case unavailable(String)
 }
 
-/// The About block: the app's own version plus `symdesk` and `symbrain` as
-/// each reports itself. Both probes are bounded and killable
-/// (`ProbeProcess`), and neither runs unless the block is on screen.
+/// The About block: the app's own version plus the one `symaira` CLI,
+/// which reports both document and agent halves. Both probes are bounded
+/// and killable (`ProbeProcess`), and neither runs unless on screen.
+private let aboutProbeTimeout: Duration = .seconds(10)
+
+/// The on-screen model behind that block.
 @MainActor
 final class AboutModel: ObservableObject {
     @Published private(set) var symdesk: ToolVersionState = .checking
@@ -91,15 +94,33 @@ final class AboutModel: ObservableObject {
         // Located here, on the main actor; only the bounded processes run off it.
         let deskLocation = locateSymdesk()
         let brainLocation = locateSymbrain()
-        async let desk = Self.probe(deskLocation, tool: "symdesk", timeout: timeout)
-        async let brain = Self.probe(brainLocation, tool: "symbrain", timeout: timeout)
+        async let desk = Self.probe(deskLocation, tool: "symaira", timeout: timeout)
+        async let brain = Self.probe(
+            brainLocation,
+            tool: "symaira agents",
+            arguments: Self.agentsArguments(for: brainLocation),
+            timeout: timeout)
         let (deskState, brainState) = await (desk, brain)
         guard !Task.isCancelled else { return }
         symdesk = deskState
         symbrain = brainState
     }
 
-    nonisolated static func probe(_ location: ToolLocation, tool: String, timeout: Duration) async -> ToolVersionState {
+    /// Agent commands sit below `agents` when the unified binary is found;
+    /// a legacy `symbrain` stub keeps the old argument vector.
+    nonisolated static func agentsArguments(for location: ToolLocation) -> [String] {
+        guard case .found(let binary) = location,
+              binary.deletingPathExtension().lastPathComponent == "symaira"
+        else { return ["version", "--json"] }
+        return ["agents", "version", "--json"]
+    }
+
+    nonisolated static func probe(
+        _ location: ToolLocation,
+        tool: String,
+        arguments: [String] = ["version", "--json"],
+        timeout: Duration = aboutProbeTimeout
+    ) async -> ToolVersionState {
         switch location {
         case .notChecked(let reason):
             return .notChecked(reason)
@@ -109,7 +130,7 @@ final class AboutModel: ObservableObject {
             do {
                 let info = try await ProbeProcess.bounded(timeout: timeout) {
                     try await ProbeProcess.runDecoding(
-                        ToolVersion.self, executable: binary, arguments: ["version", "--json"])
+                        ToolVersion.self, executable: binary, arguments: arguments)
                 }
                 return .available(info)
             } catch is CancellationError {
@@ -123,14 +144,14 @@ final class AboutModel: ObservableObject {
     }
 }
 
-/// Where `symdesk` is, as the About block asks for it. `symbrain` is located by
-/// the Agents side (`BrainAboutLocation`) and handed in as a closure.
+/// Where `symaira` is, as the About block asks for it. The agent half is
+/// located by the Agents side (`BrainAboutLocation`) and handed in as a closure.
 enum AboutLocator {
     /// `symdesk` as the app already found it (`DeskCore`); nothing is searched
     /// again. With a server connection there is no local core.
     static func symdesk(core: URL?, isRemote: Bool) -> ToolLocation {
         if let core { return .found(core) }
-        if isRemote { return .unavailable("Connected to a SymDesk Server; no local symdesk is used.") }
-        return .unavailable("symdesk was not found, or the app has not finished starting it.")
+        if isRemote { return .unavailable("Connected to a Symaira Server; no local symaira is used.") }
+        return .unavailable("symaira was not found, or the app has not finished starting it.")
     }
 }

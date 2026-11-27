@@ -32,7 +32,7 @@ final class BrainConnection: ObservableObject {
 
     /// Shown where `symbrain` is missing and the user can act on it.
     static let installHint =
-        "Run `brew install danieljustus/tap/symbrain` to install it, or choose its location below."
+        "Run `brew install danieljustus/tap/symaira` to install it, or choose its location below."
 
     let status = AppStatus()
     let probe: AgentsProbe
@@ -166,16 +166,21 @@ final class BrainConnection: ObservableObject {
         return probe.refresh {
             if let reason = state.reason { throw BrainConnectionError.invalidOverride(reason) }
             guard let binary = client.resolveBinary() else {
-                throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+                throw CLIRunnerError.binaryNotFound(tool: client.resolvedToolName)
             }
-            return AgentsProbe.harnesses(in: try await Self.doctorReport(binary: binary))
+            let command = client.preferredArguments(["doctor", "--json"])
+            return AgentsProbe.harnesses(
+                in: try await Self.doctorReport(binary: binary, arguments: command))
         }
     }
 
-    /// `symbrain doctor --json`, with the process killed if the probe is
-    /// cancelled or times out (see `ProbeProcess`).
-    nonisolated static func doctorReport(binary: URL) async throws -> BrainDoctorReport {
-        try await ProbeProcess.runDecoding(BrainDoctorReport.self, executable: binary, arguments: ["doctor", "--json"])
+    /// `symaira agents doctor --json` (or `symbrain doctor --json`) with the
+    /// process killed if the probe is cancelled or times out.
+    nonisolated static func doctorReport(
+        binary: URL, arguments: [String] = ["doctor", "--json"]
+    ) async throws -> BrainDoctorReport {
+        try await ProbeProcess.runDecoding(
+            BrainDoctorReport.self, executable: binary, arguments: arguments)
     }
 
     // MARK: - Launch

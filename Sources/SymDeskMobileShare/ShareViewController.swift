@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// when the main app is not running.
 final class ShareViewController: SLComposeServiceViewController {
 
-    private static let appGroupID = "group.com.symaira.desktop.ios"
+    private static let appGroupID = MobileAppGroupMigration.newGroupID
 
     override func isContentValid() -> Bool {
         // The content is valid as soon as there is anything to share; the
@@ -125,8 +125,8 @@ final class ShareViewController: SLComposeServiceViewController {
 
     private func finish(with success: Bool) {
         let message = success
-            ? "Saved to SymDesk inbox — it will be filed on the next app launch."
-            : "Could not save this item to SymDesk."
+            ? "Saved to Symaira inbox — it will be filed on the next app launch."
+            : "Could not save this item to Symaira."
         let alert = UIAlertController(title: success ? "Shared" : "Share failed", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
             self?.extensionContext?.completeRequest(returningItems: nil)

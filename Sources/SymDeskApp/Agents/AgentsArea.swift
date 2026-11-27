@@ -210,7 +210,7 @@ struct AgentsUnreachableView: View {
                 SymairaPageEmpty(icon: .productBrain, title: title, message: message) {
                     VStack(spacing: SymairaSpacing.medium) {
                         if reason == .notInstalled {
-                            CopyableCommandView("brew install danieljustus/tap/symbrain").frame(maxWidth: 420)
+                            CopyableCommandView("brew install danieljustus/tap/symaira").frame(maxWidth: 420)
                         }
                         HStack(spacing: SymairaSpacing.medium) {
                             Button {
@@ -254,10 +254,10 @@ struct AgentsUnreachableView: View {
     private var message: String {
         switch reason {
         case .notInstalled:
-            "Agents needs symbrain. Install it with Homebrew, then check again. A custom path can be set in Settings."
+            "Agents needs Symaira. Install it with Homebrew, then check again. A custom path can be set in Settings."
         case .notResponding(let cause):
             (cause.hasSuffix(".") ? cause : cause + ".")
-                + " Check that symbrain runs in a terminal (symbrain version), or choose another file in Settings."
+                + " Check that Symaira runs in a terminal (symaira agents version), or choose another file in Settings."
         case .invalidPath(let why):
             why + " Change it in Settings."
         case .reachable: ""

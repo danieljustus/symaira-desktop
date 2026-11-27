@@ -8,6 +8,12 @@ struct SymDeskMobileApp: App {
     @StateObject private var vault = MobileVaultStore()
     @AppStorage("appearance") private var appearance: SymairaAppearance = .system
 
+    init() {
+        // One-time copy from the old App Group container, before any view
+        // reads recents, pending actions or the share inbox.
+        _ = MobileAppGroupMigration.migrateIfNeeded()
+    }
+
     var body: some Scene {
         WindowGroup {
             MobileRootView()
@@ -20,6 +26,12 @@ struct SymDeskMobileApp: App {
                 }
                 .onContinueUserActivity(MobileNoteActivity.activityType) { activity in
                     // Handoff from another device (or Siri suggestion).
+                    if let url = activity.webpageURL ?? MobileNoteActivity.url(from: activity) {
+                        vault.openDeepLink(url)
+                    }
+                }
+                .onContinueUserActivity(MobileNoteActivity.legacyActivityType) { activity in
+                    // One release of Handoff compatibility with the old ID.
                     if let url = activity.webpageURL ?? MobileNoteActivity.url(from: activity) {
                         vault.openDeepLink(url)
                     }
@@ -37,9 +49,9 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate {
         completionHandler: @escaping (Bool) -> Void
     ) {
         switch shortcutItem.type {
-        case "com.symaira.desktop.ios.new-note":
+        case "com.symaira.ios.new-note", "com.symaira.desktop.ios.new-note":
             MobileAppActionStore.set(.newNote)
-        case "com.symaira.desktop.ios.scan":
+        case "com.symaira.ios.scan", "com.symaira.desktop.ios.scan":
             MobileAppActionStore.set(.scanDocument)
         default:
             break
@@ -52,7 +64,10 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate {
 /// app and Siri Suggestions. The activity carries the same deep link the
 /// Spotlight index uses, so every entry point resolves to one open path.
 enum MobileNoteActivity {
-    static let activityType = "com.symaira.desktop.ios.open-note"
+    static let activityType = "com.symaira.ios.open-note"
+    /// Handoff donated by the previous app still arrives under this type.
+    static let legacyActivityType = "com.symaira.desktop.ios.open-note"
+    static let activityTypes = [activityType, legacyActivityType]
 
     static func donate(for note: MobileNote) {
         let activity = NSUserActivity(activityType: activityType)

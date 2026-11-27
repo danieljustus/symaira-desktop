@@ -8,7 +8,7 @@ import XCTest
 /// fixtures and the moves of the "installed" app are scripted, except where a test says it uses
 /// the real file system inside a temporary Applications folder.
 final class UpdateInstallerTests: InstallerTestCase {
-    private let installedURL = URL(fileURLWithPath: "/Applications/SymDesk.app")
+    private let installedURL = URL(fileURLWithPath: "/Applications/Symaira.app")
 
     private func goodZip() throws -> (zip: URL, checksums: String) {
         let zip = try writeZip(TestZip.app())
@@ -105,7 +105,7 @@ final class UpdateInstallerTests: InstallerTestCase {
         let digest = try UpdateInstaller.sha256Hex(of: zip)
         let cases: [(String, String?)] = [
             ("no checksums.txt at all", nil),
-            ("no line for the app ZIP", "\(digest)  Symaira-Desktop-0.14.0-macos.dmg\n"),
+            ("no line for the app ZIP", "\(digest)  Symaira-0.14.0-macos.dmg\n"),
             ("a line for another version", "\(digest)  SymDesk-0.13.3.zip\n"),
             ("an empty file", ""),
             ("a short digest", "\(digest.prefix(63))  \(assetName)\n"),
@@ -406,7 +406,7 @@ final class UpdateInstallerTests: InstallerTestCase {
         XCTAssertEqual(collector.stages, [.downloading, .verifying, .swapping, .relaunching, .succeeded])
         XCTAssertEqual(fileSystem.moves.count, 2)
         XCTAssertEqual(fileSystem.moves[0].src, installedURL)
-        XCTAssertEqual(fileSystem.moves[0].dst.lastPathComponent, "SymDesk.app.backup")
+        XCTAssertEqual(fileSystem.moves[0].dst.lastPathComponent, "Symaira.app.backup")
         XCTAssertEqual(fileSystem.moves[1].dst, installedURL)
         XCTAssertEqual(relauncher.relaunched, installedURL)
         // The staged app is verified before the swap, the installed one after it: two full passes.
@@ -415,7 +415,7 @@ final class UpdateInstallerTests: InstallerTestCase {
         XCTAssertEqual(runner.calls.last { $0.first == "/usr/sbin/spctl" }?.last, installedURL.path)
         XCTAssertEqual(
             fileSystem.log.events,
-            ["move SymDesk.app -> SymDesk.app.backup", "move SymDesk.app -> SymDesk.app", "relaunch", "remove SymDesk.app.backup"])
+            ["move Symaira.app -> Symaira.app.backup", "move SymDesk.app -> Symaira.app", "relaunch", "remove Symaira.app.backup"])
     }
 
     func testTheStagedAppThatIsVerifiedIsTheOneThatIsMoved() async throws {
@@ -439,7 +439,7 @@ final class UpdateInstallerTests: InstallerTestCase {
         XCTAssertEqual(error, .swapFailed)
         // installed -> backup, extracted -> installed (fails), backup -> installed (rollback)
         XCTAssertEqual(fileSystem.moves.count, 3)
-        XCTAssertEqual(fileSystem.moves[2].src.lastPathComponent, "SymDesk.app.backup")
+        XCTAssertEqual(fileSystem.moves[2].src.lastPathComponent, "Symaira.app.backup")
         XCTAssertEqual(fileSystem.moves[2].dst, installedURL)
         XCTAssertTrue(fileSystem.fileExists(atPath: installedURL.path), "the previous app is back")
         XCTAssertNil(relauncher.relaunched)
@@ -452,10 +452,10 @@ final class UpdateInstallerTests: InstallerTestCase {
         let error = await installError {
             try await run(zip: zip, checksums: sums, installedAppURL: installedURL, fileSystem: fileSystem, runner: FixtureRunner())
         }
-        XCTAssertEqual(error, .rollbackFailed(backupPath: "/Applications/SymDesk.app.backup"))
+        XCTAssertEqual(error, .rollbackFailed(backupPath: "/Applications/Symaira.app.backup"))
         XCTAssertFalse(fileSystem.fileExists(atPath: installedURL.path))
-        XCTAssertTrue(fileSystem.fileExists(atPath: "/Applications/SymDesk.app.backup"))
-        XCTAssertFalse(fileSystem.removed.contains { $0.lastPathComponent == "SymDesk.app.backup" })
+        XCTAssertTrue(fileSystem.fileExists(atPath: "/Applications/Symaira.app.backup"))
+        XCTAssertFalse(fileSystem.removed.contains { $0.lastPathComponent == "Symaira.app.backup" })
     }
 
     func testAStaleBackupThatCannotBeRemovedStopsBeforeTheInstalledAppIsTouched() async throws {
@@ -486,11 +486,11 @@ final class UpdateInstallerTests: InstallerTestCase {
             try await run(zip: zip, checksums: sums, installedAppURL: installedURL, fileSystem: fileSystem,
                           runner: FixtureRunner(), relauncher: relauncher)
         }
-        XCTAssertEqual(error, .installedAppInvalid(restored: true, backupPath: "/Applications/SymDesk.app.backup"))
+        XCTAssertEqual(error, .installedAppInvalid(restored: true, backupPath: "/Applications/Symaira.app.backup"))
         XCTAssertNil(relauncher.relaunched)
-        XCTAssertFalse(fileSystem.removed.contains { $0.lastPathComponent == "SymDesk.app.backup" })
+        XCTAssertFalse(fileSystem.removed.contains { $0.lastPathComponent == "Symaira.app.backup" })
         XCTAssertEqual(fileSystem.moves.last?.dst, installedURL, "the backup went back")
-        XCTAssertEqual(fileSystem.moves.last?.src.lastPathComponent, "SymDesk.app.backup")
+        XCTAssertEqual(fileSystem.moves.last?.src.lastPathComponent, "Symaira.app.backup")
     }
 
     func testAnInstalledAppThatFailsTheCheckAndCannotBeRolledBackIsReportedWithTheBackupLocation() async throws {
@@ -503,8 +503,8 @@ final class UpdateInstallerTests: InstallerTestCase {
         }
         guard case .installedAppInvalid(let restored, let path) = error else { return XCTFail("got \(String(describing: error))") }
         XCTAssertFalse(restored)
-        XCTAssertEqual(path, "/Applications/SymDesk.app.backup")
-        XCTAssertTrue(fileSystem.fileExists(atPath: "/Applications/SymDesk.app.backup"))
+        XCTAssertEqual(path, "/Applications/Symaira.app.backup")
+        XCTAssertTrue(fileSystem.fileExists(atPath: "/Applications/Symaira.app.backup"))
     }
 
     func testALaunchFailureKeepsTheBackupRollsBackAndReports() async throws {
@@ -518,9 +518,9 @@ final class UpdateInstallerTests: InstallerTestCase {
             try await run(zip: zip, checksums: sums, installedAppURL: installedURL, fileSystem: fileSystem,
                           runner: FixtureRunner(), relauncher: relauncher, progress: { collector.record($0) })
         }
-        XCTAssertEqual(error, .relaunchFailed(restored: true, backupPath: "/Applications/SymDesk.app.backup"))
-        XCTAssertFalse(fileSystem.removed.contains { $0.lastPathComponent == "SymDesk.app.backup" }, "the backup was never deleted")
-        XCTAssertEqual(fileSystem.moves.last?.src.lastPathComponent, "SymDesk.app.backup")
+        XCTAssertEqual(error, .relaunchFailed(restored: true, backupPath: "/Applications/Symaira.app.backup"))
+        XCTAssertFalse(fileSystem.removed.contains { $0.lastPathComponent == "Symaira.app.backup" }, "the backup was never deleted")
+        XCTAssertEqual(fileSystem.moves.last?.src.lastPathComponent, "Symaira.app.backup")
         XCTAssertEqual(fileSystem.moves.last?.dst, installedURL)
         XCTAssertFalse(collector.stages.contains(.succeeded))
     }
@@ -535,8 +535,8 @@ final class UpdateInstallerTests: InstallerTestCase {
             try await run(zip: zip, checksums: sums, installedAppURL: installedURL, fileSystem: fileSystem,
                           runner: FixtureRunner(), relauncher: relauncher)
         }
-        XCTAssertEqual(error, .relaunchFailed(restored: false, backupPath: "/Applications/SymDesk.app.backup"))
-        XCTAssertTrue(fileSystem.fileExists(atPath: "/Applications/SymDesk.app.backup"))
+        XCTAssertEqual(error, .relaunchFailed(restored: false, backupPath: "/Applications/Symaira.app.backup"))
+        XCTAssertTrue(fileSystem.fileExists(atPath: "/Applications/Symaira.app.backup"))
     }
 
     // MARK: - Staging
@@ -569,7 +569,7 @@ final class UpdateInstallerTests: InstallerTestCase {
         let framework = fresh.appendingPathComponent("Contents/Frameworks/X.framework/Versions")
         try FileManager.default.createDirectory(at: framework.appendingPathComponent("A"), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(atPath: framework.appendingPathComponent("Current").path, withDestinationPath: "A")
-        try TestZip.infoPlist(identifier: "com.symaira.desktop", version: version)
+        try TestZip.infoPlist(identifier: "com.symaira", version: version)
             .write(to: fresh.appendingPathComponent("Contents/Info.plist"), atomically: true, encoding: .utf8)
         try "new".write(to: fresh.appendingPathComponent("Contents/marker"), atomically: true, encoding: .utf8)
         let zip = root.appendingPathComponent("release.zip")
@@ -581,7 +581,7 @@ final class UpdateInstallerTests: InstallerTestCase {
                       runner: FixtureRunner(), relauncher: relauncher)
 
         XCTAssertEqual(try String(contentsOf: installed.appendingPathComponent("Contents/marker"), encoding: .utf8), "new")
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: applications.path), ["SymDesk.app"], "no backup is left")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: applications.path), ["Symaira.app"], "no backup is left")
         XCTAssertEqual(relauncher.relaunched, installed)
     }
 
@@ -594,9 +594,9 @@ final class UpdateInstallerTests: InstallerTestCase {
             try await run(zip: zip, checksums: try checksumLine(for: zip), installedAppURL: installed,
                           runner: FixtureRunner(), relauncher: relauncher)
         }
-        XCTAssertEqual(error, .relaunchFailed(restored: true, backupPath: applications.appendingPathComponent("SymDesk.app.backup").path))
+        XCTAssertEqual(error, .relaunchFailed(restored: true, backupPath: applications.appendingPathComponent("Symaira.app.backup").path))
         XCTAssertEqual(try String(contentsOf: installed.appendingPathComponent("Contents/marker"), encoding: .utf8), "old")
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: applications.path), ["SymDesk.app"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: applications.path), ["Symaira.app"])
     }
 
     func testARealInstallOfAWrongVersionLeavesTheInstalledAppUntouched() async throws {
@@ -607,7 +607,7 @@ final class UpdateInstallerTests: InstallerTestCase {
         }
         XCTAssertEqual(error, .bundleIdentityMismatch)
         XCTAssertEqual(try String(contentsOf: installed.appendingPathComponent("Contents/marker"), encoding: .utf8), "old")
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: applications.path), ["SymDesk.app"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: applications.path), ["Symaira.app"])
     }
 
     // MARK: - Parsing

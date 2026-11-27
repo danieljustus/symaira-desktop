@@ -289,6 +289,6 @@ final class BrainConnectionTests: XCTestCase {
     }
 
     func testTheMissingBinaryHintNamesTheHomebrewInstall() {
-        XCTAssertTrue(BrainConnection.installHint.contains("brew install danieljustus/tap/symbrain"))
+        XCTAssertTrue(BrainConnection.installHint.contains("brew install danieljustus/tap/symaira"))
     }
 }

@@ -78,26 +78,39 @@ public struct SymBrainClient: Sendable {
 
     // MARK: - Binary resolution
 
-    /// Resolve the symbrain binary URL. Checks user override, the host
-    /// bundle (`Contents/Resources`, executable directory), PATH and the
-    /// Homebrew prefixes.
+    /// Resolve the brain CLI. An explicit user override always wins (it is a
+    /// chosen path, not a discovery candidate). Otherwise `symaira` is
+    /// preferred; the old `symbrain` binary stays a fallback for one release.
     public func resolveBinary() -> URL? {
-        // BinaryLocator performs the complete search. In particular,
-        // Finder-launched apps have an empty PATH, so the Homebrew
-        // directories are essential.
-        // Homebrew's user-managed prefix can be group-writable on macOS,
-        // which is expected for a Homebrew installation. The locator still
-        // verifies the executable when possible; allow it to return the
-        // candidate so Finder-launched apps can use the documented install.
-        locator.locate("symbrain", allowUnverified: true)?.url
+        if let userOverride = locator.userOverride { return userOverride }
+        // Finder-launched apps have an empty PATH, so the Homebrew directories
+        // are searched by the locator as well. Homebrew's prefix may be
+        // group-writable, which is expected and why unverified hits are allowed.
+        return locator.locate("symaira", allowUnverified: true)?.url
+            ?? locator.locate("symbrain", allowUnverified: true)?.url
     }
+
+    /// `true` when the preferred `symaira` binary was found. Former
+    /// `symbrain` commands live one noun below its root.
+    public var usesUnifiedCLI: Bool {
+        resolveBinary()?.deletingPathExtension().lastPathComponent == "symaira"
+    }
+
+    /// Prepends `agents` only when the unified binary is in use. A legacy
+    /// `symbrain` binary keeps its original argument vector.
+    public func preferredArguments(_ arguments: [String]) -> [String] {
+        usesUnifiedCLI ? ["agents"] + arguments : arguments
+    }
+
+    /// The name used in errors and About rows for the resolved binary.
+    public var resolvedToolName: String { usesUnifiedCLI ? "symaira agents" : "symbrain" }
 
     /// A user-facing explanation of the complete automatic search.
     ///
     /// This deliberately does not suggest PATH as the primary remedy: a
     /// Finder-launched app commonly has no shell PATH at all.
     public var binarySearchDiagnostic: String {
-        var lines = ["The “symbrain” CLI binary was not found. Searched directories:"]
+        var lines = ["The “symaira” CLI binary was not found (nor its legacy “symbrain” fallback). Searched directories:"]
         if let userOverride = locator.userOverride {
             let status = FileManager.default.isExecutableFile(
                 atPath: userOverride.path
@@ -120,13 +133,16 @@ public struct SymBrainClient: Sendable {
         lines += locator.extraDirectories.map { directory in
             "- \(directory): \(binaryStatus(in: directory))"
         }
-        lines.append("Install SymBrain with Homebrew or set a Binary Path Override in Settings.")
+        lines.append("Install Symaira with Homebrew or set a Binary Path Override in Settings.")
         return lines.joined(separator: "\\n")
     }
 
     private func binaryStatus(in directory: String) -> String {
-        let path = URL(fileURLWithPath: directory).appendingPathComponent("symbrain").path
-        return FileManager.default.isExecutableFile(atPath: path) ? "found" : "not found"
+        for name in ["symaira", "symbrain"] {
+            let path = URL(fileURLWithPath: directory).appendingPathComponent(name).path
+            if FileManager.default.isExecutableFile(atPath: path) { return "found \(name)" }
+        }
+        return "not found"
     }
 
     // MARK: - init
@@ -134,9 +150,9 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain init` to create the initial configuration.
     public func initialize() async throws -> String {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
-        let result = try await runner.run(binary, arguments: ["init"], environment: childEnvironment)
+        let result = try await runner.run(binary, arguments: preferredArguments(["init"]), environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -148,12 +164,12 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain version --json` and decode the result.
     public func version() async throws -> VersionInfo {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
         return try await runner.runDecoding(
             VersionInfo.self,
             executable: binary,
-            arguments: ["version", "--json"],
+            arguments: preferredArguments(["version", "--json"]),
             environment: childEnvironment
         )
     }
@@ -163,12 +179,12 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain doctor --json` and decode the result.
     public func doctor() async throws -> BrainDoctorReport {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
         return try await runner.runDecoding(
             BrainDoctorReport.self,
             executable: binary,
-            arguments: ["doctor", "--json"],
+            arguments: preferredArguments(["doctor", "--json"]),
             environment: childEnvironment
         )
     }
@@ -178,12 +194,12 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain profile list --json` and decode the result.
     public func profileList() async throws -> [ProfileSummary] {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
         return try await runner.runDecoding(
             [ProfileSummary].self,
             executable: binary,
-            arguments: ["profile", "list", "--json"],
+            arguments: preferredArguments(["profile", "list", "--json"]),
             environment: childEnvironment
         )
     }
@@ -193,12 +209,12 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain profile show <name> --json` and decode the result.
     public func profileShow(name: String) async throws -> ProfileDetail {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
         return try await runner.runDecoding(
             ProfileDetail.self,
             executable: binary,
-            arguments: ["profile", "show", name, "--json"],
+            arguments: preferredArguments(["profile", "show", name, "--json"]),
             environment: childEnvironment
         )
     }
@@ -208,13 +224,13 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain profile add <name> [--from <template>]`.
     public func profileAdd(name: String, from template: String? = nil) async throws -> String {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
         var args = ["profile", "add", name]
         if let template {
             args += ["--from", template]
         }
-        let result = try await runner.run(binary, arguments: args, environment: childEnvironment)
+        let result = try await runner.run(binary, arguments: preferredArguments(args), environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -224,9 +240,9 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain profile remove <name> --force`.
     public func profileRemove(name: String) async throws -> String {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
-        let result = try await runner.run(binary, arguments: ["profile", "remove", name, "--force"], environment: childEnvironment)
+        let result = try await runner.run(binary, arguments: preferredArguments(["profile", "remove", name, "--force"]), environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -238,11 +254,11 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain install --harness <harness> --profile <profile> [--dry-run]`.
     public func install(harness: String, profile: String, dryRun: Bool = false) async throws -> String {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
         var args = ["install", "--harness", harness, "--profile", profile]
         if dryRun { args.append("--dry-run") }
-        let result = try await runner.run(binary, arguments: args, environment: childEnvironment)
+        let result = try await runner.run(binary, arguments: preferredArguments(args), environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -252,11 +268,11 @@ public struct SymBrainClient: Sendable {
     /// Run `symbrain uninstall --harness <harness> [--dry-run]`.
     public func uninstall(harness: String, dryRun: Bool = false) async throws -> String {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
         var args = ["uninstall", "--harness", harness]
         if dryRun { args.append("--dry-run") }
-        let result = try await runner.run(binary, arguments: args, environment: childEnvironment)
+        let result = try await runner.run(binary, arguments: preferredArguments(args), environment: childEnvironment)
         guard result.exitCode == 0 else {
             throw CLIRunnerError.executionFailed(code: result.exitCode, fullStderr: result.stderrText)
         }
@@ -285,7 +301,7 @@ public struct SymBrainClient: Sendable {
     /// `docs/one-app/screens.md`, Harnesses).
     public func sync(dryRun: Bool, projectDirectory: String) async throws -> SyncSummary {
         guard let binary = resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: resolvedToolName)
         }
         var args = ["sync", "--json"]
         if dryRun { args.append("--dry-run") }
@@ -293,7 +309,7 @@ public struct SymBrainClient: Sendable {
         return try await runner.runDecoding(
             SyncSummary.self,
             executable: binary,
-            arguments: args,
+            arguments: preferredArguments(args),
             environment: childEnvironment
         )
     }

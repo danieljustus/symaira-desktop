@@ -73,7 +73,7 @@ struct OverviewPage: View {
     private var subtitle: String {
         guard let version = vm.versionInfo else { return "Health of the agent-context gateway on this Mac" }
         let platform = [version.os, version.arch].compactMap { $0 }.joined(separator: "/")
-        return platform.isEmpty ? "symbrain CLI \(version.version)" : "symbrain CLI \(version.version) on \(platform)"
+        return platform.isEmpty ? "Symaira CLI \(version.version)" : "Symaira CLI \(version.version) on \(platform)"
     }
 
     private var pageState: SymairaPageLoadState<BrainDoctorReport> {
@@ -137,10 +137,10 @@ struct OverviewPage: View {
             SymairaPageEmpty(
                 icon: .productBrain,
                 title: "Agents Unavailable",
-                message: "Install symbrain with Homebrew, then check again. A custom path can be set in Settings."
+                message: "Install Symaira with Homebrew, then check again. A custom path can be set in Settings."
             ) {
                 VStack(spacing: SymairaSpacing.medium) {
-                    CopyableCommandView("brew install danieljustus/tap/symbrain")
+                    CopyableCommandView("brew install danieljustus/tap/symaira")
                         .frame(maxWidth: 420)
                     Button(action: refresh) {
                         Label("Check Again", symairaIcon: .refresh)

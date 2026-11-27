@@ -7,7 +7,7 @@ let arguments = CommandLine.arguments.dropFirst()
 
 if arguments.contains("--version") {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
-    print("symdesk version \(version)")
+    print("symaira version \(version)")
     exit(0)
 }
 
@@ -24,5 +24,14 @@ DictationMigration.migrateIfNeeded()
 // overwrites a key set here and runs once (`brain.migration.v1`); the notice it leaves is shown by
 // the main window (`BrainMigrationNoticeBanner`).
 BrainSettingsMigration.migrateIfNeeded()
+
+// One-time copy of the old Desktop defaults domain into `com.symaira`.
+// It runs before the first scene is built, after the Brain hop, so every
+// `@AppStorage` reads the migrated value on its first frame.
+AppIdentityMigration.migrateIfNeeded()
+
+// The new bundle ID cannot inherit permissions, bookmarks, login items or
+// Shortcuts. Show the guided first-launch hint once (never a permission ask).
+FirstLaunchNotice.markLaunched()
 
 SymDeskApp.main()

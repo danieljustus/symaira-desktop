@@ -55,7 +55,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
         XCTAssertEqual(card.id, "memory")
         XCTAssertEqual(card.actionLabel, "Built In")
         XCTAssertTrue(isNoop(card.action))
-        XCTAssertTrue(card.description.contains("built into SymDesk"))
+        XCTAssertTrue(card.description.contains("built into Symaira"))
     }
 
     func testProcessFallbackIsReportedAsActive() {
@@ -121,7 +121,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
             backend: "process", available: true, schema: "newer", processTool: true, error: "newer"
         ))
         XCTAssertEqual(card.actionLabel, "Needs Update")
-        XCTAssertTrue(card.description.contains("Update SymDesk"))
+        XCTAssertTrue(card.description.contains("Update Symaira"))
         XCTAssertFalse(card.description.contains("takes over once Brain has created"))
     }
 
@@ -135,8 +135,8 @@ final class DiscoverMemoryCardTests: XCTestCase {
                 guard case .copyCommand(let command) = card.action else {
                     return XCTFail("expected the status command, got \(card.action)")
                 }
-                XCTAssertEqual(command, "symdesk memory status")
-                XCTAssertTrue(card.description.contains("symdesk memory status"), schema)
+                XCTAssertEqual(command, "symaira memory status")
+                XCTAssertTrue(card.description.contains("symaira memory status"), schema)
                 XCTAssertFalse(card.description.contains("No memory yet"), schema)
                 XCTAssertFalse(card.description.contains("About Brain"), schema)
             }
@@ -167,7 +167,7 @@ final class DiscoverMemoryCardTests: XCTestCase {
                 guard case .copyCommand(let command) = card.action else {
                     return XCTFail("expected the status command, got \(card.action)")
                 }
-                XCTAssertEqual(command, "symdesk memory status", label)
+                XCTAssertEqual(command, "symaira memory status", label)
             }
         }
         // The permission variants stay as they were, whatever `schema_check` they carry.
@@ -196,18 +196,18 @@ final class DiscoverMemoryCardTests: XCTestCase {
         let embedded = DiscoverCardCatalog.memoryCard(for: status(
             backend: "embedded", available: true, schema: "current", mode: "embedded"
         ))
-        XCTAssertTrue(embedded.description.contains("SYMDESK_MEMORY is set to embedded"))
+        XCTAssertTrue(embedded.description.contains("SYMAIRA_MEMORY is set to embedded"))
         let noDatabase = DiscoverCardCatalog.memoryCard(for: status(backend: "embedded", available: true, mode: "embedded"))
         XCTAssertEqual(noDatabase.actionLabel, "Not Created Yet")
         XCTAssertFalse(noDatabase.description.contains("is in use"), "no database is in use")
         let process = DiscoverCardCatalog.memoryCard(for: status(
             backend: "process", available: true, processTool: true, mode: "process"
         ))
-        XCTAssertTrue(process.description.contains("SYMDESK_MEMORY is set to process"))
+        XCTAssertTrue(process.description.contains("SYMAIRA_MEMORY is set to process"))
         XCTAssertFalse(process.description.contains("takes over once"), "explicit process never takes over")
         let missing = DiscoverCardCatalog.memoryCard(for: status(backend: "none", available: false, mode: "process"))
         XCTAssertEqual(missing.actionLabel, "Not Found")
-        XCTAssertTrue(missing.description.contains("unset SYMDESK_MEMORY"))
+        XCTAssertTrue(missing.description.contains("unset SYMAIRA_MEMORY"))
     }
 
     func testABuildWithoutBrainMemoryIsStatedAsSuch() {

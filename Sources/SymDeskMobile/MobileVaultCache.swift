@@ -32,7 +32,7 @@ struct MobileVaultCache: Codable {
             appropriateFor: nil,
             create: true
         )) ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("SymDeskMobile/\(filename)")
+        return base.appendingPathComponent("SymairaMobile/\(filename)")
     }
 
     static func load(from url: URL) -> MobileVaultCache? {

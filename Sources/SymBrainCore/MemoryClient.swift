@@ -31,7 +31,7 @@ public struct MemoryClient: Sendable {
 
     private func executable() throws -> URL {
         guard let binary = brain.resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: brain.resolvedToolName)
         }
         return binary
     }
@@ -48,7 +48,7 @@ public struct MemoryClient: Sendable {
     public func doctor() async throws -> String {
         let result = try await brain.runner.runAllowingFailure(
             try executable(),
-            arguments: ["doctor"],
+            arguments: brain.preferredArguments(["doctor"]),
             timeout: 60
         )
         return reportText(stdout: result.stdoutText, stderr: result.stderrText)
@@ -62,7 +62,7 @@ public struct MemoryClient: Sendable {
         if let scope, !scope.isEmpty {
             arguments += ["--scope", scope]
         }
-        return try await decodeList(MemoryRecord.self, arguments: arguments, timeout: 60)
+        return try await decodeList(MemoryRecord.self, arguments: brain.preferredArguments(arguments), timeout: 60)
     }
 
     /// Run `symbrain memory search <query> --output json [--scope <scope>]`.
@@ -75,7 +75,7 @@ public struct MemoryClient: Sendable {
         if let scope, !scope.isEmpty {
             arguments += ["--scope", scope]
         }
-        return try await decodeList(MemorySearchHit.self, arguments: arguments, timeout: 60)
+        return try await decodeList(MemorySearchHit.self, arguments: brain.preferredArguments(arguments), timeout: 60)
     }
 
     /// Run `symbrain memory set <content> --scope <scope> [--kind <kind>] [--staged]`.
@@ -95,7 +95,7 @@ public struct MemoryClient: Sendable {
         }
         let stdout = try await brain.runner.runChecked(
             try executable(),
-            arguments: arguments,
+            arguments: brain.preferredArguments(arguments),
             timeout: 120
         )
         return String(data: stdout, encoding: .utf8) ?? ""
@@ -106,7 +106,7 @@ public struct MemoryClient: Sendable {
     public func delete(id: String) async throws -> String {
         let stdout = try await brain.runner.runChecked(
             try executable(),
-            arguments: ["memory", "delete", id],
+            arguments: brain.preferredArguments(["memory", "delete", id]),
             timeout: 30
         )
         return String(data: stdout, encoding: .utf8) ?? ""
@@ -118,7 +118,7 @@ public struct MemoryClient: Sendable {
     public func rules() async throws -> [MemoryRule] {
         try await decodeList(
             MemoryRule.self,
-            arguments: ["memory", "rules", "--output", "json"],
+            arguments: brain.preferredArguments(["memory", "rules", "--output", "json"]),
             timeout: 30
         )
     }
@@ -129,7 +129,7 @@ public struct MemoryClient: Sendable {
     public func queryLog(limit: Int = 50) async throws -> MemoryQueryLog {
         try await decode(
             MemoryQueryLog.self,
-            arguments: ["memory", "query-log", "--output", "json", "--limit", String(limit)],
+            arguments: brain.preferredArguments(["memory", "query-log", "--output", "json", "--limit", String(limit)]),
             timeout: 30
         )
     }
@@ -145,7 +145,7 @@ public struct MemoryClient: Sendable {
     ) async throws -> [E] {
         let stdout = try await brain.runner.runChecked(
             try executable(),
-            arguments: arguments,
+            arguments: brain.preferredArguments(arguments),
             timeout: timeout
         )
         let text = String(data: stdout, encoding: .utf8)?
@@ -166,7 +166,7 @@ public struct MemoryClient: Sendable {
     ) async throws -> T {
         let stdout = try await brain.runner.runChecked(
             try executable(),
-            arguments: arguments,
+            arguments: brain.preferredArguments(arguments),
             timeout: timeout
         )
         do {

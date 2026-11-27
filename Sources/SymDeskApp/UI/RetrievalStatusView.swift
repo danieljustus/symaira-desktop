@@ -49,7 +49,7 @@ struct RetrievalStatusView: View {
         VStack(alignment: .leading, spacing: SymairaSpacing.small) {
             Text("Search Index")
                 .symairaText(.title)
-            Text("Hybrid keyword and semantic search runs inside SymDesk. When the index is cold or the embedding backend is unreachable, search keeps working with worse ranking — this is where you see it and fix it.")
+            Text("Hybrid keyword and semantic search runs inside Symaira. When the index is cold or the embedding backend is unreachable, search keeps working with worse ranking — this is where you see it and fix it.")
                 .symairaText(.secondary)
         }
     }

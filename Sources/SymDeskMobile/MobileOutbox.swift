@@ -161,7 +161,7 @@ actor MobileOutbox {
             appropriateFor: nil,
             create: true
         )
-        return base.appendingPathComponent("SymDeskMobile/Outbox", isDirectory: true)
+        return base.appendingPathComponent("SymairaMobile/Outbox", isDirectory: true)
     }
 
     var all: [MobileOutboxEntry] { entries }

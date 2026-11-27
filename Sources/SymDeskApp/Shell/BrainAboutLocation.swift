@@ -15,7 +15,7 @@ enum BrainAboutLocation {
         }
         if let reason = override.reason { return .unavailable(reason) }
         guard let binary = resolve() else {
-            return .unavailable("symbrain was not found. " + BrainConnection.installHint)
+            return .unavailable("Symaira was not found. " + BrainConnection.installHint)
         }
         return .found(binary)
     }
@@ -44,15 +44,15 @@ enum BrainCompatibility {
         var parts: [String] = []
         if brainSchemaVersion != expectedSchemaVersion {
             parts.append(
-                "symbrain reports JSON schema \(brainSchemaVersion); this app reads schema "
+                "Symaira reports JSON schema \(brainSchemaVersion); this app reads schema "
                     + "\(expectedSchemaVersion), so some pages may not read its answers.")
         }
         if let app = StableVersion(appVersion), let cli = StableVersion(brainVersion),
             app.major != cli.major || app.minor != cli.minor
         {
-            parts.append("symbrain \(brainVersion) is from a different release than this app (\(appVersion)).")
+            parts.append("Symaira \(brainVersion) is from a different release than this app (\(appVersion)).")
         }
         guard !parts.isEmpty else { return nil }
-        return parts.joined(separator: " ") + " Update whichever is older, for example with `brew upgrade symbrain`."
+        return parts.joined(separator: " ") + " Update whichever is older, for example with `brew upgrade symaira`."
     }
 }

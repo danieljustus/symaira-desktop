@@ -208,7 +208,7 @@ final class MobileServerWriteAdapter: MobileWriteAdapter {
     }
 
     private func ingest(data: Data, filename: String) async throws {
-        let boundary = "SymDeskMobile-\(UUID().uuidString)"
+        let boundary = "SymairaMobile-\(UUID().uuidString)"
         var body = Data()
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n".data(using: .utf8)!)

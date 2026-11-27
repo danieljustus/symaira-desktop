@@ -36,7 +36,7 @@ struct CFBrainPreferencesReader: BrainPreferencesReading {
 /// | `binaryPathOverride` | `brain.binaryPathOverride` | only if it still names an executable file |
 /// | `syncDryRun` | `brain.syncDryRun` | only `true` |
 /// | `symbrain_appearance` | `symdesk.appearance` | only if Desktop's is unset |
-/// | `com.symaira.brain.autoCheckEnabled` | `com.symaira.desktop.autoCheckEnabled` | copy |
+/// | `com.symaira.brain.autoCheckEnabled` | `com.symaira.autoCheckEnabled` | copy |
 /// | `com.symaira.brain.updateSkippedTag` | none | dropped |
 /// | SceneStorage `brain.destination` | none | window state, not migrated |
 ///
@@ -158,7 +158,7 @@ enum BrainSettingsMigration {
                 Dropped(
                     legacyKey: LegacyKey.binaryPathOverride,
                     reason: "The path \(path) is not an absolute path to an executable file. "
-                        + "Desktop looks for symbrain by itself; set a path in Settings ▸ Agents if you need one."))
+                        + "Symaira looks for its CLI by itself; set a path in Settings ▸ Agents if you need one."))
         }
     }
 
@@ -207,7 +207,7 @@ enum BrainSettingsMigration {
     // MARK: - Notice
 
     private static let labels: [(key: String, label: String)] = [
-        (AgentsPreferenceKey.binaryPathOverride, "the symbrain path"),
+        (AgentsPreferenceKey.binaryPathOverride, "the Symaira CLI path"),
         (AgentsPreferenceKey.syncDryRun, "Dry Run"),
         (DeskPreferenceKey.appearance, "Appearance"),
         (autoCheckEnabledKey, "Check on Launch"),
@@ -219,7 +219,7 @@ enum BrainSettingsMigration {
         var lines: [String] = []
         let copied = labels.filter { result.copied.contains($0.key) }.map(\.label)
         if !copied.isEmpty {
-            lines.append("Copied from Symaira Brain: " + copied.joined(separator: ", ") + ".")
+            lines.append("Copied from the former Brain app: " + copied.joined(separator: ", ") + ".")
         }
         let kept = labels.filter { result.keptExisting.contains($0.key) }.map(\.label)
         if !kept.isEmpty {
@@ -229,7 +229,7 @@ enum BrainSettingsMigration {
         if AgentsPreferenceKey.isSyncDryRun(in: defaults) {
             lines.append("Sync runs as a Dry Run until you switch it off in Agents ▸ Harnesses.")
         }
-        lines.append("Symaira Brain keeps its own settings; nothing was removed there.")
+        lines.append("The former Brain app keeps its own settings; nothing was removed there.")
         return lines
     }
 

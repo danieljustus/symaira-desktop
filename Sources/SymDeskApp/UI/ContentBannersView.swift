@@ -40,7 +40,7 @@ struct VersionMismatchBanner: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("CLI version mismatch")
                     .symairaText(.bodyEmphasized)
-                Text("App v\(appVersion) is driving CLI v\(coreVersion). Run `brew upgrade symdesk` to update.")
+                Text("App v\(appVersion) is driving CLI v\(coreVersion). Run `brew upgrade symaira` to update.")
                     .symairaText(.secondary)
             }
             Spacer(minLength: 12)

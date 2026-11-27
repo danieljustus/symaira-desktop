@@ -93,6 +93,8 @@ struct SymDeskApp: App {
                                     DemoBanner()
                                 }
                                 BrainMigrationNoticeBanner()
+                                FirstLaunchNoticeBanner()
+                                AppIdentityNoticeBanner()
                             }
                         }
                 } fallback: {

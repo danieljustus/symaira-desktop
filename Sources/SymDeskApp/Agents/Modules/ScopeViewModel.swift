@@ -143,7 +143,7 @@ final class ScopeViewModel: ObservableObject, ModuleViewModelProtocol {
     var setupCommand: String {
         ModuleSourceBuild.copyableSetupCommand(module: "scope", sourceRoot: sourceRoot)
     }
-    var enableCommand: String { "symbrain config set modules.scope true" }
+    var enableCommand: String { "symaira agents config set modules.scope true" }
 
     /// Loads everything the Scope screen shows on its own, without running
     /// the lsof/launchctl/docker inventory scan.
@@ -269,6 +269,6 @@ final class ScopeViewModel: ObservableObject, ModuleViewModelProtocol {
         }
     }
 
-    private static let sourceCheckoutGuidance = "Choose the Symaira Brain checkout root containing Cargo.toml, browse/, operate/Package.swift, scope/Package.swift, and history/Package.swift."
+    private static let sourceCheckoutGuidance = "Choose the Symaira checkout root containing Cargo.toml, browse/, operate/Package.swift, scope/Package.swift, and history/Package.swift."
 }
 #endif

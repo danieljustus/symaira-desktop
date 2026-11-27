@@ -183,7 +183,7 @@ final class DeskUpdateModel: ObservableObject {
         case .multipleAppsInArchive:
             "The downloaded archive contains more than one app. It was discarded and nothing was changed."
         case .bundleIdentityMismatch:
-            "The downloaded app is not Symaira Desktop in the version of this release. "
+            "The downloaded app is not Symaira in the version of this release. "
                 + "It was discarded and the installed app was not changed."
         case .signatureVerificationFailed:
             "The downloaded app's signature is not valid. It was discarded and the installed app was not changed."
@@ -197,17 +197,17 @@ final class DeskUpdateModel: ObservableObject {
             "The new app could not be put in place. The previous app is still in place."
         case .rollbackFailed(let backupPath):
             "The new app could not be put in place and the previous app could not be put back. "
-                + "The previous app is at \(backupPath). Move it to the Applications folder as SymDesk.app."
+                + "The previous app is at \(backupPath). Move it to the Applications folder as Symaira.app."
         case .installedAppInvalid(let restored, let backupPath):
             restored
                 ? "The new app failed its check after it was put in place. The previous app was put back."
                 : "The new app failed its check after it was put in place, and the previous app could not be "
-                    + "put back. The previous app is at \(backupPath). Move it to the Applications folder as SymDesk.app."
+                    + "put back. The previous app is at \(backupPath). Move it to the Applications folder as Symaira.app."
         case .relaunchFailed(let restored, let backupPath):
             restored
                 ? "The new app did not start. The previous app was put back and keeps running."
                 : "The new app did not start, and the previous app could not be put back. "
-                    + "The previous app is at \(backupPath). Move it to the Applications folder as SymDesk.app."
+                    + "The previous app is at \(backupPath). Move it to the Applications folder as Symaira.app."
         }
     }
 
@@ -217,7 +217,7 @@ final class DeskUpdateModel: ObservableObject {
         case .downloading: "Downloading the update…"
         case .verifying: "Checking the download, signature and publisher…"
         case .swapping: "Replacing the app…"
-        case .relaunching, .succeeded: "Restarting Symaira Desktop…"
+        case .relaunching, .succeeded: "Restarting Symaira…"
         case .idle, .failed: nil
         }
     }

@@ -3,7 +3,7 @@ import XCTest
 import SymairaCLIRunner
 import SymairaToolKit
 
-/// `symdesk memory status --json` (plan P4): decoding of every state the CLI
+/// `symaira memory status --json` (plan P4): decoding of every state the CLI
 /// reports, the view-facing `kind`, and the arguments the core runs. The JSON
 /// samples are the shapes `memory_port::status_at` serializes (snake_case).
 final class MemoryStatusTests: XCTestCase {

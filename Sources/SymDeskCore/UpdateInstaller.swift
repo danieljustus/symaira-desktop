@@ -261,7 +261,7 @@ struct ZipListing {
 /// The chain, in order, and every step refuses with nothing changed until the swap:
 /// 1. the archive and the release's `checksums.txt` are fetched; the archive is copied into a
 ///    private (0700) staging folder and its SHA-256 must equal the one exact line
-///    `<sha256>  SymDesk-<version>.zip` of `checksums.txt`;
+///    `<sha256>  Symaira-<version>.zip` of `checksums.txt`;
 /// 2. the ZIP's central directory is judged before extraction (names, one app, no top-level link);
 /// 3. `ditto` extracts into the staging folder; the tree must hold exactly one app and no link that
 ///    leaves it, no special file;
@@ -279,8 +279,11 @@ struct ZipListing {
 public final class UpdateInstaller: ObservableObject {
     public static let shared = UpdateInstaller()
 
-    /// The bundle identifier of the Desktop app (`project.yml`, `PRODUCT_BUNDLE_IDENTIFIER`).
-    nonisolated public static let appBundleIdentifier = "com.symaira.desktop"
+    /// The bundle identifier of the app (`project.yml`, `PRODUCT_BUNDLE_IDENTIFIER`).
+    nonisolated public static let appBundleIdentifier = "com.symaira"
+    /// One release of compatibility: a ZIP published under the old name still
+    /// installs when its checksum line and bundle ID match.
+    nonisolated public static let legacyAssetPrefix = "SymDesk-"
 
     @Published public private(set) var stage: InstallStage = .idle
 
@@ -506,8 +509,12 @@ public final class UpdateInstaller: ObservableObject {
         }
         // Only a real Team ID shape is ever put into a code requirement.
         guard isTeamIdentifier(expectedTeamIdentifier) else { throw UpdateInstallError.teamIdentifierMismatch }
-        let assetName = "SymDesk-\(expectedVersion).zip"
-        guard downloadURL.lastPathComponent == assetName else { throw UpdateInstallError.downloadFailed }
+        let primaryAssetName = "Symaira-\(expectedVersion).zip"
+        let legacyAssetName = Self.legacyAssetPrefix + expectedVersion + ".zip"
+        let assetName = downloadURL.lastPathComponent
+        guard [primaryAssetName, legacyAssetName].contains(assetName) else {
+            throw UpdateInstallError.downloadFailed
+        }
 
         let installDir = installedAppURL.deletingLastPathComponent()
         guard fileSystem.isWritableFile(atPath: installDir.path) else {

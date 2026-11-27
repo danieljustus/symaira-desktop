@@ -18,8 +18,8 @@ final class MobileIntentsTests: XCTestCase {
 
     override func tearDown() {
         UserDefaults(suiteName: testSuite)?.removePersistentDomain(forName: testSuite)
-        MobileAppActionStore.suiteName = "group.com.symaira.desktop.ios"
-        MobileRecentsStore.suiteName = "group.com.symaira.desktop.ios"
+        MobileAppActionStore.suiteName = MobileAppGroupMigration.newGroupID
+        MobileRecentsStore.suiteName = MobileAppGroupMigration.newGroupID
         super.tearDown()
     }
 

@@ -177,7 +177,7 @@ struct CredentialsPage: View {
                 "Unlock Vault",
                 footer: vm.presenceConfigured
                     ? "Verify your presence in the system approval sheet."
-                    : "The passphrase goes to symvault over standard input. Symaira Brain never stores it."
+                    : "The passphrase goes to symvault over standard input. Symaira never stores it."
             ) {
                 if !vm.presenceConfigured {
                     SymairaFormRow("Passphrase") {

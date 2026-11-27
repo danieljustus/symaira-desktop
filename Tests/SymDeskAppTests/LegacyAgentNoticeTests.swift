@@ -64,7 +64,7 @@ final class LegacyAgentNoticeTests: XCTestCase {
     func testTheMessagesSayWhatChangedAndPromiseNoAction() {
         for notice in [LegacyAgent.Notice.installed, .running] {
             let text = LegacyAgent.message(for: notice)
-            XCTAssertTrue(text.contains("Recording and dictation are now part of Symaira Desktop"), text)
+            XCTAssertTrue(text.contains("Recording and dictation are now part of Symaira"), text)
             XCTAssertTrue(text.contains("Quit and remove Symaira Meet"), text)
             XCTAssertTrue(text.contains("granted again"), text)
             for permission in ["Microphone", "Screen Recording", "Accessibility"] {

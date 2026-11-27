@@ -9,7 +9,7 @@ import Foundation
 /// for share extension + widget (#327/#328 contract).
 enum MobileRecentsStore {
     /// Shared App Group container. `var` so tests can isolate the suite.
-    nonisolated(unsafe) static var suiteName = "group.com.symaira.desktop.ios"
+    nonisolated(unsafe) static var suiteName = MobileAppGroupMigration.newGroupID
     static let changedNotification = Notification.Name("symdesk.mobile.recents-changed")
     static let maxItems = 10
     private static let key = "symdesk.mobile.recently-opened.v1"
@@ -28,7 +28,7 @@ enum MobileRecentsStore {
     /// Current recents, newest first. Falls back to the legacy
     /// standard-UserDefaults path array on first launch after the move.
     static func read() -> [RecentItem] {
-        if let data = defaults().data(forKey: key),
+        if let data = MobileAppGroupStore.object(forKey: key, in: defaults()) as? Data,
            let items = try? JSONDecoder().decode([RecentItem].self, from: data) {
             return items
         }

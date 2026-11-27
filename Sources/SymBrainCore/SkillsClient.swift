@@ -24,7 +24,7 @@ public struct SkillsClient: Sendable {
 
     private func executable() throws -> URL {
         guard let binary = brain.resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: brain.resolvedToolName)
         }
         return binary
     }
@@ -35,7 +35,7 @@ public struct SkillsClient: Sendable {
     public func doctor() async throws -> SkillsDoctorReport {
         try await decode(
             SkillsDoctorReport.self,
-            arguments: ["skills", "doctor", "--output", "json"],
+            arguments: brain.preferredArguments(["skills", "doctor", "--output", "json"]),
             timeout: 60
         )
     }
@@ -46,7 +46,7 @@ public struct SkillsClient: Sendable {
     public func library() async throws -> SkillLibrary {
         try await decode(
             SkillLibrary.self,
-            arguments: ["skills", "list", "--output", "json"],
+            arguments: brain.preferredArguments(["skills", "list", "--output", "json"]),
             timeout: 30
         )
     }
@@ -59,7 +59,7 @@ public struct SkillsClient: Sendable {
         if let target, !target.isEmpty, target != "all" {
             arguments += ["--target", target]
         }
-        return try await decode(SkillStatusReport.self, arguments: arguments, timeout: 60)
+        return try await decode(SkillStatusReport.self, arguments: brain.preferredArguments(arguments), timeout: 60)
     }
 
     // MARK: - harness targets
@@ -68,7 +68,7 @@ public struct SkillsClient: Sendable {
     public func targets() async throws -> SkillTargetsReport {
         try await decode(
             SkillTargetsReport.self,
-            arguments: ["skills", "targets", "--output", "json"],
+            arguments: brain.preferredArguments(["skills", "targets", "--output", "json"]),
             timeout: 30
         )
     }
@@ -79,7 +79,7 @@ public struct SkillsClient: Sendable {
     public func log() async throws -> [SkillLogEntry] {
         try await decodeList(
             SkillLogEntry.self,
-            arguments: ["skills", "log", "--output", "json"],
+            arguments: brain.preferredArguments(["skills", "log", "--output", "json"]),
             timeout: 30
         )
     }
@@ -96,7 +96,7 @@ public struct SkillsClient: Sendable {
         if let target, !target.isEmpty, target != "all" {
             arguments += ["--target", target]
         }
-        return try await decode(SkillSyncReport.self, arguments: arguments, timeout: 300)
+        return try await decode(SkillSyncReport.self, arguments: brain.preferredArguments(arguments), timeout: 300)
     }
 
     // MARK: - Private
@@ -108,7 +108,7 @@ public struct SkillsClient: Sendable {
     ) async throws -> T {
         let stdout = try await brain.runner.runChecked(
             try executable(),
-            arguments: arguments,
+            arguments: brain.preferredArguments(arguments),
             timeout: timeout
         )
         do {
@@ -125,7 +125,7 @@ public struct SkillsClient: Sendable {
     ) async throws -> [E] {
         let stdout = try await brain.runner.runChecked(
             try executable(),
-            arguments: arguments,
+            arguments: brain.preferredArguments(arguments),
             timeout: timeout
         )
         let text = String(data: stdout, encoding: .utf8)?

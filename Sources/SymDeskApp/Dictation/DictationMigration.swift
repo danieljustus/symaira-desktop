@@ -95,7 +95,7 @@ enum DictationMigration {
         case DictationPreferenceKey.engine:
             return (value as? String).flatMap(DictationEngineChoice.init(rawValue:))?.rawValue
         case DictationPreferenceKey.vaultPath:
-            // Empty meant "SYMDESK_VAULT" in the agent; here empty means "the active vault",
+            // Empty meant "SYMAIRA_VAULT" in the agent; here empty means "the active vault",
             // so an empty value is not carried over.
             guard let path = value as? String,
                 !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

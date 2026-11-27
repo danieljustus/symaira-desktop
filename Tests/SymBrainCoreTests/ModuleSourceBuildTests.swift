@@ -100,11 +100,11 @@ struct ModuleSourceBuildTests {
         )
         #expect(
             ModuleSourceBuild.copyableSetupCommand(module: "scope", sourceRoot: sourceRoot)
-                == "symbrain setup --from-source '/Volumes/Symaira Brain/checkout' --modules scope --json"
+                == "symaira agents setup --from-source '/Volumes/Symaira Brain/checkout' --modules scope --json"
         )
         #expect(
             ModuleSourceBuild.copyableSetupCommand(module: "operate", sourceRoot: nil)
-                == "symbrain setup --from-source '<select-brain-source-checkout>' --modules operate --json"
+                == "symaira agents setup --from-source '<select-brain-source-checkout>' --modules operate --json"
         )
     }
 
@@ -113,7 +113,7 @@ struct ModuleSourceBuildTests {
 
         #expect(
             ModuleSourceBuild.copyableSetupCommand(module: "operate", sourceRoot: sourceRoot)
-                == "symbrain setup --from-source '/Volumes/Daniel'\"'\"'s Brain/checkout' --modules operate --json"
+                == "symaira agents setup --from-source '/Volumes/Daniel'\"'\"'s Brain/checkout' --modules operate --json"
         )
     }
 

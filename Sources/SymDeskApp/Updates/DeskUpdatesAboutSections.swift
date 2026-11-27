@@ -26,7 +26,7 @@ struct DeskUpdatesSection: View {
                 SymairaNotice(message: message, tone: .critical)
                     .padding(.bottom, SymairaSpacing.small)
             }
-            SymairaFormRow("Check on Launch", description: "Looks for a newer Symaira Desktop release on GitHub when the app starts.") {
+            SymairaFormRow("Check on Launch", description: "Looks for a newer Symaira release on GitHub when the app starts.") {
                 Toggle(
                     isOn: Binding(get: { model.autoCheckEnabled }, set: { model.autoCheckEnabled = $0 })
                 ) { EmptyView() }
@@ -59,7 +59,7 @@ struct DeskUpdatesSection: View {
         if let text = DeskUpdateModel.progressText(for: model.stage), model.isInstalling { return text }
         switch model.status {
         case .unknown: return "Not checked yet."
-        case .upToDate: return "Symaira Desktop is up to date."
+        case .upToDate: return "Symaira is up to date."
         case .available(let release): return "Version \(Self.displayVersion(release)) is available."
         case .skipped(let release): return "Version \(Self.displayVersion(release)) was skipped."
         case .installing, .readyToRelaunch: return "Installing…"
@@ -103,16 +103,16 @@ struct DeskAboutSection: View {
     var body: some View {
         SymairaFormSection(
             "About",
-            footer: "Symaira Desktop is the Markdown vault workspace. Its Agents area connects your AI tools "
-                + "through symbrain, the portable agent-context layer."
+            footer: "Symaira is the Markdown vault workspace. Its Agents area connects your AI tools "
+                + "through the portable agent-context layer."
         ) {
-            SymairaFormRow("Symaira Desktop") {
+            SymairaFormRow("Symaira") {
                 Text(verbatim: AboutModel.appVersion()).symairaText(.body).textSelection(.enabled)
             }
             SymairaFormDivider()
-            ToolVersionRow(name: "symdesk", state: model.symdesk)
+            ToolVersionRow(name: "symaira", state: model.symdesk)
             SymairaFormDivider()
-            ToolVersionRow(name: "symbrain", state: model.symbrain)
+            ToolVersionRow(name: "symaira agents", state: model.symbrain)
             SymairaFormDivider()
             SymairaFormRow("Platform") {
                 Text(verbatim: Self.platform).symairaText(.body).textSelection(.enabled)

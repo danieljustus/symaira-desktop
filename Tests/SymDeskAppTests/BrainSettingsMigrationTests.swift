@@ -63,7 +63,7 @@ final class BrainSettingsMigrationTests: XCTestCase {
         XCTAssertEqual(AgentsPreferenceKey.binaryPathOverride, "brain.binaryPathOverride")
         XCTAssertEqual(AgentsPreferenceKey.syncDryRun, "brain.syncDryRun")
         XCTAssertEqual(DeskPreferenceKey.appearance, "symdesk.appearance")
-        XCTAssertEqual(DeskUpdatePolicy.preferencePrefix + ".autoCheckEnabled", "com.symaira.desktop.autoCheckEnabled")
+        XCTAssertEqual(DeskUpdatePolicy.preferencePrefix + ".autoCheckEnabled", "com.symaira.autoCheckEnabled")
     }
 
     // MARK: - binaryPathOverride
@@ -220,8 +220,8 @@ final class BrainSettingsMigrationTests: XCTestCase {
         let world = try makeWorld()
         let defaults = world.defaults()
         let result = run(["com.symaira.brain.autoCheckEnabled": true], world: world, defaults: defaults)
-        XCTAssertEqual(defaults.object(forKey: "com.symaira.desktop.autoCheckEnabled") as? Bool, true)
-        XCTAssertTrue(result.copied.contains("com.symaira.desktop.autoCheckEnabled"))
+        XCTAssertEqual(defaults.object(forKey: "com.symaira.autoCheckEnabled") as? Bool, true)
+        XCTAssertTrue(result.copied.contains("com.symaira.autoCheckEnabled"))
         let store = UserDefaultsAutoUpdatePreferenceStore(
             keyPrefix: DeskUpdatePolicy.preferencePrefix, defaults: defaults)
         XCTAssertTrue(store.autoCheckEnabled, "the model's preference store sees the copied value")
@@ -231,7 +231,7 @@ final class BrainSettingsMigrationTests: XCTestCase {
         let world = try makeWorld()
         let defaults = world.defaults()
         _ = run(["com.symaira.brain.autoCheckEnabled": false], world: world, defaults: defaults)
-        XCTAssertEqual(defaults.object(forKey: "com.symaira.desktop.autoCheckEnabled") as? Bool, false)
+        XCTAssertEqual(defaults.object(forKey: "com.symaira.autoCheckEnabled") as? Bool, false)
     }
 
     func testTheSkippedBrainTagIsDropped() throws {
@@ -298,7 +298,7 @@ final class BrainSettingsMigrationTests: XCTestCase {
         defaults.set(other, forKey: "brain.binaryPathOverride")
         defaults.set("dark", forKey: "symdesk.appearance")
         defaults.set(false, forKey: "brain.syncDryRun")
-        defaults.set(false, forKey: "com.symaira.desktop.autoCheckEnabled")
+        defaults.set(false, forKey: "com.symaira.autoCheckEnabled")
         defaults.removeObject(forKey: "brain.migration.v1")
 
         let again = run(values, world: world, defaults: defaults)
@@ -306,11 +306,11 @@ final class BrainSettingsMigrationTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "brain.binaryPathOverride"), other)
         XCTAssertEqual(defaults.string(forKey: "symdesk.appearance"), "dark")
         XCTAssertEqual(defaults.object(forKey: "brain.syncDryRun") as? Bool, false)
-        XCTAssertEqual(defaults.object(forKey: "com.symaira.desktop.autoCheckEnabled") as? Bool, false)
+        XCTAssertEqual(defaults.object(forKey: "com.symaira.autoCheckEnabled") as? Bool, false)
         XCTAssertTrue(again.copied.isEmpty)
         XCTAssertEqual(
             Set(again.keptExisting),
-            ["brain.binaryPathOverride", "symdesk.appearance", "brain.syncDryRun", "com.symaira.desktop.autoCheckEnabled"])
+            ["brain.binaryPathOverride", "symdesk.appearance", "brain.syncDryRun", "com.symaira.autoCheckEnabled"])
         XCTAssertNotNil(defaults.object(forKey: "brain.migration.v1") as? Date, "the marker is set again")
     }
 
@@ -322,7 +322,7 @@ final class BrainSettingsMigrationTests: XCTestCase {
         defaults.set(mine, forKey: "brain.binaryPathOverride")
         defaults.set(false, forKey: "brain.syncDryRun")
         defaults.set("dark", forKey: "symdesk.appearance")
-        defaults.set(false, forKey: "com.symaira.desktop.autoCheckEnabled")
+        defaults.set(false, forKey: "com.symaira.autoCheckEnabled")
         let result = run(
             [
                 "binaryPathOverride": path, "syncDryRun": true, "symbrain_appearance": "light",
@@ -331,7 +331,7 @@ final class BrainSettingsMigrationTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "brain.binaryPathOverride"), mine)
         XCTAssertEqual(defaults.object(forKey: "brain.syncDryRun") as? Bool, false)
         XCTAssertEqual(defaults.string(forKey: "symdesk.appearance"), "dark")
-        XCTAssertEqual(defaults.object(forKey: "com.symaira.desktop.autoCheckEnabled") as? Bool, false)
+        XCTAssertEqual(defaults.object(forKey: "com.symaira.autoCheckEnabled") as? Bool, false)
         XCTAssertTrue(result.copied.isEmpty)
         XCTAssertTrue(result.dropped.isEmpty, "an unused value is kept-existing, not dropped")
     }

@@ -155,7 +155,7 @@ public final class ModelDownloadManager: NSObject, ObservableObject {
     public static func defaultModelsDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("SymDesk/Models", isDirectory: true)
+        return base.appendingPathComponent("Symaira/Models", isDirectory: true)
     }
 
     public init(

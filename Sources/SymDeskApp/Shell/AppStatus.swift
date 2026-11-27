@@ -33,15 +33,19 @@ final class AppStatus: ObservableObject {
         self.timeout = timeout
     }
 
-    /// `symbrain version --json` through `ProbeProcess`, with a hard bound: a
-    /// binary that hangs or ignores SIGTERM is killed (process group, SIGKILL
-    /// after the grace period) and reported, never waited for.
+    /// `symaira agents version --json` (or `symbrain version --json`) through
+    /// `ProbeProcess`, with a hard bound: a binary that hangs or ignores
+    /// SIGTERM is killed (process group, SIGKILL after the grace period) and
+    /// reported, never waited for.
     nonisolated static func version(client: SymBrainClient, timeout: Duration) async throws -> VersionInfo {
         guard let binary = client.resolveBinary() else {
-            throw CLIRunnerError.binaryNotFound(tool: "symbrain")
+            throw CLIRunnerError.binaryNotFound(tool: client.resolvedToolName)
         }
         return try await ProbeProcess.bounded(timeout: timeout) {
-            try await ProbeProcess.runDecoding(VersionInfo.self, executable: binary, arguments: ["version", "--json"])
+            try await ProbeProcess.runDecoding(
+                VersionInfo.self,
+                executable: binary,
+                arguments: client.preferredArguments(["version", "--json"]))
         }
     }
 
@@ -74,7 +78,7 @@ final class AppStatus: ObservableObject {
             if let cliError = error as? CLIRunnerError, case .binaryNotFound = cliError {
                 state = .missing
             } else if error is ProbeProcess.TimedOut {
-                state = .failed("symbrain did not respond in time")
+                state = .failed("Symaira did not respond in time")
             } else {
                 state = .failed(formatError(error).message)
             }
@@ -104,8 +108,8 @@ final class AppStatus: ObservableObject {
     var guidance: String? {
         switch state {
         case .failed(let cause):
-            "\(cause.hasSuffix(".") ? cause : cause + ".") Check that symbrain runs in a terminal "
-                + "(symbrain version), or choose another file below."
+            "\(cause.hasSuffix(".") ? cause : cause + ".") Check that Symaira runs in a terminal "
+                + "(symaira agents version), or choose another file below."
         case .invalidOverride(let reason):
             reason
         default:

@@ -62,6 +62,9 @@ final class DictationIsolationTests: XCTestCase {
         "Sources/SymDeskApp/Meet/AppLifecycle.swift": ["DictationPreferenceKey": 1],
         // The menu bar item follows the switch (`@AppStorage`, read only).
         "Sources/SymDeskApp/SymDeskApp.swift": ["DictationPreferenceKey": 1],
+        // The new bundle-ID migration excludes the dictation marker from the
+        // one-time defaults copy; it still names the key only through the type.
+        "Sources/SymDeskApp/AppIdentityMigration.swift": ["DictationPreferenceKey": 1],
         // The migration runs here, before any SwiftUI body can read the keys.
         "Sources/SymDeskApp/main.swift": ["DictationMigration": 1],
     ]

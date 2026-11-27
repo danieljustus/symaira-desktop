@@ -1,0 +1,167 @@
+import Foundation
+import SwiftUI
+import SymairaTheme
+
+/// Reads the preferences of another defaults domain without ever writing to
+/// it. The production reader uses `CFPreferences`, which on macOS reads the
+/// plist of the old bundle identifier even after this app has a new one.
+protocol LegacyDefaultsReading {
+    func keys(in domain: String) -> [String]
+    func value(forKey key: String, domain: String) -> Any?
+}
+
+struct CFPreferencesReader: LegacyDefaultsReading {
+    func keys(in domain: String) -> [String] {
+        guard let keys = CFPreferencesCopyKeyList(
+            domain as CFString, kCFPreferencesAnyUser, kCFPreferencesAnyHost
+        ) as? [String] else { return [] }
+        return keys
+    }
+
+    func value(forKey key: String, domain: String) -> Any? {
+        CFPreferencesCopyAppValue(key as CFString, domain as CFString)
+    }
+}
+
+/// One-time copy of the old `com.symaira.desktop` defaults domain into the
+/// new `com.symaira` domain (product-boundaries revision 11, §18.2 of the
+/// umbau plan). It follows `BrainSettingsMigration`: copy only, never remove
+/// the old domain, never overwrite a value the new app already has, and run
+/// once behind a marker.
+///
+/// Keys spelled with the old domain as a prefix are re-prefixed
+/// (`com.symaira.desktop.updateSkippedTag` becomes
+/// `com.symaira.updateSkippedTag`) because `AppUpdateChecker` builds its keys
+/// from `DeskUpdatePolicy.preferencePrefix`. Every other key keeps its name
+/// (`symdesk.server.url.v1` stays as it is: it is a data key, not a domain).
+enum AppIdentityMigration {
+    static let legacyDomain = "com.symaira.desktop"
+    static let newDomain = "com.symaira"
+    /// A `Date`; present once the migration ran. Removing it runs it again.
+    static let markerKey = "symaira.defaults.migration.v1"
+    /// The lines still to be shown (`[String]`); removed when dismissed.
+    static let noticeKey = "symaira.identity.notice"
+
+    /// Keys that belong to a migration itself and must not be copied as data.
+    private static let excludedKeys: Set<String> = [
+        markerKey, noticeKey,
+        BrainSettingsMigration.markerKey, BrainSettingsMigration.noticeKey,
+        DictationPreferenceKey.migrationMarker,
+    ]
+
+    struct Result: Equatable {
+        var alreadyMigrated = false
+        var copied: [String] = []
+        var keptExisting: [String] = []
+        var skipped: [String] = []
+
+        var noticeLines: [String] {
+            var lines: [String] = []
+            if !copied.isEmpty {
+                lines.append("Copied settings from the previous app: \(copied.count) key(s).")
+            }
+            if !keptExisting.isEmpty {
+                lines.append("Kept settings already set in Symaira: \(keptExisting.count) key(s).")
+            }
+            return lines
+        }
+    }
+
+    /// Rewrites only the domain prefix; literal data keys are untouched.
+    static func newKey(for legacyKey: String) -> String {
+        let prefix = legacyDomain + "."
+        guard legacyKey.hasPrefix(prefix) else { return legacyKey }
+        return newDomain + "." + String(legacyKey.dropFirst(prefix.count))
+    }
+
+    @discardableResult
+    static func migrateIfNeeded(
+        into defaults: UserDefaults = .standard,
+        reader: some LegacyDefaultsReading = CFPreferencesReader(),
+        now: Date = Date()
+    ) -> Result {
+        var result = Result()
+        guard defaults.object(forKey: markerKey) == nil else {
+            result.alreadyMigrated = true
+            return result
+        }
+        let keys = reader.keys(in: legacyDomain).sorted()
+        for key in keys where !excludedKeys.contains(key) {
+            guard let value = reader.value(forKey: key, domain: legacyDomain) else { continue }
+            let target = newKey(for: key)
+            if defaults.object(forKey: target) != nil {
+                result.keptExisting.append(target)
+            } else {
+                defaults.set(value, forKey: target)
+                result.copied.append(target)
+            }
+        }
+        if keys.isEmpty {
+            result.skipped.append(legacyDomain)
+        }
+        let lines = result.noticeLines
+        if !lines.isEmpty { defaults.set(lines, forKey: noticeKey) }
+        defaults.set(now, forKey: markerKey)
+        return result
+    }
+
+    static func pendingNotice(in defaults: UserDefaults = .standard) -> [String]? {
+        guard let lines = defaults.stringArray(forKey: noticeKey), !lines.isEmpty else { return nil }
+        return lines
+    }
+
+    static func dismissNotice(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: noticeKey)
+    }
+}
+
+/// The notice left by the one-time defaults copy: what moved and what was
+/// already set. It is non-blocking and dismissed for good.
+@MainActor
+final class AppIdentityNoticeModel: ObservableObject {
+    @Published private(set) var lines: [String]?
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        lines = AppIdentityMigration.pendingNotice(in: defaults)
+    }
+
+    func dismiss() {
+        AppIdentityMigration.dismissNotice(in: defaults)
+        lines = nil
+    }
+}
+
+struct AppIdentityNoticeBanner: View {
+    @StateObject private var model = AppIdentityNoticeModel()
+
+    var body: some View {
+        if let lines = model.lines {
+            SymairaNotice(
+                title: "Settings moved to Symaira",
+                message: lines.joined(separator: "\n"),
+                tone: .informative,
+                onDismiss: { model.dismiss() }
+            )
+            .padding(.horizontal, SymairaSpacing.xLarge)
+            .padding(.top, SymairaSpacing.small)
+            .frame(maxWidth: 720)
+        }
+    }
+}
+
+/// Reads the old domain from a supplied map. Used by tests; production uses
+/// `CFPreferencesReader` so no test ever touches the real user's plist.
+struct InMemoryLegacyDefaultsReader: LegacyDefaultsReading {
+    let domains: [String: [String: Any]]
+
+    func keys(in domain: String) -> [String] {
+        guard let map = domains[domain] else { return [] }
+        return Array(map.keys)
+    }
+
+    func value(forKey key: String, domain: String) -> Any? {
+        domains[domain]?[key]
+    }
+}

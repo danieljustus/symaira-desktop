@@ -92,7 +92,7 @@ struct DiscoverView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("SymDesk Capabilities")
+            Text("Symaira Capabilities")
                 .symairaText(.title)
 
             Text("Explore what your vault can do. Mark each capability as explored to track your progress.")
@@ -306,7 +306,7 @@ enum DiscoverCardCatalog {
             id: "watch-folder",
             group: .captureAutomatic,
             title: "Watch Folder",
-            description: "SymDesk watches your vault and automatically detects file changes. New notes appear instantly — no manual refresh.",
+            description: "Symaira watches your vault and automatically detects file changes. New notes appear instantly — no manual refresh.",
             icon: .visible,
             actionLabel: "Reveal Vault",
             action: .revealFolder
@@ -337,10 +337,10 @@ enum DiscoverCardCatalog {
             id: "cli",
             group: .automateAgents,
             title: "CLI Access",
-            description: "Run `symdesk` from Terminal to index, search, create notes, or query your vault. Every feature is scriptable.",
+            description: "Run `symaira` from Terminal to index, search, create notes, or query your vault. Every feature is scriptable.",
             icon: .terminal,
             actionLabel: "Copy Command",
-            action: .copyCommand("symdesk --help")
+            action: .copyCommand("symaira --help")
         ))
 
         cards.append(DiscoverCard(
@@ -350,17 +350,17 @@ enum DiscoverCardCatalog {
             description: "Connect any AI agent (Claude, GPT, Codex) to your vault via the Model Context Protocol. Agents can search, read, and create notes.",
             icon: .cpu,
             actionLabel: "Copy Command",
-            action: .copyCommand("symdesk mcp")
+            action: .copyCommand("symaira mcp")
         ))
 
         cards.append(DiscoverCard(
             id: "ai-ask",
             group: .automateAgents,
             title: "AI-Powered Answers",
-            description: "Ask natural-language questions about your vault. SymDesk searches relevant documents and generates grounded answers using local LLMs.",
+            description: "Ask natural-language questions about your vault. Symaira searches relevant documents and generates grounded answers using local LLMs.",
             icon: .ai,
             actionLabel: "Copy Command",
-            action: .copyCommand("symdesk ask \"your question\"")
+            action: .copyCommand("symaira ask \"your question\"")
         ))
 
         // ── Own your data ──────────────────────────────────
@@ -388,7 +388,7 @@ enum DiscoverCardCatalog {
             id: "icloud-sync",
             group: .ownYourData,
             title: "iCloud Sync",
-            description: "Store your vault in iCloud Drive and it syncs automatically across all your Macs. SymDesk handles conflicts gracefully.",
+            description: "Store your vault in iCloud Drive and it syncs automatically across all your Macs. Symaira handles conflicts gracefully.",
             icon: .cloud,
             actionLabel: "Open Docs",
             action: .openDocs(URL(string: "https://github.com/danieljustus/symaira-desktop") ?? URL(string: "https://apple.com")!)
@@ -403,7 +403,7 @@ enum DiscoverCardCatalog {
                 id: "compose-search",
                 group: .findSearch,
                 title: "Hybrid Search",
-                description: "Keyword and vector search across your vault is built into SymDesk — nothing to install.",
+                description: "Keyword and vector search across your vault is built into Symaira — nothing to install.",
                 icon: .verified,
                 actionLabel: "Built in",
                 action: .noop
@@ -423,7 +423,7 @@ enum DiscoverCardCatalog {
     /// words and next step (GUIDELINES COPY-5): what happened, then what to do.
     static func memoryCard(for status: MemoryStatus?) -> DiscoverCard {
         let brain = URL(string: "https://github.com/danieljustus/symaira-brain") ?? URL(string: "https://apple.com")!
-        let statusCommand = "symdesk memory status"
+        let statusCommand = "symaira memory status"
         func card(
             _ description: String, icon: SymairaIcon, label: String,
             action: DiscoverCard.CardAction = .noop
@@ -440,29 +440,29 @@ enum DiscoverCardCatalog {
         }
         guard let status else {
             return card(
-                "The memory state could not be read from this symdesk. Update SymDesk to see it.",
+                "The memory state could not be read from this Symaira build. Update Symaira to see it.",
                 icon: .help, label: "Unknown"
             )
         }
         switch status.kind {
         case .embedded:
             return card(
-                "Brain's memory is built into SymDesk and your Brain memory database is in use — nothing to install.",
+                "Brain's memory is built into Symaira and your Brain memory database is in use — nothing to install.",
                 icon: .verified, label: "Built In"
             )
         case .embeddedWillUpdate:
             return card(
-                "Brain's memory is built into SymDesk. Your Brain memory database is from an older Brain; SymDesk updates it the first time memory is used. Nothing to do.",
+                "Brain's memory is built into Symaira. Your Brain memory database is from an older Brain; Symaira updates it the first time memory is used. Nothing to do.",
                 icon: .verified, label: "Updates on First Use"
             )
         case .embeddedSelected:
             return card(
-                "SYMDESK_MEMORY is set to embedded, so SymDesk uses Brain's built-in memory and your Brain memory database. Unset it to let SymDesk choose automatically.",
+                "SYMAIRA_MEMORY is set to embedded, so Symaira uses Brain's built-in memory and your Brain memory database. Unset it to let Symaira choose automatically.",
                 icon: .verified, label: "Built In"
             )
         case .embeddedSelectedNoDatabase:
             return card(
-                "SYMDESK_MEMORY is set to embedded, but Brain has not created a memory database yet. The first memory SymDesk saves creates it; until then memory is empty.",
+                "SYMAIRA_MEMORY is set to embedded, but Brain has not created a memory database yet. The first memory Symaira saves creates it; until then memory is empty.",
                 icon: .help, label: "Not Created Yet"
             )
         case .process:
@@ -472,67 +472,67 @@ enum DiscoverCardCatalog {
             )
         case .processOnly:
             return card(
-                "Memory is served by the legacy symmemory program on your PATH. This SymDesk build has no built-in Brain memory; install the standard SymDesk build to use it.",
+                "Memory is served by the legacy symmemory program on your PATH. This Symaira build has no built-in Brain memory; install the standard Symaira build to use it.",
                 icon: .verified, label: "Active"
             )
         case .processSelected:
             return card(
-                "SYMDESK_MEMORY is set to process, so memory is served by the legacy symmemory program and Brain's built-in memory stays off. Unset it to let SymDesk choose automatically.",
+                "SYMAIRA_MEMORY is set to process, so memory is served by the legacy symmemory program and Brain's built-in memory stays off. Unset it to let Symaira choose automatically.",
                 icon: .verified, label: "Active"
             )
         case .processNeedsUpdate:
             return card(
-                "Your Brain memory was written by a newer Brain than this SymDesk understands, so memory runs through the legacy symmemory program for now. Update SymDesk to use Brain's memory.",
+                "Your Brain memory was written by a newer Brain than this Symaira understands, so memory runs through the legacy symmemory program for now. Update Symaira to use Brain's memory.",
                 icon: .warning, label: "Needs Update"
             )
         case .processUnreadable:
             return card(
-                "SymDesk could not open your Brain memory database, so memory runs through the legacy symmemory program. Check the permissions of the database file and its folder; \(statusCommand) shows the cause.",
+                "Symaira could not open your Brain memory database, so memory runs through the legacy symmemory program. Check the permissions of the database file and its folder; \(statusCommand) shows the cause.",
                 icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .processUnchecked:
             return card(
-                "SymDesk could not look at your Brain memory database, so memory runs through the legacy symmemory program. Check that its folder is readable; \(statusCommand) shows where it looks.",
+                "Symaira could not look at your Brain memory database, so memory runs through the legacy symmemory program. Check that its folder is readable; \(statusCommand) shows where it looks.",
                 icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .processUncheckedNotInspected:
             return card(
-                "SymDesk could not inspect your Brain memory database without changing anything (it may be busy or large), so memory runs through the legacy symmemory program for now. A real memory command may still open it. Try again in a moment; \(statusCommand) shows the reason.",
+                "Symaira could not inspect your Brain memory database without changing anything (it may be busy or large), so memory runs through the legacy symmemory program for now. A real memory command may still open it. Try again in a moment; \(statusCommand) shows the reason.",
                 icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .needsUpdate:
             return card(
-                "Your Brain memory was written by a newer Brain than this SymDesk understands. Update SymDesk to use it; everything else keeps working.",
+                "Your Brain memory was written by a newer Brain than this Symaira understands. Update Symaira to use it; everything else keeps working.",
                 icon: .warning, label: "Needs Update"
             )
         case .unreadable:
             return card(
-                "SymDesk could not open your Brain memory database, so memory is off. Check the permissions of the database file and its folder; \(statusCommand) shows the cause. Everything else keeps working.",
+                "Symaira could not open your Brain memory database, so memory is off. Check the permissions of the database file and its folder; \(statusCommand) shows the cause. Everything else keeps working.",
                 icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .unchecked:
             return card(
-                "SymDesk could not look at your Brain memory database, so memory is off. Check that its folder is readable; \(statusCommand) shows where it looks. Everything else keeps working.",
+                "Symaira could not look at your Brain memory database, so memory is off. Check that its folder is readable; \(statusCommand) shows where it looks. Everything else keeps working.",
                 icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .uncheckedNotInspected:
             return card(
-                "SymDesk could not inspect your Brain memory database without changing anything (it may be busy or large), so memory shows as off here. A real memory command may still open it. Try again in a moment; \(statusCommand) shows the reason. Everything else keeps working.",
+                "Symaira could not inspect your Brain memory database without changing anything (it may be busy or large), so memory shows as off here. A real memory command may still open it. Try again in a moment; \(statusCommand) shows the reason. Everything else keeps working.",
                 icon: .warning, label: "Copy Status Command", action: .copyCommand(statusCommand)
             )
         case .unavailable:
             return card(
-                "No memory yet. Symaira Brain keeps it; once Brain has created one, SymDesk uses it automatically. Everything else works without it.",
+                "No memory yet. Symaira keeps it; once Brain has created one, Symaira uses it automatically. Everything else works without it.",
                 icon: .warning, label: "About Brain", action: .openDocs(brain)
             )
         case .processMissing:
             return card(
-                "SYMDESK_MEMORY is set to process, but the symmemory program was not found on your PATH, so memory is off. Install symmemory or unset SYMDESK_MEMORY to use Brain's built-in memory.",
+                "SYMAIRA_MEMORY is set to process, but the symmemory program was not found on your PATH, so memory is off. Install symmemory or unset SYMAIRA_MEMORY to use Brain's built-in memory.",
                 icon: .warning, label: "Not Found"
             )
         case .notBuiltIn:
             return card(
-                "This SymDesk build has no built-in Brain memory and no symmemory program was found, so memory is off. Install the standard SymDesk build to use Brain's memory.",
+                "This Symaira build has no built-in Brain memory and no symmemory program was found, so memory is off. Install the standard Symaira build to use Brain's memory.",
                 icon: .warning, label: "Not Built In"
             )
         }

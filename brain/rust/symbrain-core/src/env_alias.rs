@@ -46,6 +46,10 @@ pub fn var_os(name: &str) -> Option<OsString> {
 }
 
 /// String variant of [`var_os`].
+///
+/// # Errors
+/// Returns `NotUnicode` when neither spelling is valid UTF-8 and `NotPresent`
+/// when neither is set.
 pub fn var(name: &str) -> Result<String, std::env::VarError> {
     let value = value_from(
         name,
@@ -110,11 +114,11 @@ mod tests {
             _ => None,
         };
         assert_eq!(
-            value_from("SYMBRAIN_DEFAULT_PROFILE", &env, true),
+            value_from("SYMBRAIN_DEFAULT_PROFILE", env, true),
             Some(OsString::from("new"))
         );
         assert_eq!(
-            value_from("SYMBRAIN_DEFAULT_PROFILE", &env, false),
+            value_from("SYMBRAIN_DEFAULT_PROFILE", env, false),
             Some(OsString::from("old"))
         );
     }

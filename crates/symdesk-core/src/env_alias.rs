@@ -94,6 +94,9 @@ pub fn var_os(name: &str) -> Option<OsString> {
 }
 
 /// String variant of [`var_os`], with the same alias precedence.
+///
+/// # Errors
+/// Returns `NotUnicode` for an invalid value and `NotPresent` when unset.
 pub fn var(name: &str) -> Result<String, std::env::VarError> {
     let value = value_from(
         name,
@@ -162,11 +165,11 @@ mod tests {
             _ => None,
         };
         assert_eq!(
-            value_from("SYMDESK_VAULT", &env, true),
+            value_from("SYMDESK_VAULT", env, true),
             Some(OsString::from("/new"))
         );
         assert_eq!(
-            value_from("SYMDESK_VAULT", &env, false),
+            value_from("SYMDESK_VAULT", env, false),
             Some(OsString::from("/old")),
             "frozen binaries never see the alias"
         );

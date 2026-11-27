@@ -62,7 +62,7 @@ fn new_root_wins_and_old_root_is_left_untouched() {
     fs::write(pair.to.join("config.toml"), "new").unwrap();
 
     assert_eq!(
-        ensure("symaira-layout", &[pair.clone()], &store).unwrap(),
+        ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap(),
         Outcome::NoState
     );
     assert_eq!(fs::read(pair.to.join("config.toml")).unwrap(), b"new");
@@ -93,7 +93,7 @@ fn resumes_a_partial_copy() {
         .unwrap();
 
     assert!(matches!(
-        ensure("symaira-layout", &[pair.clone()], &store).unwrap(),
+        ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap(),
         Outcome::Created { files: 1, .. }
     ));
     assert_eq!(fs::read(pair.to.join("config.toml")).unwrap(), b"old");
@@ -120,7 +120,7 @@ fn a_live_lock_holder_defers_the_copy() {
         .unwrap();
 
     assert_eq!(
-        ensure("symaira-layout", &[pair.clone()], &store).unwrap(),
+        ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap(),
         Outcome::InProgress
     );
     assert!(!pair.to.exists());

@@ -165,7 +165,7 @@ pub fn resolve_memory_db_path(override_path: Option<&OsStr>) -> PathBuf {
     resolve_memory_db_path_from(
         override_path,
         &crate::memory_config::snapshot_database(),
-        |name| crate::env_alias::var_os(name),
+        crate::env_alias::var_os,
     )
 }
 

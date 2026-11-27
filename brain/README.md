@@ -830,65 +830,12 @@ expectations.
 
 ## Native Apps
 
-Native SwiftUI apps for macOS and iOS are included in the repo. They use
-[`symaira-corekit`](https://github.com/danieljustus/symaira-corekit) (AppKit modules) for
-theme, CLI runner, and tool detection.
-
-![SymBrain macOS dashboard](assets/dashboard.png)
-
-*Historical application screenshot, retained as documentation. It predates the Liquid Topography rollout and has not been restyled to imply a newer running build.*
-
-### Build from source
-
-```bash
-brew install xcodegen   # if not already installed
-./scripts/set-app-version.sh
-xcodegen generate
-xcodebuild build -project SymBrain.xcodeproj -scheme SymBrain -destination 'platform=macOS'
-```
-
-### Open in Xcode
-
-```bash
-./scripts/set-app-version.sh
-xcodegen generate
-open SymBrain.xcodeproj
-```
-
-**Symaira Brain** (macOS) uses the shared Symaira workspace with seven
-destinations: **Overview** (doctor health, the optional Operate and Scope
-modules, recent activity), **Harnesses** (install, change profile, dry-run
-sync), **Profiles**, **Memory** (memories, rules, query log, health),
-**Skills** (library, installs and sync, operation log, health),
-**Credentials** (vault unlock, masked secrets with TOTP, approval requests,
-file import) and **Activity** (every routed tool call, filterable by server
-and profile). Settings (⌘,) holds appearance, the CLI path and updates; ⌘1 to
-⌘7 switch destinations, ⌘R refreshes and ⌘N runs the page's primary action.
-**SymBrainMobile** (iOS) is a read-only companion showing the state-core
-overview, tool registry, and setup guide.
-
-### iOS TestFlight
-
-The companion ships to internal TestFlight testers only (external testing
-and the App Review 4.2 assessment come later). `scripts/ios-testflight.sh`
-builds an unsigned check (`preflight`), a signed archive (`archive`), an App
-Store IPA (`export`) or uploads it (`upload`), with Xcode automatic signing
-through the App Store Connect API key. Build numbers are UTC timestamps, so
-local and CI uploads stay monotonic.
-
-```bash
-scripts/ios-testflight.sh preflight
-symvault run --env ASC_API_KEY=apple-developer/notary-api-key.password \
-  --env ASC_KEY_ID=apple-developer/notary-api-key-id.password \
-  --env ASC_ISSUER_ID=apple-developer/notary-api-issuer-id.password -- \
-  scripts/ios-testflight.sh upload
-```
-
-`symvault run` starts the script with a clean environment, so pass
-`IOS_BUILD_ROOT` or `BUILD_NUMBER` after `--` (for example
-`-- env IOS_BUILD_ROOT=/path scripts/ios-testflight.sh upload`). The manual
-**iOS TestFlight** workflow runs the same script with the `release`
-environment's key.
+Brain has no app of its own any more. Its human administration UI (Overview,
+Harnesses, Profiles, Memory, Skills, Credentials and Activity) is part of the
+**Symaira** app built from the repository root (`SymDesk.xcodeproj`, generated
+by `xcodegen generate` from the root `project.yml`). `SymBrainCore` lives in
+`Sources/SymBrainCore` with its tests in `Tests/SymBrainCoreTests`. See the root
+README for building, running and TestFlight distribution.
 
 ## License
 

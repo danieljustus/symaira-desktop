@@ -651,7 +651,7 @@ final class DeskUpdateModelTests: XCTestCase {
         }
         XCTAssertGreaterThan(scanned, 50, "the guard must not pass because it scanned nothing")
 
-        let core = Self.root.appending(path: "brain/Sources/SymBrainCore")
+        let core = Self.root.appending(path: "Sources/SymBrainCore")
         let coreFiles = try XCTUnwrap(fileManager.enumerator(at: core, includingPropertiesForKeys: nil))
         var coreScanned = 0
         for case let url as URL in coreFiles where url.pathExtension == "swift" {

@@ -55,6 +55,12 @@ while IFS= read -r path || [ -n "$path" ]; do
     .github/workflows/brain-*.yml)
       brain=true; native=true; gui=true
       continue ;;
+    # A5a-2: SymBrainCore and its tests moved into the Desktop root. Changes to
+    # those sources, their tests or the XcodeGen manifest must run the Core gui
+    # job again. Other Desktop sources stay with Desktop CI.
+    Sources/SymBrainCore/* | Tests/SymBrainCoreTests/* | project.yml)
+      gui=true
+      continue ;;
     # The root Cargo workspace holds Brain's crates next to Desktop's (plan P6):
     # its manifest, lock, toolchain pin and dependency policy decide what Brain
     # builds and gates, so they run the native Brain jobs (not the Xcode job).

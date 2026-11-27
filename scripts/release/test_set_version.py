@@ -46,7 +46,7 @@ class SetVersionTests(unittest.TestCase):
 
     def test_every_site_pattern_matches_the_real_tree(self):
         found = set_version.apply(self.root, "0.0.0", write=False)
-        self.assertGreaterEqual(len(found), 17)
+        self.assertGreaterEqual(len(found), 16)
         self.assertEqual(self.snapshot(), {rel: (ROOT / rel).read_text() for rel in site_files()})
 
     def test_setting_a_version_moves_every_site_and_check_agrees(self):

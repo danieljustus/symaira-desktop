@@ -7,6 +7,9 @@ struct SymDeskApp: App {
     @StateObject private var core = DeskCore.shared
     @StateObject private var watcher = EventWatcher.shared
     @StateObject private var notificationManager = NotificationManager.shared
+    /// Startup recovery of an interrupted credential copy. Owned by the app so
+    /// it survives every window rebuild, like the Brain app's copy recovery.
+    @StateObject private var copyRecovery = VaultCopyRecovery.application
     /// App-scope recorder: created with the app, outside any view or `.task`,
     /// so a capture keeps running after every window is closed. Deliberately
     /// not observed here: it republishes every second while recording, which
@@ -70,6 +73,8 @@ struct SymDeskApp: App {
             VaultPromptLifetime.installApplicationTerminationObserver()
             DictationHost.shared.resumeIfEnabled()
             AgentsAreaState.shared.start()
+            // File-only check for the pinned vault service; no process is run.
+            CredentialsAreaState.shared.refresh()
             // Only when the user switched "Check on Launch" on (default off);
             // it never installs anything.
             Task { await DeskUpdateModel.shared.checkOnLaunchIfEnabled() }
@@ -102,6 +107,19 @@ struct SymDeskApp: App {
             .registersAsMainWindow()
             .onAppear { appearance.apply() }
             .onChange(of: appearance) { _, value in value.apply() }
+            // The Brain app entry owned this warning; Desktop is now the only
+            // consumer. It queries only its own receipt, never the clipboard.
+            .task { await copyRecovery.recoverOnLaunch(using: VaultValueClient()) }
+            .safeAreaInset(edge: .top) {
+                if copyRecovery.hasUnconfirmedCopy {
+                    SymairaNotice(
+                        title: "Clipboard May Still Hold a Copied Value",
+                        message: "Symaira Vault did not confirm the last copy. Copy non-sensitive text to replace the clipboard contents if needed.",
+                        tone: .warning
+                    ) { copyRecovery.dismissUnconfirmedCopyNotice() }
+                    .padding(SymairaSpacing.medium)
+                }
+            }
             .task {
                 await core.initialize()
                 // Skipped when the configured folder is gone: loading it would

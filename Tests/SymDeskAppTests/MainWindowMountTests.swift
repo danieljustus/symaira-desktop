@@ -32,12 +32,23 @@ final class MainWindowMountTests: XCTestCase {
         return AgentsAreaState(connection: connection, defaults: defaults)
     }
 
+    private func makeCredentialsState(installed: Bool, mode: String? = nil) -> CredentialsAreaState {
+        let name = "main-window-mount-credentials-\(UUID().uuidString)"
+        suites.append(name)
+        let defaults = UserDefaults(suiteName: name)!
+        if let mode { defaults.set(mode, forKey: CredentialsPreferenceKey.areaMode) }
+        return CredentialsAreaState(defaults: defaults, isVaultInstalled: { installed })
+    }
+
     private final class Calls { var branches: [String] = [] }
 
-    private func mounted(vaultConfigured: Bool, agents: AgentsAreaState) -> [String] {
+    private func mounted(
+        vaultConfigured: Bool, agents: AgentsAreaState, credentials: CredentialsAreaState? = nil
+    ) -> [String] {
         let calls = Calls()
+        let credentials = credentials ?? makeCredentialsState(installed: false)
         let view = MainWindowMount(
-            vaultConfigured: vaultConfigured, agents: agents,
+            vaultConfigured: vaultConfigured, agents: agents, credentials: credentials,
             shell: { calls.branches.append("shell"); return Text("shell") },
             fallback: { calls.branches.append("fallback"); return Text("fallback") })
         let host = NSHostingView(rootView: view)
@@ -65,5 +76,24 @@ final class MainWindowMountTests: XCTestCase {
         XCTAssertEqual(mounted(vaultConfigured: false, agents: detected), ["shell"])
         let on = await makeState(mode: "on", detected: false)
         XCTAssertEqual(mounted(vaultConfigured: false, agents: on), ["shell"])
+    }
+
+    /// A5a-2: Credentials is the second area that can be used without a
+    /// document vault. A service found by the file check mounts the shell;
+    /// `off` hides the area and restores the onboarding.
+    func testWithoutAVaultAVisibleCredentialsAreaKeepsTheShellUp() async {
+        let agents = await makeState(mode: "off", detected: false)
+        XCTAssertEqual(
+            mounted(vaultConfigured: false, agents: agents,
+                    credentials: makeCredentialsState(installed: true)),
+            ["shell"])
+        XCTAssertEqual(
+            mounted(vaultConfigured: false, agents: agents,
+                    credentials: makeCredentialsState(installed: false, mode: "on")),
+            ["shell"])
+        XCTAssertEqual(
+            mounted(vaultConfigured: false, agents: agents,
+                    credentials: makeCredentialsState(installed: true, mode: "off")),
+            ["fallback"])
     }
 }

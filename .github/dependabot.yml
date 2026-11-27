@@ -95,13 +95,12 @@ updates:
           - "*"
     open-pull-requests-limit: 5
 
-  # Brain Swift packages plus brain/SymBrain.xcodeproj ("/brain": project.pbxproj
-  # and Package.resolved). Dependabot never edits project.yml, so a CoreKit bump
-  # must also update its exactVersion (brain/scripts/check-corekit-pins.sh
-  # enforces it).
+  # Brain's Swift module packages. SymBrainCore is built by the root
+  # SymDesk.xcodeproj since A5a-2. Dependabot never edits project.yml, so a
+  # CoreKit bump must also update its exactVersion
+  # (brain/scripts/check-corekit-pins.sh enforces it).
   - package-ecosystem: "swift"
     directories:
-      - "/brain"
       - "/brain/operate"
       - "/brain/scope"
     schedule:

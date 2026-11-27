@@ -1,7 +1,8 @@
 # One app: parity list (Abgleichliste)
 
 Every feature of the Brain macOS and iOS apps, its new place in the Desktop apps, and its status. Source detail is in
-`inventory.md`; the target structure is in `navigation.md`. Section 5 tracks which rows are implemented (updated in A2.4).
+`inventory.md`; the target structure is in `navigation.md`. Section 5 tracks which rows are implemented (updated in
+A5a-2, when the standalone Brain apps retired).
 Status values:
 
 - **keep** — moves as is (the page or code is reused; copy adapted only for the new product name).
@@ -34,15 +35,15 @@ the proposal is to keep the function (the proposal is stated in the row). Sectio
 | M16 | Memory: Rules, Queries (query log), Health (doctor) (`MemoryPage.swift:14-23`) | Agents ▸ Memory sections | keep | |
 | M17 | Skills: Library, Installs with sync preview and confirmed sync, Log, Health (`SkillsPage.swift:14-208`) | Agents ▸ Skills | keep | |
 | M18 | Activity: audit log table with server and profile filters (`ActivityPage.swift`) | Agents ▸ Activity | keep | |
-| M19 | Credentials: availability states, install hint for `symvault` (`CredentialsPage.swift:93-111`) | Credentials area | keep | |
-| M20 | Credentials: unlock with passphrase over stdin and session length, Lock Vault (`:139-183`, `VaultClient.swift:119-143`) | Credentials area | keep | |
-| M21 | Credentials: Entries table, search, detail column, context menu Copy Path / Delete (`CredentialEntries.swift`) | Credentials area ▸ Entries | keep | |
-| M22 | Credentials: create (with password generator, type, auto-rotate), edit, delete with verification (`CredentialSheets.swift`, `VaultClient.swift:165-279`) | Credentials area ▸ Entries | change: edit must not prefill secrets from a revealed read (see M24) | |
-| M23 | Credentials: masked fields, per-field Show and Hide, 30 s auto-hide (`CredentialEntries.swift:140-173`, `ModuleViewModels.swift:823-847`) | Credentials area ▸ Entries | **change**: every reveal needs a per-operation approval by `symvault` (contract section 10 condition: the Desktop app renders untrusted content) | **LOSS** until symvault ships the approval contract; proposal: keep the function behind the approval, and until then keep reveal available in the existing Vault app (it stays supported until the section 3 gate passes) |
-| M24 | Credentials: copy of a revealed field and of a TOTP code with concealed 30 s clipboard (`ModuleViewModels.swift:898-921,1100-1166`) | Credentials area ▸ Entries | **change**: same approval gate as M23 | **LOSS** until approvals exist; same proposal |
-| M25 | Credentials: TOTP code display with countdown (`CredentialEntries.swift:84-95`) | Credentials area ▸ Entries | **change**: approval gate | **LOSS** until approvals exist; same proposal |
-| M26 | Credentials: Requests (pending agent approvals) with explicit review step and Allow Read / Allow Write / Deny (`CredentialRequests.swift:11-90`, `VaultClient.swift:301-312`) | Credentials area ▸ Requests | keep (human privilege lives only in this GUI path, never in an agent profile) | |
-| M27 | Credentials: Import (choose files, preview, stage for review, mark reviewed, import reviewed batch) (`CredentialRequests.swift:100-200`, `VaultClient.swift:421-454`) | Credentials area ▸ Import | keep | |
+| M19 | Credentials: availability states, install hint for `symvault` (`CredentialsPage.swift:93-111`) | Credentials area ▸ `Sources/SymDeskApp/Credentials/CredentialsPage.swift` | keep | |
+| M20 | Credentials: unlock with passphrase over stdin and session length, Lock Vault (`:139-183`, `VaultClient.swift:119-143`) | Credentials area ▸ `Sources/SymDeskApp/Credentials/CredentialsPage.swift` + `Sources/SymBrainCore/VaultClient.swift` | keep | |
+| M21 | Credentials: Entries table, search, detail column, context menu Copy Path / Delete (`CredentialEntries.swift`) | Credentials area ▸ Entries (`Sources/SymDeskApp/Credentials/CredentialEntries.swift`) | keep | |
+| M22 | Credentials: create (with password generator, type, auto-rotate), edit, delete with verification (`CredentialSheets.swift`, `VaultClient.swift:165-279`) | Credentials area ▸ Entries (`Sources/SymDeskApp/Credentials/CredentialEditor.swift`, `Sources/SymBrainCore/VaultCredentialEditing.swift`) | change: edit starts with an empty metadata-only draft | |
+| M23 | Credentials: masked fields, per-field Show and Hide, 30 s auto-hide (`CredentialEntries.swift:140-173`, `ModuleViewModels.swift:823-847`) | Credentials area ▸ Entries (`Sources/SymDeskApp/Credentials/CredentialValues.swift`, `Sources/SymBrainCore/VaultBoundValueRunner.swift`, `VaultValueVisibility.swift`) | **change**: each reveal is approved by the pinned `symvault` and auto-hides after 30 s; no unapproved `get` in the Desktop app | |
+| M24 | Credentials: copy of a revealed field and of a TOTP code with concealed 30 s clipboard (`ModuleViewModels.swift:898-921,1100-1166`) | Credentials area ▸ Entries + app entry startup recovery (`Sources/SymDeskApp/SymDeskApp.swift`); `Sources/SymBrainCore/VaultRequestBudget.swift` | **change**: `symvault` owns the concealed clipboard; the app writes no pasteboard and settles only its exact receipt/token | |
+| M25 | Credentials: TOTP code display with countdown (`CredentialEntries.swift:84-95`) | Credentials area ▸ Entries (`Sources/SymDeskApp/Credentials/CredentialValues.swift`, `Sources/SymBrainCore/VaultValueVisibility.swift`) | **change**: one approved code per operation, earlier CLI deadline; no second code request | |
+| M26 | Credentials: Requests (pending agent approvals) with explicit review step and Allow Read / Allow Write / Deny (`CredentialRequests.swift:11-90`, `VaultClient.swift:301-312`) | Credentials area ▸ Requests (`Sources/SymDeskApp/Credentials/CredentialRequests.swift`) | keep (human privilege lives only in this GUI path, never in an agent profile) | |
+| M27 | Credentials: Import (choose files, preview, stage for review, mark reviewed, import reviewed batch) (`CredentialRequests.swift:100-200`, `VaultClient.swift:421-454`) | Credentials area ▸ Import (`Sources/SymDeskApp/Credentials/CredentialRequests.swift`) | keep | |
 | M28 | Credentials: vault initialization, backup/export, recovery, grants | **not in the Brain page**; `VaultClient.swift` has no such command | n/a (inventory item for the section 3 retirement gate, A4) | not a loss of the Brain app; a gap for retiring the Vault app |
 | M29 | Settings: appearance picker, key `symbrain_appearance` (`SettingsView.swift:31-36`) | Desktop's existing picker, key `symdesk.appearance` | merge (value migrated once only if Desktop's key is unset) | |
 | M30 | Settings: CLI status, CLI path override, Use Auto-Detect, Apply Path (`:54-84`) | Settings ▸ Agents ▸ Connection | keep; key `brain.binaryPathOverride` (migrated) | |
@@ -70,17 +71,17 @@ the proposal is to keep the function (the proposal is stated in the row). Sectio
 | I3 | Setup: six steps with copy buttons (`:114-173`) | same screen, section "Set Up on Your Mac" | keep | |
 | I4 | Three-tab shell with topography on Overview (`:34-48`) | Desktop iOS tab bar (five tabs, unchanged) | drop (no new tab; a sixth collapses into "More") | |
 | I5 | Standalone iOS app `com.symaira.brain.mobile` (App Store / TestFlight listing) | none; closes brain#409 as obsolete (coordinator's statement; I could not verify the issue text offline) | drop | **LOSS** only of a separate listing; the three screens survive. Retiring the listing is a maintainer decision |
-| I6 | iOS 17 deployment (`brain/project.yml:119`) | iOS 18 (`project.yml:198`) | change | **LOSS** for iOS 17 devices; proposal: accept (informational app only), note in release notes |
+| I6 | iOS 17 deployment (`brain/project.yml:119`) | iOS 18 (`project.yml:198`) | change | **LOSS** for iOS 17 devices of the standalone app; accepted (informational content now in Desktop), note in release notes |
 
 ## 3. Potential function losses (decisions for Daniel)
 
-1. **M23, M24, M25** — reveal, copy and TOTP of credentials lose their app-local flow and require a per-operation approval by `symvault`.
-   Recommended: keep the function; gate it on a symvault-side approval contract (D2). Until it exists the Desktop Credentials area is
-   metadata-only for those operations and the existing Vault app remains the reveal path (contract section 3: it stays supported).
+1. **M23, M24, M25** — resolved in D1–D8 and carried into Desktop in A5a-2: reveal, copy and TOTP require a per-operation
+   approval by the pinned `symvault`; the app never reads or writes a secret value itself. The copy-recovery warning at
+   launch moved to the Desktop app entry. No function loss remains for these rows.
 2. **M6** — Build From Source for Operate and Scope. Recommended: keep until a release that bundles the modules is published and verified.
 3. **M31** — in-app update for Brain users. Recommended: keep, retarget to the Desktop release stream.
 4. **M34** — second window (⇧⌘N). Recommended: keep if the d3b1 lifecycle allows; minor.
-5. **M40, M42** — Brain without a vault or `symdesk` core. Recommended: relax the Desktop startup gate so Agents and Credentials work without them (D3).
+5. **M40, M42** — resolved in A2.2/A5a-2: Agents and Credentials work without a vault or `symdesk` core (D3).
 6. **M41, I6** — macOS 14 and iOS 17 support end for the GUI. Recommended: accept and announce.
 7. **I5** — the separate Brain iOS listing ends. Recommended: accept; the content moves into Desktop Settings.
 
@@ -88,12 +89,13 @@ the proposal is to keep the function (the proposal is stated in the row). Sectio
 
 macOS: 44 rows: keep 26, merge 5, change 7, drop 5, n/a 1 (M28, the vault gap list for A4).
 iOS: 6 rows: keep 3, change 1, drop 2.
-Rows marked LOSS: M6, M23, M24, M25, M31, M34, M40, M41, M42, I5, I6 (11 rows, seven decisions in section 3).
+Rows marked LOSS after A5a-2: M6, M31, M34, M40, M41, I5, I6 (7 rows). M23, M24, M25, M42 are implemented and no longer a loss; the remaining rows are release/acceptance decisions in section 3.
 
-## 5. Implementation status (macOS rows; updated in package A2.5)
+## 5. Implementation status (macOS rows; updated in A5a-2)
 
 "Done" means the function exists in the Desktop app at the stated place and has tests; the disposition columns above do
-not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling the moved files in place until A5.
+not change. Files are under `Sources/SymDeskApp/`, `Sources/SymBrainCore/` and `Tests/SymBrainCoreTests/`. Since A5a-2
+there is no Brain app target: every row's Desktop location is the only implementation.
 
 | # | Status | Where / note |
 | --- | --- | --- |
@@ -114,10 +116,10 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 | M15, M16 | done (A2.3) | `Agents/Pages/Memory/` (moved); a failed list load now shows the error with Retry instead of "No Memories" |
 | M17 | done (A2.3) | `Agents/Pages/Skills/` (moved); same error rule for the library |
 | M18 | done (A2.3) | `Agents/Pages/Activity/` (moved); works without the CLI |
-| M19–M28 | open (A4) | Credentials stays in the Brain app |
+| M19–M28 | done (A5a-2) | Credentials moved with `git mv` from `brain/Sources/SymBrainApp/Pages/Credentials` to `Sources/SymDeskApp/Credentials`; it is the single page of the new Credentials area (`Shell/CredentialsAreaState.swift`, `Shell/CredentialsAreaViews.swift`, `ContentView.swift`, `SymDeskApp.swift`). Visibility follows `credentials.areaMode` with a file-only pinned `symvault` check and an always-available Show Credentials Area control in Settings ▸ General (so the install hint is reachable when symvault is absent). Tests: `CredentialsAreaShellTests` plus the D1–D8 cases in `Tests/SymBrainCoreTests` |
 | M29 | done (A2.5), migration done (A5a-1) | Desktop's existing appearance picker (Settings ▸ General, key `symdesk.appearance`) is the one picker; `BrainSettingsMigration` copies `symbrain_appearance` once, only when Desktop's key is unset |
 | M30 | done (A2.2, A2.5) | Settings ▸ Agents ▸ Connection (`Shell/AgentsSettingsPage.swift`); A2.3 fixed the captions and the `~user` message; A2.5 added the Version and JSON Schema rows (from `symbrain version --json`, `AppStatus.versionInfo`) and the non-blocking notice for a schema or release difference (`BrainCompatibility`) |
-| M31 | done (A2.5), retargeted | Settings ▸ General ▸ Updates (`Updates/DeskUpdatesAboutSections.swift`, `Updates/DeskUpdateModel.swift`): Check on Launch (default off, key `com.symaira.desktop.autoCheckEnabled`), Check for Updates, Skip This Version (`com.symaira.desktop.updateSkippedTag`), Install, progress, relaunch. Releases come from `danieljustus/symaira-desktop`; the installer is Desktop's `UpdateInstaller` on the release asset `SymDesk-<v>.zip`, not Brain's default `UpdateApplier`. Install is refused, with the reason, for a Homebrew-managed app (cask receipt or Homebrew path), a translocated copy, a copy that is not a release install, an unsigned running app, and a release without the ZIP. The new app must carry the running app's Team ID and chain to Apple's root. Brain's update code is no longer in `SymBrainCore`; the old Brain app keeps it in its own target (`brain/Sources/SymBrainApp/Settings/BrainUpdateViewModel.swift`) until A5 |
+| M31 | done (A2.5), retargeted | Settings ▸ General ▸ Updates (`Updates/DeskUpdatesAboutSections.swift`, `Updates/DeskUpdateModel.swift`): Check on Launch (default off, key `com.symaira.desktop.autoCheckEnabled`), Check for Updates, Skip This Version (`com.symaira.desktop.updateSkippedTag`), Install, progress, relaunch. Releases come from `danieljustus/symaira-desktop`; the installer is Desktop's `UpdateInstaller` on the release asset `SymDesk-<v>.zip`, not Brain's default `UpdateApplier`. Install is refused, with the reason, for a Homebrew-managed app (cask receipt or Homebrew path), a translocated copy, a copy that is not a release install, an unsigned running app, and a release without the ZIP. The new app must carry the running app's Team ID and chain to Apple's root. Brain's update code was removed with the Brain app target in A5a-2; `Sources/SymBrainCore` contains no `UpdateApplier`/`UpdateChecker` use. |
 | M32 | done (A2.5) | Settings ▸ General ▸ About: app version (build), `symdesk` and `symbrain` versions with JSON schema (each from `version --json`, each with an unavailable state; `symbrain` is not run while the Agents area is hidden) and the platform |
 | M33 | done (A2.2/A2.3) | Agents sidebar status line (`symdesk-agents-status`), one `AppStatus` for both apps; the version call is bounded and killable |
 | M34 | decided (A2.2) | no second window; ⇧⌘N is not added |
@@ -126,19 +128,20 @@ not change. Files are under `Sources/SymDeskApp/`; the Brain app keeps compiling
 | M37 | done (A2.2/A2.3) | `desk.area`, `desk.destination.agents` |
 | M38 | done (A2.2) | Desktop's 840 x 560 minimum |
 | M39 | done (A2.3) | area title "Agents" |
-| M40, M41 | open (A5 / release) | |
+| M40 | done (A5a-2), release decision remains | one app identity `com.symaira.desktop`; the Brain bundle id, cask and Dock icon are retired. The separate cask stub stays a maintainer decision. |
+| M41 | done (A5a-2), release note remains | the Desktop GUI requires macOS 15; announce that the standalone Brain GUI no longer supports Sonoma |
 | M42 | done (A2.2) | startup gate relaxed (D3) |
-| M43 | done (A2.1) | `SymBrainCoreTests` in the root project |
+| M43 | done (A2.1, moved A5a-2) | `Sources/SymBrainCore` and `Tests/SymBrainCoreTests` in the root project, built by schemes `SymBrainCore` and `SymBrainCoreContract` of `SymDesk.xcodeproj` |
 | M44 | done (A2.1) | not carried over |
 
 Every Brain page file that moved in A2.3 maps to a row above: `Pages/Overview` (M1–M5, M8–M10), `Pages/Memory` (M15, M16),
 `Pages/Skills` (M17), `Pages/Activity` (M18), `Modules` (M5–M7), `Shared` (all pages; `FlowLayout` is now `BadgeFlowLayout`,
 `CommandLineView` is now `CopyableCommandView`). A2.4 moved `Pages/Harnesses` (M11–M13) and `Pages/Profiles` (M14);
-`Pages/Credentials` (M19–M28) did not move.
+`Pages/Credentials` (M19–M28) moved to `Sources/SymDeskApp/Credentials` in A5a-2 and is hosted by the Credentials area.
 
-## 6. Implementation status (iOS rows; updated in package A3)
+## 6. Implementation status (iOS rows; updated in A5a-2)
 
-Files are under `Sources/SymDeskMobile/`. The standalone `SymBrainMobile` target and `brain/Sources/SymBrainMobile` are untouched until A5a.
+Files are under `Sources/SymDeskMobile/`. The standalone `SymBrainMobile` target and `brain/Sources/SymBrainMobile` were removed in A5a-2; this screen is the only iOS implementation.
 
 | # | Status | Where / note |
 | --- | --- | --- |
@@ -146,7 +149,8 @@ Files are under `Sources/SymDeskMobile/`. The standalone `SymBrainMobile` target
 | I2 | done (A3) | same screen, section "Symaira Tools" (`SymairaToolRegistry.active`, MCP badge); `SymairaToolKit` added to the `SymDeskMobile` target, CoreKit stays at exact 0.23.0 |
 | I3 | done (A3) | same screen, section "Set Up on Your Mac": six steps; each copy button has the accessibility label "Copy <step> Command" and a 44 pt tap area (`CopyCommandButton`; `SymairaIconButton` only taps on the glyph, see the CoreKit gap note in the A3 report) |
 | I4 | done (A3) | no new tab; the tab bar keeps Overview, Notes, Documents, Ask, Settings |
-| I5, I6 | open (A5a / release) | unchanged |
+| I5 | done (A5a-2), listing decision remains | `SymBrainMobile` and its TestFlight workflow are gone; the three screens live in Settings ▸ Agents |
+| I6 | accepted (A5a-2, release note) | iOS 18 floor of `SymDeskMobile`; the informational content is unchanged |
 
 The visibility rule (absent by default, shown only for the exact value `on`, hidden for `automatic`, `off` and any other value) is covered by `Tests/SymDeskMobileTests/MobileAgentsVisibilityTests.swift` against an isolated defaults suite.
 
@@ -156,3 +160,23 @@ The visibility rule (absent by default, shown only for the exact value `on`, hid
 | --- | --- | --- |
 | M12, M29, M30, M31 (settings) | done (A5a-1) | `Shell/BrainSettingsMigration.swift`, run from `main.swift` before the first scene; tests `BrainSettingsMigrationTests` (28). Copies `binaryPathOverride` (only an executable file, otherwise dropped and named in the notice), `syncDryRun` (only `true`), `symbrain_appearance` (Desktop wins) and `com.symaira.brain.autoCheckEnabled` into the Desktop keys; drops `updateSkippedTag`; `brain.destination` is not migrated. Copy never move, never overwrites a Desktop key, marker `brain.migration.v1` (delete it to run again), Brain domain only read. One-time non-blocking notice at the top of the main window (`BrainMigrationNoticeBanner`, key `brain.migration.notice`), also the Dry Run note. No Brain keys: marker only, no notice. |
 | Repo build of the old app | note | The old Brain app built from this repository since A2.4 stores Dry Run as `brain.syncDryRun` and the sync folder as `brain.syncProjectDirectory` in `com.symaira.brain`. The migration reads both Dry Run keys (any stored `false` wins) and never carries the sync folder (the released app had none). |
+
+## 7. A5a-2 app retirement: where every entry-point duty lives
+
+The standalone `SymBrain` and `SymBrainMobile` targets, `brain/SymBrain.xcodeproj` and `brain/project.yml` are removed.
+`Sources/SymBrainCore` and `Tests/SymBrainCoreTests` moved with `git mv` into the Desktop root and are built by the
+`SymBrainCore` and `SymBrainCoreContract` schemes of `SymDesk.xcodeproj`.
+
+| Brain duty before A5a-2 | Desktop home | Function |
+| --- | --- | --- |
+| `SymBrainApp.init`: `VaultPromptLifetime.installApplicationTerminationObserver()` | `Sources/SymDeskApp/SymDeskApp.swift` `init` | synchronous TERM/KILL/reap of owned credential children at quit; Desktop is now the only consumer, and `VaultPromptLifecycleTests` keeps the assertion for it |
+| `SymBrainApp`: `copyRecovery.recoverOnLaunch` + "Clipboard May Still Hold a Copied Value" notice | `Sources/SymDeskApp/SymDeskApp.swift` window `.task` + `.safeAreaInset` | exact-receipt/token settlement at launch; no unpinned clipboard clear |
+| `SymBrainApp`: `ClientHolder` rebuilt on `binaryPathOverride` change | `Sources/SymDeskApp/Shell/BrainConnection.swift` (`apply(binaryPath:)`, `generation`) | the same validated override, bundle-first lookup, one client per generation |
+| `SymBrainApp`: `AppStatus` probe | `Sources/SymDeskApp/Shell/AppStatus.swift`, `BrainConnection.status`, `AgentsProbe` | bounded, killable `symbrain version --json` status and detection |
+| `SymBrainApp`: `checkForUpdatesOnLaunch()` against `symaira-brain` | `Sources/SymDeskApp/Updates/DeskUpdateModel.swift` | check/skip/install against `symaira-desktop` with the stronger installer |
+| `SymBrainApp`: appearance apply and `symbrain_appearance` | `SymDeskApp.swift` + `BrainSettingsMigration` to `symdesk.appearance` | one picker, migrated once |
+| `SymBrainApp`: `WindowGroup`, settings scene, `SymairaCommands`, `PageCommands` | `SymDeskApp.swift`, `ContentView.swift`, `Shell/AreaCommands.swift`, `UI/DeskSettingsView.swift` | one app window, native Settings, merged command group |
+| `SymBrainApp/Pages/Credentials` (five files) | `Sources/SymDeskApp/Credentials/` + `Shell/CredentialsAreaState.swift` / `CredentialsAreaViews.swift` | the Credentials area's single page, visible when the pinned `symvault` is found or `credentials.areaMode == on` |
+| `Settings/SettingsView.swift`, `Settings/BrainUpdateViewModel.swift`, `Shell/{BrainWorkspace,Destination,FocusedActions}.swift` | `UI/DeskSettingsView.swift`, `Updates/`, `ContentView.swift`, `Shell/DeskArea.swift`, `Shell/AreaSwitcher.swift` | settings tabs, updates, shell, destinations and commands (rows M29–M39) |
+| `SymBrainMobileApp.swift` system tint + `MobileRootView.swift` three screens | `Sources/SymDeskMobile/SymDeskMobileApp.swift`, `MobileAgentsView.swift` | the same static content in Settings ▸ Agents (rows I1–I3) |
+| `gui` CI job building both apps | `.github/workflows/brain-ci.yml` job `Brain Core (Desktop)` | builds/tests `SymBrainCore` and the contract scheme through `SymDesk.xcodeproj`; required-check rename proposed in `r2a/ruleset-proposal-a5a2.json` |

@@ -80,6 +80,10 @@ private struct GeneralSettingsPage: View {
     }
     @AppStorage(DeskPreferenceKey.appearance) private var appearance: SymairaAppearance = .system
     @AppStorage(MeetPreferenceKey.menuBarEnabled) private var menuBarEnabled = false
+    /// General is always present, so users without a vault service can still
+    /// turn the Credentials area on and read its install hint (parity M19).
+    @AppStorage(CredentialsPreferenceKey.areaMode) private var credentialsMode: CredentialsAreaMode = .automatic
+    @ObservedObject private var credentials = CredentialsAreaState.shared
 
     var body: some View {
         ScrollView {
@@ -108,6 +112,20 @@ private struct GeneralSettingsPage: View {
                     }
                 }
                 DictationSettingsSection()
+                SymairaFormSection("Credentials", footer: "The credential service is separate from the document vault. With Automatic the area appears when the pinned symvault binary is found.") {
+                    SymairaFormRow(
+                        "Show Credentials Area",
+                        description: credentials.detected
+                            ? "Vault service found."
+                            : "Vault service not found. Choose Always Show to see the install hint."
+                    ) {
+                        SymairaSegmentedControl(
+                            "Show Credentials Area", selection: $credentialsMode,
+                            options: CredentialsAreaMode.allCases.map { (value: $0, label: $0.title) }
+                        )
+                        .frame(width: 300)
+                    }
+                }
                 SymairaFormSection("Vault") {
                     SymairaFormRow("Location", description: core.vaultPath ?? "No vault configured") {
                         Button("Reveal in Finder") {

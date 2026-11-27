@@ -96,11 +96,13 @@ final class AgentsAreaState: ObservableObject {
 
     /// The window's area decisions from the live visibility (see `AreaShell`).
     func shell(
-        storedArea: String?, wasVisible: Bool, vaultConfigured: Bool, coreReady: Bool
+        storedArea: String?, wasVisible: Bool, credentialsVisible: Bool = false,
+        vaultConfigured: Bool, coreReady: Bool
     ) -> AreaShell {
         AreaShell(
             agentsVisible: isVisible(
                 inside: storedArea == DeskArea.agents.rawValue, wasVisible: wasVisible),
+            credentialsVisible: credentialsVisible,
             storedArea: storedArea, vaultConfigured: vaultConfigured, coreReady: coreReady)
     }
 

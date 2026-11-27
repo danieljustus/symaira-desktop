@@ -59,6 +59,13 @@ expect "true true true" brain/.github/tests/test_make_gate.py
 expect "true true true" .github/workflows/brain-ci.yml
 expect "true true true" .github/workflows/brain-browse-daemon-native.yml
 
+# A5a-2: the Core sources and tests now live in the Desktop root. They run the
+# Core gui check but not the Brain Rust jobs.
+expect "false true false" Sources/SymBrainCore/VaultClient.swift
+expect "false true false" Tests/SymBrainCoreTests/VaultPromptLifecycleTests.swift
+expect "false true false" project.yml
+expect "false false false" Sources/SymDeskApp/SymDeskApp.swift
+
 # Native-only paths keep native jobs and skip the gui job.
 expect "true false true" brain/internal/x/x.go
 expect "true false true" brain/go.mod

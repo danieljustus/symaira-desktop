@@ -72,9 +72,9 @@ final class AreaShellTests: XCTestCase {
     // MARK: - Areas
 
     func testAreasAndTheirLabels() {
-        XCTAssertEqual(DeskArea.allCases.map(\.rawValue), ["workspace", "agents"])
-        XCTAssertEqual(DeskArea.allCases.map(\.title), ["Workspace", "Agents"])
-        XCTAssertEqual(DeskArea.allCases.map(\.icon), [.productDesk, .productBrain])
+        XCTAssertEqual(DeskArea.allCases.map(\.rawValue), ["workspace", "agents", "credentials"])
+        XCTAssertEqual(DeskArea.allCases.map(\.title), ["Workspace", "Agents", "Credentials"])
+        XCTAssertEqual(DeskArea.allCases.map(\.icon), [.productDesk, .productBrain, .productVault])
         XCTAssertEqual(DeskArea.storageKey, "desk.area")
     }
 
@@ -352,8 +352,9 @@ final class AreaShellTests: XCTestCase {
     func testEveryAreaButtonHasALabelAndAnIdentifier() {
         XCTAssertEqual(AreaSwitcher.accessibilityIdentifier(for: .workspace), "symdesk-area-workspace")
         XCTAssertEqual(AreaSwitcher.accessibilityIdentifier(for: .agents), "symdesk-area-agents")
+        XCTAssertEqual(AreaSwitcher.accessibilityIdentifier(for: .credentials), "symdesk-area-credentials")
         let labels = DeskArea.allCases.map(\.title)
-        XCTAssertEqual(labels, ["Workspace", "Agents"])
+        XCTAssertEqual(labels, ["Workspace", "Agents", "Credentials"])
         XCTAssertEqual(Set(labels).count, labels.count, "labels distinguish the buttons")
         for area in DeskArea.allCases {
             XCTAssertFalse(area.title.trimmingCharacters(in: .whitespaces).isEmpty)

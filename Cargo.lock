@@ -3115,6 +3115,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
+name = "symaira-cli"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "symaira-cutover",
+ "symbrain-cli",
+ "symdesk-cli",
+ "symroom-cli",
+]
+
+[[package]]
 name = "symaira-core-config"
 version = "0.0.0"
 source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.23.0#a5b0c631b97d4472f7ea4eb145f67468f366340e"

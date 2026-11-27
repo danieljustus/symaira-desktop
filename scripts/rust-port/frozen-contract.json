@@ -281,7 +281,7 @@
     }
   ],
   "replays": {
-    "cargo test -p symdesk-cli --bin symdesk cobra:: --locked": {
+    "cargo test -p symdesk-cli --lib cobra:: --locked": {
       "ignored": 0,
       "passed": 10
     },

@@ -455,7 +455,7 @@ where
             json!({
                 "capabilities": {"tools": {}},
                 "protocolVersion": PROTOCOL_VERSION,
-                "serverInfo": {"name": "symdesk", "version": config.version},
+                "serverInfo": {"name": crate::program().name(), "version": config.version},
             }),
         ),
         "ping" => send_result(output, mode, request.id.clone(), json!({})),

@@ -108,6 +108,24 @@ worker must also intercept `meeting import ...` (including `--help`) before
 `tests/cli_additions.rs` already exercises this insertion on the real
 `meeting` document with a synthetic entry.
 
+## The `symaira` layer (N2a)
+
+`assets/cli-additions.json` also has a `symaira` list: additions shown only by
+the unified `symaira` binary. `declared()` (the reviewed base list) is what the
+frozen `symdesk` test binary prints, so every Go replay stays byte-identical;
+`effective_for(true)` adds the unified entries and `help_cli` renders the
+recorded documents with the displayed program name substituted.
+
+Declared there: `agents` (root, new `Agent Commands` group, short text
+"Agent context and tools: profiles, skills, memory, harnesses, guard and the
+MCP gateway (formerly symbrain)"). `new_group: true` is the only case where
+`insert` may create a heading: the group goes immediately before Cobra's
+`Additional Commands:` list. Every other addition with an unknown group is
+still rejected (`tests/cli_additions.rs`). `symaira agents <command> --help`
+answers from Brain's own CLI; no Brain help text is copied into the
+recording. `symaira --help` is the recorded root document with `symdesk`
+replaced by `symaira` and exactly this one extra group.
+
 ## Deliberately not supported
 
 - Editing, replacing, renaming, hiding or reordering a recorded command, flag

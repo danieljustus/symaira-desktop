@@ -100,7 +100,8 @@ fn execute(tree: &Tree, found: find::Found, original: &[OsString]) -> Front {
         }
         if command == tree.root && parsed.bool_value("version") {
             return Front::Exit(crate::write_stdout(format!(
-                "symdesk version {}\n",
+                "{} version {}\n",
+                crate::program().name(),
                 crate::VERSION
             )));
         }

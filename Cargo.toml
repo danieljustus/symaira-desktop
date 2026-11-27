@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/symdesk-cli", "crates/symdesk-core", "crates/symdesk-index", "crates/symdesk-vault", "crates/symdesk-protocol", "crates/symroom-cli", "crates/symroom-core", "crates/symdesk-render", "crates/symdesk-contacts", "crates/symdesk-ingest", "crates/symdesk-service", "crates/symdesk-storage", "brain/rust/*"]
+members = ["crates/symaira-cli", "crates/symdesk-cli", "crates/symdesk-core", "crates/symdesk-index", "crates/symdesk-vault", "crates/symdesk-protocol", "crates/symroom-cli", "crates/symroom-core", "crates/symdesk-render", "crates/symdesk-contacts", "crates/symdesk-ingest", "crates/symdesk-service", "crates/symdesk-storage", "brain/rust/*"]
 resolver = "3"
 # One workspace for Desktop and Brain (docs/one-core/plan.md P6). brain/browse
 # keeps its own workspace (pinned worker dependencies, panic = "abort") and the

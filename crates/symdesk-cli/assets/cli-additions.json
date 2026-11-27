@@ -131,6 +131,19 @@
       }
     }
   ],
+  "symaira": [
+    {
+      "parent": "",
+      "name": "agents",
+      "group": "Agent Commands",
+      "short": "Agent context and tools: profiles, skills, memory, harnesses, guard and the MCP gateway (formerly symbrain)",
+      "new_group": true,
+      "help": {
+        "source": "text",
+        "text": "Agent context and tools: profiles, skills, memory, harnesses, guard and the MCP gateway (formerly symbrain)\n\nUsage:\n  agents <command> [flags]\n\nThe agent layer was the former `symbrain` program. Every command it had is available unchanged under this prefix, for example `agents mcp --profile <name>` for the MCP gateway, `agents memory` for the memory library and `agents vault` for credential-service administration. `help agents <command>` prints the command's own help.\n\nUse \"agents <command> --help\" for more information about a command.\n"
+      }
+    }
+  ],
   "flags": [
     {
       "parent": "serve",

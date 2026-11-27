@@ -4,15 +4,15 @@
 The archive contract is the one GoReleaser shipped up to v0.12.2, read back
 from the published assets: one flat `.tar.gz` per target named
 `symaira-desktop_<version>_<os>_<arch>.tar.gz` with exactly the members
-LICENSE, README.md, VAULT.md (0644), symdesk (0755) and symroom, a symlink to
-symdesk (the project journal is linked into symdesk; `symdesk` answers as
-`symroom` when invoked under that name), plus a `checksums.txt` of
-`<sha256>  <name>` lines sorted by name, and the Homebrew formula `symdesk`
-that installs symdesk and the symroom link. Product contract revision 8: no
-separately shipped module binary inside a product.
+LICENSE, README.md, VAULT.md (0644), symaira (0755), and the symlinks symdesk,
+symbrain and symroom, all pointing to symaira (N2a: aliases print one stderr
+deprecation line), plus a `checksums.txt` of `<sha256>  <name>` lines sorted by
+name, and the Homebrew formula `symdesk` that installs symaira and the three
+links. Product contract revision 8: no separately shipped module binary inside
+a product.
 
 Subcommands:
-  archive   build one archive from the symdesk release binary
+  archive   build one archive from the symaira release binary
   verify    check an archive against the member contract (and run `version`)
   checksums write checksums.txt for every archive in a directory
   formula   render Formula/symdesk.rb from checksums.txt
@@ -44,9 +44,10 @@ from pathlib import Path
 
 PROJECT = "symaira-desktop"
 DOCS = ("LICENSE", "README.md", "VAULT.md")
-BINARIES = ("symdesk",)
+BINARIES = ("symaira",)
 # Archive members that are symlinks to a sibling binary: name -> target.
-LINKS = {"symroom": "symdesk"}
+# v0.17.0 keeps the old names as hidden aliases; removal is v0.18.0 (N2a).
+LINKS = {"symdesk": "symaira", "symbrain": "symaira", "symroom": "symaira"}
 # Platform scope 2026-10-29 (#1364): macOS arm64 plus Linux amd64/arm64.
 TARGETS = {
     ("darwin", "arm64"): "aarch64-apple-darwin",
@@ -146,7 +147,10 @@ def verify_archive(path: Path, version: str, run: bool) -> list[str]:
                     tar.extractall(tmp)  # noqa: S202 - members validated above
                 for name in BINARIES + tuple(LINKS):
                     out = subprocess.run([os.path.join(tmp, name), "version"], capture_output=True, text=True, timeout=60)
-                    got = out.stdout.strip()
+                    # Only the first line names the program; `symbrain version`
+                    # adds toolchain and platform lines after it.
+                    lines = out.stdout.strip().splitlines()
+                    got = lines[0].strip() if lines else ""
                     if out.returncode != 0 or got != f"{name} {version}":
                         errors.append(f"{stem}: `{name} version` -> exit {out.returncode} {got!r}, want '{name} {version}'")
     return errors
@@ -276,8 +280,10 @@ def render_formula(version: str, checksums: Path) -> str:
         return (f'      url "{REPO_URL}/releases/download/v{version}/{name}"\n'
                 f'      sha256 "{sums[name]}"\n'
                 "      define_method(:install) do\n"
-                '        bin.install "symdesk"\n'
-                '        bin.install_symlink "symdesk" => "symroom"\n'
+                '        bin.install "symaira"\n'
+                '        bin.install_symlink "symaira" => "symdesk"\n'
+                '        bin.install_symlink "symaira" => "symbrain"\n'
+                '        bin.install_symlink "symaira" => "symroom"\n'
                 "      end\n")
 
     return ("# typed: false\n"
@@ -298,8 +304,10 @@ def render_formula(version: str, checksums: Path) -> str:
             "  end\n\n"
             '  conflicts_with "danieljustus/tap/symroom", because: "both install the symroom binary"\n\n'
             "  test do\n"
-            '    assert_equal "symdesk #{version}", shell_output("#{bin}/symdesk version").strip\n'
-            '    assert_equal "symroom #{version}", shell_output("#{bin}/symroom version").strip\n'
+            '    assert_equal "symaira #{version}", shell_output("#{bin}/symaira version").lines.first.strip\n'
+            '    assert_equal "symdesk #{version}", shell_output("#{bin}/symdesk version").lines.first.strip\n'
+            '    assert_equal "symbrain #{version}", shell_output("#{bin}/symbrain version").lines.first.strip\n'
+            '    assert_equal "symroom #{version}", shell_output("#{bin}/symroom version").lines.first.strip\n'
             "  end\n"
             "end\n")
 
@@ -311,7 +319,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--version", required=True)
     a.add_argument("--os", required=True, choices=sorted({t[0] for t in TARGETS}))
     a.add_argument("--arch", required=True, choices=sorted({t[1] for t in TARGETS}))
-    a.add_argument("--symdesk", required=True, type=Path)
+    a.add_argument("--symaira", required=True, type=Path)
+    a.add_argument("--symdesk", type=Path, help="accepted for build-script compatibility; not archived")
     a.add_argument("--out", required=True, type=Path)
     a.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     a.add_argument("--mtime", type=int, default=int(os.environ.get("SOURCE_DATE_EPOCH", "0")))
@@ -345,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "archive":
         path = build_archive(args.root, args.version, args.os, args.arch,
-                             {"symdesk": args.symdesk}, args.out, args.mtime)
+                             {"symaira": args.symaira}, args.out, args.mtime)
         print(path)
     elif args.cmd == "verify":
         errors = [e for p in args.archives for e in verify_archive(p, args.version, not args.no_run)]

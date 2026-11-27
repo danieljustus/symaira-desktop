@@ -147,6 +147,7 @@ fn add(parent: &str, name: &str, group: &str, short: &str) -> Addition {
         help: Help::Text {
             text: format!("{short}\n"),
         },
+        new_group: false,
     }
 }
 

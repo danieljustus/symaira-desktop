@@ -802,7 +802,7 @@ jobs:
         run: xcodebuild build -project SymDesk.xcodeproj -scheme SymDesk -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/SymDesk-macos-derived-data" -configuration Debug CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 
       - name: Verify compiled macOS AppIcon
-        run: bash scripts/check-app-icons.sh --bundle "$RUNNER_TEMP/SymDesk-macos-derived-data/Build/Products/Debug/SymDesk.app" --platform macOS
+        run: bash scripts/check-app-icons.sh --bundle "$RUNNER_TEMP/SymDesk-macos-derived-data/Build/Products/Debug/Symaira.app" --platform macOS
         
       - name: Run App and Core Tests
         run: xcodebuild test -project SymDesk.xcodeproj -scheme SymDesk -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/SymDesk-macos-derived-data" -configuration Debug CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
@@ -887,7 +887,7 @@ jobs:
         run: xcodebuild build -project SymDesk.xcodeproj -scheme SymDeskMobile -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/SymDesk-ios-derived-data" -configuration Debug CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 
       - name: Verify compiled iOS AppIcon
-        run: bash scripts/check-app-icons.sh --bundle "$RUNNER_TEMP/SymDesk-ios-derived-data/Build/Products/Debug-iphonesimulator/SymDesk.app" --platform iOS
+        run: bash scripts/check-app-icons.sh --bundle "$RUNNER_TEMP/SymDesk-ios-derived-data/Build/Products/Debug-iphonesimulator/Symaira.app" --platform iOS
 
       - name: Run SymDeskMobileTests
         run: xcodebuild test -project SymDesk.xcodeproj -scheme SymDeskMobile -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/SymDesk-ios-derived-data" -configuration Debug CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO

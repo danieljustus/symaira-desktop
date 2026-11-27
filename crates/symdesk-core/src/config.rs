@@ -77,8 +77,31 @@ fn is_configuration_environment_name(name: &str) -> bool {
             | "XDG_DATA_HOME"
             | "XDG_CONFIG_HOME"
             | "XDG_CACHE_HOME"
-            // All user-facing SYMDESK_*/SYMAIRA_* names come from the central
-            // allow-list below, so new aliases are detected automatically.
+            // Frozen `symdesk` contract: only these legacy names were treated
+            // as configuration; adding a name here changes exit codes.
+            | "SYMDESK_VAULT"
+            | "SYMDESK_INBOX"
+            | "SYMDESK_SIDECAR"
+            | "SYMDESK_REVIEW_THRESHOLD"
+            | "SYMDESK_LLM_PROVIDER"
+            | "SYMDESK_LLM_API_KEY"
+            | "SYMDESK_LLM_MODEL"
+            | "SYMDESK_OLLAMA_URL"
+            | "SYMDESK_RECIPE_RUNNER"
+            | "SYMDESK_HERMES_SESSION"
+            | "SYMDESK_LANG"
+            | "SYMDESK_MAX_TOKENS"
+            | "SYMDESK_HISTORY_MAX_PER_FILE"
+            | "SYMDESK_HISTORY_MAX_AGE_DAYS"
+            | "SYMDESK_HISTORY_CHECKPOINT_MAX_AGE_DAYS"
+            | "SYMDESK_TRASH_RETENTION_DAYS"
+            | "SYMDESK_RESULTS_MAX_AGE_DAYS"
+            | "SYMDESK_RESULTS_MAX_PER_TASK"
+            | "SYMDESK_AGENT_MAX_ITERATIONS"
+            | "SYMDESK_DATASET_EXPORT_MAX_SENSITIVITY"
+            | "SYMDESK_STORAGE_PATH_TEMPLATE"
+            // New names: derived from the central allow-list so no user-facing
+            // alias is missed (M3), without changing the frozen legacy set.
             | "SYMRELATE_CONFIG_HOME"
             | "SYMRELATE_DATA_HOME"
             | "SYMRELATE_CACHE_HOME"
@@ -94,11 +117,10 @@ fn is_configuration_environment_name(name: &str) -> bool {
             | "SYMINGEST_IMAP_POLL_INTERVAL"
             | "SYMINGEST_OLLAMA_BASE_URL"
             | "SYMINGEST_OLLAMA_MODEL"
-    ) || crate::env_alias::new_name(name).is_some()
-        || name
-            .strip_prefix("SYMAIRA_")
-            .and_then(|suffix| crate::env_alias::new_name(&format!("SYMDESK_{suffix}")))
-            .is_some()
+    ) || name
+        .strip_prefix("SYMAIRA_")
+        .and_then(|suffix| crate::env_alias::new_name(&format!("SYMDESK_{suffix}")))
+        .is_some()
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -1047,6 +1069,27 @@ mod environment_snapshot_tests {
                 Err(format!("environment variable {name} is not valid UTF-8"))
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod configuration_environment_name_tests {
+    use super::is_configuration_environment_name;
+
+    #[test]
+    fn new_names_come_from_the_allow_list_without_changing_the_frozen_legacy_set() {
+        for name in [
+            "SYMAIRA_SERVER_TOKEN",
+            "SYMAIRA_WORKER_TOKEN",
+            "SYMAIRA_ANTHROPIC_URL",
+        ] {
+            assert!(is_configuration_environment_name(name), "{name}");
+        }
+        // The frozen `symdesk` binary ignored non-UTF-8 values of these legacy
+        // names; adding them would change its exit code.
+        assert!(!is_configuration_environment_name("SYMDESK_SERVER_TOKEN"));
+        assert!(!is_configuration_environment_name("SYMDESK_WORKER_TOKEN"));
+        assert!(is_configuration_environment_name("SYMDESK_VAULT"));
     }
 }
 

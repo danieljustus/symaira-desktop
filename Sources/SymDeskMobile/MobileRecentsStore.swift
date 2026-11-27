@@ -9,7 +9,7 @@ import Foundation
 /// for share extension + widget (#327/#328 contract).
 enum MobileRecentsStore {
     /// Shared App Group container. `var` so tests can isolate the suite.
-    nonisolated(unsafe) static var suiteName = MobileAppGroupMigration.newGroupID
+    nonisolated(unsafe) static var suiteName = MobileAppGroup.groupID
     static let changedNotification = Notification.Name("symdesk.mobile.recents-changed")
     static let maxItems = 10
     private static let key = "symdesk.mobile.recently-opened.v1"

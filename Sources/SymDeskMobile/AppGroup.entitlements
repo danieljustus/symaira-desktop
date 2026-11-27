@@ -4,10 +4,17 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.symaira.ios</string>
-		<!-- One release of dual membership: the new app and its extensions
-		     keep reading the old shared container until data is copied. -->
+		<!-- Daniel 2026-11-27: the existing group only. The new group is not
+		     provisioned in the team; keeping this one preserves the share
+		     inbox, recents and intents without a dual-container copy. -->
 		<string>group.com.symaira.desktop.ios</string>
+	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<!-- The legacy access group is required to read the token written by
+		     com.symaira.desktop.ios. Signed-device verification is pending. -->
+		<string>$(AppIdentifierPrefix)com.symaira.desktop.ios</string>
+		<string>$(AppIdentifierPrefix)com.symaira.ios</string>
 	</array>
 </dict>
 </plist>

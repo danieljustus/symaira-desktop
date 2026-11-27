@@ -273,7 +273,7 @@ targets:
     platform: iOS
     sources:
       - Sources/SymDeskMobileShare
-      - Sources/SymDeskMobile/MobileAppGroupMigration.swift
+      - Sources/SymDeskMobile/MobileAppGroup.swift
     resources:
       - Sources/SymDeskMobileShare/PrivacyInfo.xcprivacy
     settings:
@@ -300,7 +300,7 @@ targets:
       # intents are the same types (one shared-container decision).
       - Sources/SymDeskMobile/MobileAppIntents.swift
       - Sources/SymDeskMobile/MobileRecentsStore.swift
-      - Sources/SymDeskMobile/MobileAppGroupMigration.swift
+      - Sources/SymDeskMobile/MobileAppGroup.swift
     resources:
       - Sources/SymDeskWidget/PrivacyInfo.xcprivacy
     settings:

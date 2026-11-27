@@ -8,12 +8,6 @@ struct SymDeskMobileApp: App {
     @StateObject private var vault = MobileVaultStore()
     @AppStorage("appearance") private var appearance: SymairaAppearance = .system
 
-    init() {
-        // One-time copy from the old App Group container, before any view
-        // reads recents, pending actions or the share inbox.
-        _ = MobileAppGroupMigration.migrateIfNeeded()
-    }
-
     var body: some Scene {
         WindowGroup {
             MobileRootView()

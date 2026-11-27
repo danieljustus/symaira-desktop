@@ -192,7 +192,7 @@ impl ServerConfig {
 /// Only protocol frames are written to stdout. Diagnostics and transport
 /// failures are returned to the caller so the CLI can write them to stderr.
 pub fn serve(vault: Option<String>, allow_write: bool) -> io::Result<()> {
-    let vault = vault.or_else(|| std::env::var("SYMDESK_VAULT").ok());
+    let vault = vault.or_else(|| symdesk_core::env_alias::var("SYMDESK_VAULT").ok());
     let reader = io::BufReader::new(io::stdin());
     #[cfg(unix)]
     let writer = {

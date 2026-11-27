@@ -7,7 +7,7 @@
 use std::{
     ffi::OsString,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -21,7 +21,25 @@ fn main() -> ExitCode {
         .and_then(|name| name.to_str())
         .unwrap_or_default();
 
-    match invoked_as {
+    // One binary, one layout: aliases use the new paths too. The frozen thin
+    // test binaries never enter this entrypoint and keep their old paths.
+    symdesk_core::namespace::set_unified();
+    symbrain_core::namespace::set_unified_layout();
+    // The gateway's MCP identity changes only for a direct `symaira agents`
+    // call; the `symbrain` alias keeps its recorded serverInfo name.
+    if invoked_as != "symbrain" {
+        symbrain_core::namespace::set_unified_identity();
+    }
+    notice_legacy_env();
+
+    let mut migration = needs_state(&args).then(start_layout_copy).flatten();
+    if let Some(copy) = &mut migration
+        && !copy.settle(symaira_cutover::START_GRACE)
+    {
+        return ExitCode::from(1);
+    }
+
+    let code = match invoked_as {
         "symdesk" => {
             notice("symdesk", "\"symaira\" (see symaira help)");
             document(Program::Symdesk, &args)
@@ -43,7 +61,92 @@ fn main() -> ExitCode {
                 document(Program::Symaira, &args)
             }
         }
+    };
+    if let Some(copy) = migration {
+        copy.finish(symaira_cutover::EXIT_GRACE);
     }
+    code
+}
+
+/// Commands that never read or write state must not trigger a copy.
+fn needs_state(args: &[OsString]) -> bool {
+    let words: Vec<_> = args.iter().skip(1).collect();
+    let informational = |word: Option<&&OsString>| {
+        word.is_some_and(|word| {
+            matches!(
+                word.to_string_lossy().as_ref(),
+                "help" | "--help" | "-h" | "version" | "--version" | "-V" | "completion"
+            )
+        })
+    };
+    if informational(words.first()) {
+        return false;
+    }
+    if words
+        .first()
+        .is_some_and(|word| word.as_os_str() == "agents")
+    {
+        return !informational(words.get(1));
+    }
+    true
+}
+
+/// Legacy roots are copied into the unified configuration/data locations once.
+/// Caches are derived and stay where they are.
+fn start_layout_copy() -> Option<symaira_cutover::migration::Migration> {
+    use symaira_cutover::migration::Pair;
+    let homes = symaira_cutover::Homes::from_env()?;
+    let pair = |label, from: PathBuf, to: PathBuf| Pair { label, from, to };
+    let pairs = vec![
+        pair(
+            "config",
+            homes.config.join("symdesk"),
+            homes.config.join("symaira"),
+        ),
+        pair(
+            "data",
+            homes.data.join("symdesk"),
+            homes.data.join("symaira"),
+        ),
+        pair(
+            "agents-config",
+            homes.config.join("symbrain"),
+            homes.config.join("symaira").join("agents"),
+        ),
+        pair(
+            "agents-data",
+            homes.data.join("symbrain"),
+            homes.data.join("symaira").join("agents"),
+        ),
+    ];
+    Some(symaira_cutover::migration::start(
+        "symaira-layout",
+        pairs,
+        homes.store(),
+    ))
+}
+
+/// One deprecation line per process for legacy user-facing variables. It goes
+/// to stderr, so MCP stdout remains a pure JSON-RPC stream.
+fn notice_legacy_env() {
+    let mut found: Vec<String> = std::env::vars_os()
+        .filter_map(|(name, _)| {
+            let name = name.to_str()?;
+            (symdesk_core::env_alias::needs_notice(name)
+                || symbrain_core::env_alias::needs_notice(name))
+            .then(|| name.to_owned())
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    if found.is_empty() {
+        return;
+    }
+    let _ = writeln!(
+        io::stderr(),
+        "symaira: legacy environment variables {} are deprecated; use SYMAIRA_* / SYMAIRA_AGENTS_* replacements (old names are read through v0.17.x).",
+        found.join(", ")
+    );
 }
 
 /// Exactly one stderr line for an alias invocation, never on stdout. MCP

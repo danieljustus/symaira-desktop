@@ -160,7 +160,7 @@ impl Gateway {
             && profile.server(symbrain_policy::SERVER_MEMORY).enabled
             && (!memory_tool_names.is_empty() || !activity_tool_names.is_empty())
         {
-            let path = std::env::var_os("SYMBRAIN_MEMORY_DB")
+            let path = symbrain_core::env_alias::var_os("SYMBRAIN_MEMORY_DB")
                 .map(std::path::PathBuf::from)
                 .or(memory_db)
                 .or_else(|| {
@@ -335,7 +335,7 @@ impl Gateway {
             "capabilities": { "tools": {} },
             "instructions": self.instructions(),
             "protocolVersion": symbrain_mcp::PROTOCOL_VERSION,
-            "serverInfo": { "name": "symbrain", "version": self.version },
+            "serverInfo": { "name": symbrain_core::namespace::server_name(), "version": self.version },
         })
     }
 }

@@ -272,7 +272,7 @@ fn apply_environment(modules: &mut [bool; 3]) -> Result<(), Vec<u8>> {
         let variable = format!("SYMBRAIN_{}", leaf.path.join("_").to_uppercase());
         // configkit uses `os.LookupEnv`: a present but empty value is converted
         // (and rejected for bool/int fields) rather than ignored.
-        let Some(value) = std::env::var_os(&variable) else {
+        let Some(value) = symbrain_core::env_alias::var_os(&variable) else {
             continue;
         };
         let bytes = os_bytes(&value);

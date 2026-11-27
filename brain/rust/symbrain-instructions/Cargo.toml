@@ -12,6 +12,7 @@ ambient-authority = "=0.0.2"
 cap-std = "=4.0.3"
 cap-fs-ext = "=4.0.3"
 libc.workspace = true
+symbrain-core.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "=1.1.6", features = ["fs"] }

@@ -33,7 +33,7 @@ const TEMPORARY_ATTEMPTS: usize = 16;
 /// Returns the sidecar open error, or the filesystem error of the metadata
 /// write.
 pub fn open_for_vault(vault_root: &Path) -> Result<Sidecar, SidecarError> {
-    let explicit = std::env::var("SYMDESK_SIDECAR")
+    let explicit = symdesk_core::env_alias::var("SYMDESK_SIDECAR")
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty());

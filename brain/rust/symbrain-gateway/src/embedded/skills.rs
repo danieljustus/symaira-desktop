@@ -32,9 +32,9 @@ pub(super) fn resolve_skills_dirs() -> (PathBuf, PathBuf, PathBuf) {
     let home = symbrain_core::xdg::home_dir().unwrap_or_else(|| PathBuf::from("."));
     let data_root = symbrain_skills::runner::skills_data_root()
         .unwrap_or_else(|_| home.join(".local").join("share").join("symskills"));
-    let library_dir = std::env::var_os("SYMBRAIN_SKILLS_LIBRARY_DIR")
+    let library_dir = symbrain_core::env_alias::var_os("SYMBRAIN_SKILLS_LIBRARY_DIR")
         .map_or_else(|| data_root.join("library"), PathBuf::from);
-    let base_dir = std::env::var_os("SYMBRAIN_SKILLS_BASE_DIR")
+    let base_dir = symbrain_core::env_alias::var_os("SYMBRAIN_SKILLS_BASE_DIR")
         .map_or_else(|| data_root.join("base"), PathBuf::from);
 
     (library_dir, base_dir, home)

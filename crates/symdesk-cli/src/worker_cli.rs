@@ -62,7 +62,7 @@ struct Config {
 }
 
 fn environment_or(key: &str, fallback: &str) -> String {
-    std::env::var(key)
+    symdesk_core::env_alias::var(key)
         .ok()
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| fallback.to_owned())

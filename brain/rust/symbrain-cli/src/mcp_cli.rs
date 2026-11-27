@@ -5,7 +5,6 @@
 //! Activity are served by the embedded gateway store.
 
 use std::collections::BTreeMap;
-use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -340,7 +339,7 @@ fn build_backends(
 ) {
     let vault = profile.server("vault");
     if vault.enabled && vault.mode != VAULT_MODE_OFF {
-        let override_path = env::var(VAULT_BINARY_ENV)
+        let override_path = symbrain_core::env_alias::var(VAULT_BINARY_ENV)
             .ok()
             .filter(|value| !value.is_empty())
             .or_else(configured_vault_path);
@@ -458,7 +457,7 @@ fn start_worker(
     managed: &mut Vec<Arc<ManagedServer>>,
     backends: &mut BTreeMap<String, Arc<dyn GatewayBackend>>,
 ) {
-    let override_path = env::var(worker.binary_env)
+    let override_path = symbrain_core::env_alias::var(worker.binary_env)
         .ok()
         .filter(|value| !value.is_empty())
         .or_else(|| configured_module_path(worker.alias));

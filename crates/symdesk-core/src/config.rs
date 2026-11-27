@@ -24,7 +24,7 @@ pub fn environment_snapshot() -> Result<BTreeMap<String, String>, String> {
 /// # Errors
 /// Rejects a non-Unicode value without exposing its bytes or defaulting it.
 pub fn environment_value(name: &str) -> Result<Option<String>, String> {
-    decode_environment_value(name, std::env::var_os(name))
+    decode_environment_value(name, crate::env_alias::var_os(name))
 }
 
 fn decode_environment_value(name: &str, value: Option<OsString>) -> Result<Option<String>, String> {
@@ -54,6 +54,9 @@ fn collect_environment(
             }
             Err(_) => {}
         }
+    }
+    if crate::namespace::unified() {
+        crate::env_alias::add_aliases(&mut environment);
     }
     Ok(environment)
 }
@@ -95,6 +98,16 @@ fn is_configuration_environment_name(name: &str) -> bool {
             | "SYMDESK_AGENT_MAX_ITERATIONS"
             | "SYMDESK_DATASET_EXPORT_MAX_SENSITIVITY"
             | "SYMDESK_STORAGE_PATH_TEMPLATE"
+            | "SYMAIRA_VAULT"
+            | "SYMAIRA_INBOX"
+            | "SYMAIRA_SIDECAR"
+            | "SYMAIRA_LLM_API_KEY"
+            | "SYMAIRA_OLLAMA_URL"
+            | "SYMAIRA_SERVER_TOKEN"
+            | "SYMAIRA_WORKER_TOKEN"
+            | "SYMAIRA_ANTHROPIC_URL"
+            | "SYMAIRA_OLLAMA_MODEL"
+            | "SYMAIRA_SERVER_LISTEN"
             | "SYMRELATE_CONFIG_HOME"
             | "SYMRELATE_DATA_HOME"
             | "SYMRELATE_CACHE_HOME"
@@ -603,12 +616,18 @@ pub fn resolve_cache_home(environment: &BTreeMap<String, String>) -> String {
 
 #[must_use]
 pub fn data_dir(environment: &BTreeMap<String, String>) -> String {
-    join(&resolve_data_home(environment), "symdesk")
+    join(
+        &resolve_data_home(environment),
+        crate::namespace::dir_name(),
+    )
 }
 
 #[must_use]
 pub fn config_dir(environment: &BTreeMap<String, String>) -> String {
-    join(&resolve_config_home(environment), "symdesk")
+    join(
+        &resolve_config_home(environment),
+        crate::namespace::dir_name(),
+    )
 }
 
 #[must_use]
@@ -629,7 +648,7 @@ pub struct ContactsPaths {
 pub fn contacts_paths(environment: &BTreeMap<String, String>) -> ContactsPaths {
     let primary_dir = store_join(
         &store_base(environment, "XDG_DATA_HOME", ".local/share"),
-        "symdesk",
+        crate::namespace::dir_name(),
     );
     let legacy_dir = store_join(
         &store_base(environment, "XDG_DATA_HOME", ".local/share"),
@@ -660,7 +679,7 @@ pub fn contacts_paths(environment: &BTreeMap<String, String>) -> ContactsPaths {
             || {
                 store_join(
                     &store_base(environment, "XDG_CONFIG_HOME", ".config"),
-                    "symdesk",
+                    crate::namespace::dir_name(),
                 )
             },
             str::to_owned,
@@ -708,7 +727,7 @@ pub fn ingest_data_path(
     };
     let name = clean.to_str().expect("cleaning UTF-8 preserves UTF-8");
     Ok(legacy_fallback(
-        store_join(&store_join(&base, "symdesk"), name),
+        store_join(&store_join(&base, crate::namespace::dir_name()), name),
         store_join(&store_join(&base, "symingest"), name),
     ))
 }
@@ -813,7 +832,7 @@ pub(crate) fn quote_artifact(value: &str) -> String {
 /// OS-native home selection and Go filepath.Clean normalization.
 #[must_use]
 pub fn global_path(environment: &BTreeMap<String, String>) -> String {
-    default_config_file("symdesk", environment)
+    default_config_file(crate::namespace::dir_name(), environment)
 }
 
 /// Go `configkit.DefaultPath(app_name)`: `$XDG_CONFIG_HOME/<app>/config.toml`

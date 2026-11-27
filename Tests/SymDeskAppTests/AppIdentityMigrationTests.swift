@@ -3,15 +3,18 @@ import XCTest
 @testable import SymDesk
 
 /// One-time defaults migration: fresh, old-only, both-exist, idempotent.
-/// Every suite is unique and removed in teardown; no real preference domain
-/// is touched.
+/// Every suite uses a unique throwaway domain; teardown removes its plist
+/// shell from the real Preferences directory and asserts it is gone.
 @MainActor
 final class AppIdentityMigrationTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName = ""
+    /// Throwaway CFPreferences domains used by a test; removed in teardown.
+    private var preferenceDomains: [String] = []
 
     override func setUp() {
         super.setUp()
+        preferenceDomains = []
         suiteName = "symaira.identity.tests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
@@ -19,6 +22,10 @@ final class AppIdentityMigrationTests: XCTestCase {
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
+        TestPreferenceCleanup.removePlist(domain: suiteName)
+        for domain in preferenceDomains {
+            TestPreferenceCleanup.removePlist(domain: domain)
+        }
         super.tearDown()
     }
 
@@ -89,6 +96,7 @@ final class AppIdentityMigrationTests: XCTestCase {
 
     func testCFPreferencesReaderReadsTheCurrentUsersThrowawayDomain() throws {
         let domain = "symaira.identity.cfprobe.\(UUID().uuidString)"
+        preferenceDomains.append(domain)
         let key = "symdesk.server.url.v1"
         let value = "https://cfprobe.example.test"
         CFPreferencesSetValue(key as CFString, value as CFPropertyList, domain as CFString,
@@ -110,6 +118,7 @@ final class AppIdentityMigrationTests: XCTestCase {
     func testRealCFPreferencesReaderCopiesAThrowawayUserDomainEndToEnd() {
         let domain = "symaira.identity.e2e.\(UUID().uuidString)"
         let suite = "symaira.identity.e2e.defaults.\(UUID().uuidString)"
+        preferenceDomains += [domain, suite]
         let defaults = UserDefaults(suiteName: suite)!
         let legacyKeys = [
             "symdesk.server.url.v1": "https://user-prefs.example.test",
@@ -126,11 +135,6 @@ final class AppIdentityMigrationTests: XCTestCase {
                                       kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
             }
             CFPreferencesAppSynchronize(domain as CFString)
-            let plist = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Preferences/\(domain).plist")
-            if FileManager.default.fileExists(atPath: plist.path) {
-                try? FileManager.default.removeItem(at: plist)
-            }
             defaults.removePersistentDomain(forName: suite)
         }
 
@@ -145,20 +149,27 @@ final class AppIdentityMigrationTests: XCTestCase {
         XCTAssertNotNil(AppIdentityMigration.pendingNotice(in: defaults))
     }
 
-    func testUnreadableDomainDoesNotSetTheMarkerAndRetriesNextLaunch() {
+    /// `CFPreferencesCopyKeyList` returns nil for a domain with no plist (a
+    /// fresh install). That is a definitive "nothing to copy", not a transient
+    /// read error: the marker must be set so a later old-app write cannot be
+    /// copied after the user has already started with the new app.
+    func testUnreadableDomainCountsAsNothingToCopyAndSetsTheMarker() {
         let reader = InMemoryLegacyDefaultsReader(
             domains: [AppIdentityMigration.legacyDomain: ["symdesk.appearance": "dark"]],
             unreadable: [AppIdentityMigration.legacyDomain])
 
-        let first = AppIdentityMigration.migrateIfNeeded(into: defaults, reader: reader)
+        let result = AppIdentityMigration.migrateIfNeeded(into: defaults, reader: reader)
 
-        XCTAssertTrue(first.domainUnavailable)
-        XCTAssertTrue(first.copied.isEmpty)
-        XCTAssertNil(defaults.object(forKey: AppIdentityMigration.markerKey))
-        let second = AppIdentityMigration.migrateIfNeeded(
+        XCTAssertTrue(result.domainUnavailable)
+        XCTAssertTrue(result.copied.isEmpty)
+        XCTAssertNil(AppIdentityMigration.pendingNotice(in: defaults))
+        XCTAssertNotNil(defaults.object(forKey: AppIdentityMigration.markerKey),
+                        "nil keys are a definitive empty domain on macOS")
+        XCTAssertTrue(AppIdentityMigration.migrateIfNeeded(
             into: defaults,
-            reader: InMemoryLegacyDefaultsReader(domains: [AppIdentityMigration.legacyDomain: ["symdesk.appearance": "dark"]]))
-        XCTAssertEqual(second.copied, ["symdesk.appearance"])
+            reader: InMemoryLegacyDefaultsReader(domains: [
+                AppIdentityMigration.legacyDomain: ["symdesk.appearance": "dark"],
+            ])).alreadyMigrated)
     }
 
     // MARK: - I1: identity must precede Brain and Dictation

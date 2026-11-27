@@ -8,6 +8,12 @@ struct SymDeskMobileApp: App {
     @StateObject private var vault = MobileVaultStore()
     @AppStorage("appearance") private var appearance: SymairaAppearance = .system
 
+    init() {
+        // Explicit process-level launch step. connection() stays read-only so
+        // a denied legacy keychain copy cannot re-prompt on every render.
+        _ = MobileServerConfig.migrateTokenIfNeeded()
+    }
+
     var body: some Scene {
         WindowGroup {
             MobileRootView()

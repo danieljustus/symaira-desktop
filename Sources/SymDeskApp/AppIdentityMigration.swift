@@ -6,8 +6,9 @@ import SymairaTheme
 /// it. The production reader uses `CFPreferences`, which on macOS reads the
 /// plist of the old bundle identifier even after this app has a new one.
 protocol LegacyDefaultsReading {
-    /// `nil` means the domain could not be read; an empty array means it was
-    /// readable but empty. Only a readable domain may burn the one-time marker.
+    /// `nil` means the domain has no readable keys (on macOS this includes a
+    /// domain with no plist at all). That is a definitive nothing-to-copy;
+    /// the one-time marker is set either way.
     func keys(in domain: String) -> [String]?
     func value(forKey key: String, domain: String) -> Any?
 }
@@ -58,8 +59,8 @@ enum AppIdentityMigration {
         var copied: [String] = []
         var keptExisting: [String] = []
         var skipped: [String] = []
-        /// The legacy domain was not readable. No marker is written in that
-        /// case, so a later launch with a readable domain still migrates.
+        /// No keys were available (including a missing domain). The marker is
+        /// written because there is definitively nothing to copy.
         var domainUnavailable = false
 
         var hasLegacyValues: Bool { !copied.isEmpty || !keptExisting.isEmpty }
@@ -95,9 +96,14 @@ enum AppIdentityMigration {
             result.alreadyMigrated = true
             return result
         }
+        // On macOS, CFPreferencesCopyKeyList returns nil for a domain with no
+        // plist at all (a fresh install). That is a definitive "nothing to
+        // copy", not a transient error: burn the marker so a later write by
+        // the old app cannot be copied into the already-running new one.
         guard let availableKeys = reader.keys(in: domain) else {
             result.domainUnavailable = true
             result.skipped.append(domain)
+            defaults.set(now, forKey: markerKey)
             return result
         }
         let keys = availableKeys.sorted()
@@ -132,7 +138,8 @@ enum AppIdentityMigration {
 }
 
 /// The notice left by the one-time defaults copy: what moved and what was
-/// already set. It is non-blocking and dismissed for good.
+/// already set. Non-blocking; a new fact on a later launch (such as a denied
+/// keychain prompt) reopens it after an earlier dismissal.
 @MainActor
 final class AppIdentityNoticeModel: ObservableObject {
     @Published private(set) var lines: [String]?

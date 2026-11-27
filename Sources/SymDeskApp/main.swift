@@ -49,6 +49,7 @@ FirstLaunchNotice.markLaunched(summary: FirstLaunchNotice.MigrationSummary(
     tokenKeptExisting: tokenMigration.keptExisting,
     tokenNeedsReentry: tokenMigration.needsReentry,
     tokenDenied: tokenMigration.denied,
+    tokenUpgradeEvidence: tokenMigration.hadUpgradeEvidence,
     tokenReentryHint: ServerTokenMigration.reentryHint))
 
 SymDeskApp.main()

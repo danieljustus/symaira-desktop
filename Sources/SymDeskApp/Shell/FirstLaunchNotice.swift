@@ -7,7 +7,7 @@ import SymairaTheme
 /// over unless that item really copied or was kept.
 enum FirstLaunchNotice {
     static let markerKey = "symaira.firstLaunch.notice.v1"
-    /// A `Bool`; once set the notice is not shown again.
+    /// A `Bool`; set by dismiss, cleared when a later launch has new evidence.
     static let dismissedKey = "symaira.firstLaunch.notice.dismissed"
     /// The per-item lines recorded at the launch that had migrations.
     static let linesKey = "symaira.firstLaunch.notice.lines"
@@ -25,6 +25,9 @@ enum FirstLaunchNotice {
         var tokenKeptExisting = false
         var tokenNeedsReentry = false
         var tokenDenied = false
+        /// True only when the failure happened after an old token/prompt was
+        /// found. A transient read error on a fresh install is not an upgrade.
+        var tokenUpgradeEvidence = false
         /// Passed in from the migration so the string stays in one place.
         var tokenReentryHint = ""
 
@@ -32,7 +35,8 @@ enum FirstLaunchNotice {
             !defaultsCopied.isEmpty || !defaultsKept.isEmpty
                 || !brainCopied.isEmpty || !brainKept.isEmpty
                 || !dictationCopied.isEmpty || !dictationKept.isEmpty
-                || tokenCopied || tokenKeptExisting || tokenNeedsReentry || tokenDenied
+                || tokenCopied || tokenKeptExisting
+                || ((tokenNeedsReentry || tokenDenied) && tokenUpgradeEvidence)
         }
     }
 
@@ -102,9 +106,13 @@ enum FirstLaunchNotice {
         let lines = Self.lines(for: summary)
         if summary.hasUpgradeEvidence {
             defaults.set(lines, forKey: linesKey)
-        } else {
-            defaults.removeObject(forKey: linesKey)
+            // New information on a later launch reopens a previously
+            // dismissed notice (N2). The dismissal is not permanent when a
+            // new denial arrives.
+            defaults.set(false, forKey: dismissedKey)
         }
+        // With no new evidence, leave an existing undismissed notice alone.
+        // A fresh install has no lines at all, so it still shows nothing.
     }
 
     static func dismiss(in defaults: UserDefaults = .standard) {

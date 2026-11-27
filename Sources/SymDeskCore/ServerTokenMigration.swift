@@ -18,6 +18,33 @@ public protocol ServerTokenStoring: Sendable {
     func deleteToken(service: String, account: String)
 }
 
+/// A process-lifetime guard for the launch-time token copy. It lives in the
+/// shared migration file so both macOS and iOS compile it. A failed or denied
+/// copy is never retried by `connection()`; a later process may try again.
+public final class ServerTokenMigrationOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var attempted = false
+
+    public init() {}
+
+    @discardableResult
+    public func attemptOnce(_ operation: () -> ServerTokenMigration.Result) -> ServerTokenMigration.Result? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !attempted else { return nil }
+        attempted = true
+        return operation()
+    }
+
+    #if DEBUG
+    public func resetForTesting() {
+        lock.lock()
+        defer { lock.unlock() }
+        attempted = false
+    }
+    #endif
+}
+
 /// The one product change that cannot be a rename in place: keychain items
 /// keep the service they were written under. The macOS item is copied from
 /// the old service into the new one after a one-time marker; the old item is
@@ -44,6 +71,11 @@ public enum ServerTokenMigration {
         public var denied = false
         /// A read or write failed for a reason other than "no item": retry.
         public var failed = false
+        /// The failure was found past the new-service read, i.e. an old token
+        /// or its keychain prompt was actually involved. A transient error on
+        /// a fresh install has no such evidence and must not show an upgrade
+        /// banner (M5).
+        public var hadUpgradeEvidence = false
 
         public init() {}
     }
@@ -97,6 +129,9 @@ public enum ServerTokenMigration {
             return result
         }
 
+        // Reaching this point means the new service was readable but had no
+        // token: any failure from here on involves the old, renamed item.
+        result.hadUpgradeEvidence = true
         let legacy: String?
         do {
             legacy = try store.readToken(service: legacyService, account: account)

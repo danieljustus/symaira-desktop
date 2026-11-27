@@ -18,6 +18,7 @@ final class FirstLaunchNoticeTests: XCTestCase {
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
+        TestPreferenceCleanup.removePlist(domain: suiteName)
         super.tearDown()
     }
 
@@ -75,5 +76,49 @@ final class FirstLaunchNoticeTests: XCTestCase {
         FirstLaunchNotice.dismiss(in: defaults)
         FirstLaunchNotice.dismiss(in: defaults)
         XCTAssertFalse(FirstLaunchNotice.shouldShow(in: defaults))
+    }
+
+    // MARK: - N2: a later denial must not stay hidden behind an old dismissal
+
+    func testLaterDenialReappearsAfterAnEarlierDismissal() {
+        FirstLaunchNotice.markLaunched(
+            in: defaults, summary: FirstLaunchNotice.MigrationSummary(defaultsCopied: ["old.key"]))
+        XCTAssertTrue(FirstLaunchNotice.shouldShow(in: defaults))
+        FirstLaunchNotice.dismiss(in: defaults)
+        XCTAssertFalse(FirstLaunchNotice.shouldShow(in: defaults))
+
+        FirstLaunchNotice.markLaunched(in: defaults, summary: FirstLaunchNotice.MigrationSummary(
+            tokenNeedsReentry: true, tokenDenied: true, tokenUpgradeEvidence: true))
+        XCTAssertTrue(FirstLaunchNotice.shouldShow(in: defaults),
+                      "a new denial is new information and reopens the notice")
+        XCTAssertTrue(FirstLaunchNotice.pendingLines(in: defaults)?.contains { $0.contains("dismissed") } == true)
+    }
+
+    func testUndismissedLinesSurviveALaterLaunchWithoutNewEvidence() {
+        FirstLaunchNotice.markLaunched(
+            in: defaults, summary: FirstLaunchNotice.MigrationSummary(defaultsCopied: ["old.key"]))
+        let first = FirstLaunchNotice.pendingLines(in: defaults)
+        XCTAssertNotNil(first)
+
+        FirstLaunchNotice.markLaunched(in: defaults)
+        XCTAssertEqual(FirstLaunchNotice.pendingLines(in: defaults), first,
+                       "an unread notice must not be erased by the next launch")
+        XCTAssertTrue(FirstLaunchNotice.shouldShow(in: defaults))
+    }
+
+    // MARK: - M5: a fresh install with a transient keychain error is not an upgrade
+
+    func testTransientKeychainReadOnAFreshInstallShowsNoUpgradeNotice() {
+        FirstLaunchNotice.markLaunched(in: defaults, summary: FirstLaunchNotice.MigrationSummary(
+            tokenNeedsReentry: true, tokenUpgradeEvidence: false))
+        XCTAssertNil(FirstLaunchNotice.pendingLines(in: defaults))
+        XCTAssertFalse(FirstLaunchNotice.shouldShow(in: defaults),
+                       "a locked keychain on a fresh install is not an upgrade")
+    }
+
+    func testDeniedLegacyTokenOnAnUpgradeStillShowsTheNotice() {
+        FirstLaunchNotice.markLaunched(in: defaults, summary: FirstLaunchNotice.MigrationSummary(
+            tokenNeedsReentry: true, tokenDenied: true, tokenUpgradeEvidence: true))
+        XCTAssertTrue(FirstLaunchNotice.shouldShow(in: defaults))
     }
 }

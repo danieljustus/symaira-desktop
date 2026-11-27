@@ -10,7 +10,7 @@ name: Release
 #     keyless cosign signature and certificate for every asset,
 #   - the Desktop app DMG and zip,
 #   - the Homebrew formulae symdesk and symbrain (plus the disabled symbrowse
-#     stub) in one tap commit and the symaira cask.
+#     stub) in one tap commit and the symaira-app cask.
 # Exactly one job (`release`) creates the GitHub release and uploads the CLI
 # assets; the app job only adds its DMG/zip to that release afterwards. The
 # cosign identity is bound to this file name (release.yml) in
@@ -979,8 +979,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p homebrew-tap/Casks
-          cat > homebrew-tap/Casks/symaira.rb <<EOF
-          cask "symaira" do
+          cat > homebrew-tap/Casks/symaira-app.rb <<EOF
+          cask "symaira-app" do
             version "${VERSION}"
             sha256 "${SHA256}"
 
@@ -1013,10 +1013,10 @@ jobs:
           cd homebrew-tap
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Casks/symaira.rb
+          git add Casks/symaira-app.rb
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
-          git commit -m "Bump symaira to v${VERSION}"
+          git commit -m "Bump symaira-app to v${VERSION}"
           git push

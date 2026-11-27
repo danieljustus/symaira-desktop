@@ -385,6 +385,13 @@ struct ServerConnectionSheet: View {
 	@State private var serverURL = ""
 	@State private var token = ""
 	let connect: (String, String) -> Void
+	/// The persisted keychain hint, read once when the sheet opens.
+	let reentryHint: String?
+
+	init(connect: @escaping (String, String) -> Void, defaults: UserDefaults = .standard) {
+		self.connect = connect
+		self.reentryHint = ServerConnectionConfig.tokenReentryHint(in: defaults)
+	}
 
 	var body: some View {
 		SymairaSheetScaffold(
@@ -396,6 +403,12 @@ struct ServerConnectionSheet: View {
 		) {
 			Text("Documents stay on your server. This Mac becomes a fast native frontend.")
 				.symairaText(.secondary)
+
+			if let hint = reentryHint {
+				Text(hint)
+					.symairaText(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+			}
 
 			SymairaFormSection {
 				SymairaFormRow("Server URL") {

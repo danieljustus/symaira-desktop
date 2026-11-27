@@ -26,4 +26,13 @@ final class MobileAppGroupIdentityTests: XCTestCase {
     func testShareInboxUsesTheExistingGroup() {
         XCTAssertEqual(MobileShareInbox.appGroupID, "group.com.symaira.desktop.ios")
     }
+
+    func testNewKeychainGroupComesFirstSoNewItemsUseIt() throws {
+        let plist = try String(contentsOf: try sourceRoot()
+            .appendingPathComponent("Sources/SymDeskMobile/AppGroup.entitlements"), encoding: .utf8)
+        let newGroup = try XCTUnwrap(plist.range(of: "$(AppIdentifierPrefix)com.symaira.ios</string>")?.lowerBound)
+        let legacyGroup = try XCTUnwrap(plist.range(of: "$(AppIdentifierPrefix)com.symaira.desktop.ios</string>")?.lowerBound)
+        XCTAssertLessThan(newGroup, legacyGroup,
+                          "the first keychain-access-group is the default for new items")
+    }
 }

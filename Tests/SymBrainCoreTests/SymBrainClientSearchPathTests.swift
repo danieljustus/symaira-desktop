@@ -52,6 +52,25 @@ struct SymBrainClientSearchPathTests {
         #expect(client.resolveBinary()?.path == stub.path)
     }
 
+    @Test func anExplicitOverrideMustStillBeAnExecutableFile() throws {
+        let folder = symBrainTestTemporaryDirectory()
+            .appendingPathComponent("override-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let stub = folder.appendingPathComponent("symaira")
+        try "#!/bin/sh\nexit 0\n".write(to: stub, atomically: true, encoding: .utf8)
+
+        let client = SymBrainClient(
+            userOverride: stub, searchPATH: "", extraDirectories: [], bundle: nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: stub.path)
+        #expect(client.resolveBinary() == nil, "a non-executable override is not a binary")
+        #expect(client.binarySearchDiagnostic.contains("not found"))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        #expect(client.resolveBinary()?.path == stub.path)
+        #expect(client.binarySearchDiagnostic.contains("found"))
+    }
+
     @Test func expandingTildeOnlyTouchesAHomePrefix() {
         #expect(SymBrainClient.expandingTilde("~", home: "/h") == "/h")
         #expect(SymBrainClient.expandingTilde("~/bin", home: "/h") == "/h/bin")

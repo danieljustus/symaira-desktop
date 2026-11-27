@@ -82,7 +82,12 @@ public struct SymBrainClient: Sendable {
     /// chosen path, not a discovery candidate). Otherwise `symaira` is
     /// preferred; the old `symbrain` binary stays a fallback for one release.
     public func resolveBinary() -> URL? {
-        if let userOverride = locator.userOverride { return userOverride }
+        if let userOverride = locator.userOverride {
+            // `locate` used to verify this; an explicit path is still a
+            // candidate, not a promise that the file is executable now.
+            return FileManager.default.isExecutableFile(atPath: userOverride.path)
+                ? userOverride : nil
+        }
         // Finder-launched apps have an empty PATH, so the Homebrew directories
         // are searched by the locator as well. Homebrew's prefix may be
         // group-writable, which is expected and why unverified hits are allowed.

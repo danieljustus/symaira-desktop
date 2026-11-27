@@ -65,16 +65,16 @@ final class DeskUpdatePolicyTests: XCTestCase {
         XCTAssertEqual(DeskUpdatePolicy.installAsset(in: Self.release()), .archive(URL(string: Self.zipURL)!))
     }
 
-    /// A v0.17.0 release may still carry the previous ZIP name; both names
-    /// stay installable while the artifact rename rolls out.
-    func testThePreviousArchiveNameIsAlsoAccepted() {
+    /// The pre-rename ZIP name belonged to a `com.symaira.desktop` build,
+    /// which the installer rejects on identity anyway. It is not accepted.
+    func testThePreviousArchiveNameIsRejected() {
         let legacyURL = Self.zipURL.replacingOccurrences(of: "Symaira-0.14.0.zip", with: "SymDesk-0.14.0.zip")
         let legacy = Self.release(assets: [
             Asset(name: "SymDesk-0.14.0.zip", browserDownloadURL: legacyURL, size: 20)
         ])
-        XCTAssertEqual(DeskUpdatePolicy.installAsset(in: legacy), .archive(URL(string: legacyURL)!))
+        XCTAssertEqual(DeskUpdatePolicy.installAsset(in: legacy), .missing)
         XCTAssertEqual(DeskUpdatePolicy.archiveNames(forTag: "v0.14.0"),
-                       ["Symaira-0.14.0.zip", "SymDesk-0.14.0.zip"])
+                       ["Symaira-0.14.0.zip"])
     }
 
     func testAReleaseWithOnlyTheDiskImageHasNoInstallableAsset() {

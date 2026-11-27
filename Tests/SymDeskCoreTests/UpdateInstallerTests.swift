@@ -17,6 +17,21 @@ final class UpdateInstallerTests: InstallerTestCase {
 
     // MARK: - Before anything is downloaded
 
+    func testFixtureUsesTheShippedArchiveName() {
+        XCTAssertEqual(assetName, "Symaira-\(version).zip")
+    }
+
+    func testADownloadedAppWithTheOldBundleIDIsRejected() async throws {
+        let zip = try writeZip(TestZip.app("Symaira.app", identifier: "com.symaira.desktop", version: version))
+        let fileSystem = ScriptedFileSystem(installed: installedURL)
+        let error = await installError {
+            try await run(zip: zip, checksums: try checksumLine(for: zip),
+                          installedAppURL: installedURL, fileSystem: fileSystem, runner: FixtureRunner())
+        }
+        XCTAssertEqual(error, .bundleIdentityMismatch)
+        XCTAssertTrue(fileSystem.moves.isEmpty, "no old-identity build is ever swapped in")
+    }
+
     func testTranslocatedAppAbortsBeforeDownload() async throws {
         let (zip, sums) = try goodZip()
         let runner = FixtureRunner()

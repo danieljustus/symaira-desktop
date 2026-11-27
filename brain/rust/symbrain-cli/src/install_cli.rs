@@ -327,7 +327,7 @@ fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
 }
 
 fn default_profile() -> Result<String, HarnessError> {
-    match std::env::var("SYMBRAIN_DEFAULT_PROFILE") {
+    match symbrain_core::env_alias::var("SYMBRAIN_DEFAULT_PROFILE") {
         Ok(profile) if !profile.is_empty() => return Ok(profile),
         _ => {}
     }

@@ -882,7 +882,7 @@ pub fn run(vault_flag: Option<&str>, output_json: bool) -> ExitCode {
     if provider == "anthropic" {
         let tool_cache = symdesk_core::compose_probe::ToolCache::default();
         let secret_environment = secrets::Environment {
-            api_key: std::env::var("SYMDESK_LLM_API_KEY")
+            api_key: symdesk_core::env_alias::var("SYMDESK_LLM_API_KEY")
                 .ok()
                 .filter(|value| !value.is_empty()),
             resolver: &resolver,
@@ -921,6 +921,29 @@ pub fn run(vault_flag: Option<&str>, output_json: bool) -> ExitCode {
                     ("files".to_owned(), Node::Int(files)),
                     ("bytes".to_owned(), Node::Int(bytes)),
                 ])),
+            },
+        );
+    }
+
+    // 6b. Leftover legacy state after the one-time layout copy (unified only).
+    if symdesk_core::namespace::unified() {
+        let legacy = symdesk_core::namespace::legacy_dirs(&environment);
+        results.insert(
+            "legacy_state".to_owned(),
+            Node::Raw {
+                json: serde_json::to_string(&legacy).unwrap_or_default(),
+                text: if legacy.is_empty() {
+                    "no legacy state directories left\n".to_owned()
+                } else {
+                    format!(
+                        "legacy state: {} (new state wins; old directories are kept for rollback)\n",
+                        legacy
+                            .iter()
+                            .map(|path| path.to_string_lossy())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                },
             },
         );
     }

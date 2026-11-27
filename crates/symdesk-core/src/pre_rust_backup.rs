@@ -139,7 +139,7 @@ pub struct RestoreReport {
 
 #[must_use]
 pub fn opted_out() -> bool {
-    std::env::var(OPT_OUT_ENV).is_ok_and(|value| {
+    crate::env_alias::var(OPT_OUT_ENV).is_ok_and(|value| {
         matches!(
             value.trim().to_ascii_lowercase().as_str(),
             "off" | "0" | "false" | "no"

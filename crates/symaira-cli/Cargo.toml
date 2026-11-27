@@ -19,7 +19,9 @@ path = "../../brain/rust/symbrain-cli/src/main.rs"
 
 [dependencies]
 symdesk-cli = { path = "../symdesk-cli" }
+symdesk-core.workspace = true
 symbrain-cli = { path = "../../brain/rust/symbrain-cli" }
+symbrain-core.workspace = true
 symroom-cli.workspace = true
 # Test-only oracle: the frozen `symbrain` binary's own main, built as a
 # separate bin target so parity tests can run under `-p symaira-cli` alone.

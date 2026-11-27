@@ -39,9 +39,29 @@ pub fn verify_restore(backup: &Path) -> io::Result<()> {
     })
 }
 
-fn read_manifest(dir: &Path) -> io::Result<serde_json::Value> {
+pub(crate) fn read_manifest(dir: &Path) -> io::Result<serde_json::Value> {
     serde_json::from_slice(&fs::read(dir.join(MANIFEST))?)
         .map_err(|error| invalid(format!("manifest: {error}")))
+}
+
+/// Verifies the entries of one label against a single directory. Used when a
+/// verified partial root is published into its new XDG location.
+pub(crate) fn verify_label(
+    manifest: &serde_json::Value,
+    label: &str,
+    dir: &Path,
+) -> io::Result<()> {
+    let all = manifest
+        .get("entries")
+        .and_then(serde_json::Value::as_array);
+    let entries: Vec<_> = all.map_or_else(Vec::new, |list| {
+        list.iter()
+            .filter(|entry| entry.get("label").and_then(serde_json::Value::as_str) == Some(label))
+            .cloned()
+            .collect()
+    });
+    let filtered = serde_json::json!({ "entries": entries });
+    verify_entries(&filtered, |_| Ok(dir.to_path_buf()))
 }
 
 fn verify_entries(

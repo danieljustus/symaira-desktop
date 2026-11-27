@@ -5,8 +5,6 @@
 //! log. The file is validated before the environment override is applied, so
 //! an opt-out cannot hide a malformed configuration.
 
-use std::env;
-
 use toml_edit::DocumentMut;
 
 const AUDIT_ENABLED_ENV: &str = "SYMBRAIN_AUDIT_ENABLED";
@@ -32,7 +30,10 @@ pub(super) fn load_global_audit_enabled() -> Result<bool, String> {
         Some(contents) => configured_audit_enabled(&contents, &path.display().to_string())?,
         None => true,
     };
-    resolve_with_env(configured, env::var_os(AUDIT_ENABLED_ENV))
+    resolve_with_env(
+        configured,
+        symbrain_core::env_alias::var_os(AUDIT_ENABLED_ENV),
+    )
 }
 
 fn resolve_with_env(configured: bool, value: Option<std::ffi::OsString>) -> Result<bool, String> {

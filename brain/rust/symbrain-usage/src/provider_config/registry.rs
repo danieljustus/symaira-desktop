@@ -139,12 +139,12 @@ fn selected_providers_with_claude_keychain(
 
 fn codex_history_only(selection: &ProviderSelection) -> bool {
     selection.explicit_codex()
-        && env::var("SYMBRAIN_USAGE_CODEX_HISTORY").as_deref() == Ok("1")
-        && env::var("SYMBRAIN_USAGE_CODEX_HISTORY_ONLY").as_deref() == Ok("1")
+        && symbrain_core::env_alias::var("SYMBRAIN_USAGE_CODEX_HISTORY").as_deref() == Ok("1")
+        && symbrain_core::env_alias::var("SYMBRAIN_USAGE_CODEX_HISTORY_ONLY").as_deref() == Ok("1")
 }
 
 fn claude_history_only(selection: &ProviderSelection) -> bool {
     selection.explicit_claude()
-        && env::var("SYMBRAIN_USAGE_CLAUDE_HISTORY").as_deref() == Ok("1")
-        && env::var("SYMBRAIN_USAGE_CLAUDE_HISTORY_ONLY").as_deref() == Ok("1")
+        && symbrain_core::env_alias::var("SYMBRAIN_USAGE_CLAUDE_HISTORY").as_deref() == Ok("1")
+        && symbrain_core::env_alias::var("SYMBRAIN_USAGE_CLAUDE_HISTORY_ONLY").as_deref() == Ok("1")
 }

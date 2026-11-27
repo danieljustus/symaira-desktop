@@ -37,7 +37,7 @@ class PackageTests(unittest.TestCase):
     def test_archive_matches_contract_and_is_reproducible(self):
         first = self.build()
         second = self.build(out="again")
-        self.assertEqual(first.name, "symaira-desktop_1.2.3_linux_arm64.tar.gz")
+        self.assertEqual(first.name, "symaira_1.2.3_linux_arm64.tar.gz")
         self.assertEqual(first.read_bytes(), second.read_bytes())
         self.assertEqual(package.verify_archive(first, "1.2.3", run=False), [])
         with tarfile.open(first) as tar:
@@ -100,10 +100,10 @@ class PackageTests(unittest.TestCase):
         for mutate, needle in ((extra, "members"), (missing, "members"), (mode, "mode"), (thin_alias, "symlink")):
             errors = package.verify_archive(self.rewrite(good, mutate), "1.2.3", run=False)
             self.assertTrue(any(needle in e for e in errors), (mutate.__name__, errors))
-        renamed = good.with_name("symaira-desktop_1.2.4_linux_arm64.tar.gz")
+        renamed = good.with_name("symaira_1.2.4_linux_arm64.tar.gz")
         good.rename(renamed)
         self.assertTrue(package.verify_archive(renamed, "1.2.3", run=False))
-        intel = self.dir / "symaira-desktop_1.2.3_darwin_amd64.tar.gz"
+        intel = self.dir / "symaira_1.2.3_darwin_amd64.tar.gz"
         renamed.rename(intel)
         self.assertTrue(any("platform scope" in e for e in package.verify_archive(intel, "1.2.3", run=False)))
 
@@ -121,6 +121,7 @@ class PackageTests(unittest.TestCase):
             self.assertIn(f'sha256 "{digest}"', formula)
             self.assertIn(f"/releases/download/v1.2.3/{name}", formula)
         self.assertNotIn("darwin_amd64", formula)
+        self.assertIn("class Symaira < Formula", formula)
         self.assertIn('bin.install "symaira"', formula)
         self.assertIn('bin.install_symlink "symaira" => "symdesk"', formula)
         self.assertIn('bin.install_symlink "symaira" => "symbrain"', formula)
@@ -144,7 +145,7 @@ class PackageTests(unittest.TestCase):
     def test_unified_names_are_nine_archives_with_the_three_products(self):
         names = package.unified_archive_names("1.2.3")
         self.assertEqual(len(names), 9)
-        self.assertEqual({n.split("_")[0] for n in names}, {"symaira-desktop", "symbrain", "symbrowse"})
+        self.assertEqual({n.split("_")[0] for n in names}, {"symaira", "symbrain", "symbrowse"})
         self.assertIn("symbrowse_1.2.3_darwin_arm64.tar.gz", names)
         self.assertNotIn("symbrain_1.2.3_darwin_amd64.tar.gz", names)
 
@@ -165,10 +166,10 @@ class PackageTests(unittest.TestCase):
         out = self.unified_dir()
         package.write_checksums(out)
         (out / "symbrowse_1.2.3_linux_arm64.tar.gz").unlink()
-        (out / "symaira-desktop_1.2.3_darwin_amd64.tar.gz").write_bytes(b"x")
+        (out / "symaira_1.2.3_darwin_amd64.tar.gz").write_bytes(b"x")
         problems = package.verify_release_set("1.2.3", out)
         self.assertIn("missing archive symbrowse_1.2.3_linux_arm64.tar.gz", problems)
-        self.assertIn("unexpected archive symaira-desktop_1.2.3_darwin_amd64.tar.gz", problems)
+        self.assertIn("unexpected archive symaira_1.2.3_darwin_amd64.tar.gz", problems)
         self.assertEqual(package.main(["verify-set", "--version", "1.2.3", str(out)]), 1)
 
     def test_verify_set_rejects_stale_tampered_unsorted_and_missing_checksums(self):
@@ -177,7 +178,7 @@ class PackageTests(unittest.TestCase):
         sums = package.write_checksums(out)
         original = sums.read_text()
         # Desktop-only checksums written before the Brain archives arrived
-        sums.write_text("".join(l + "\n" for l in original.splitlines() if l.endswith("sym.tar.gz") or "symaira-desktop_" in l))
+        sums.write_text("".join(l + "\n" for l in original.splitlines() if l.endswith("sym.tar.gz") or "symaira_" in l))
         self.assertTrue(any(p.startswith("checksums.txt lists") for p in package.verify_release_set("1.2.3", out)))
         sums.write_text(original)
         (out / "symbrain_1.2.3_linux_amd64.tar.gz").write_bytes(b"tampered")
@@ -196,7 +197,7 @@ class PackageTests(unittest.TestCase):
 
     def test_desktop_verify_still_judges_only_symaira_desktop_archives(self):
         out = self.unified_dir()
-        desktop = sorted(out.glob("symaira-desktop_*.tar.gz"))
+        desktop = sorted(out.glob("symaira_*.tar.gz"))
         self.assertEqual(len(desktop), 3)
         self.assertEqual([e for p in desktop for e in package.verify_archive(p, "1.2.3", run=False)], [])
         brain = out / "symbrain_1.2.3_linux_amd64.tar.gz"
@@ -206,10 +207,10 @@ class PackageTests(unittest.TestCase):
         out = self.unified_dir()
         sums = package.write_checksums(out)
         formula = package.render_formula("1.2.3", sums)
-        self.assertEqual(formula.count('url "https://github.com/danieljustus/symaira-desktop/releases/download/v1.2.3/symaira-desktop_1.2.3_'), 3)
+        self.assertEqual(formula.count('url "https://github.com/danieljustus/symaira-desktop/releases/download/v1.2.3/symaira_1.2.3_'), 3)
         self.assertNotIn("symbrain_", formula)
         self.assertNotIn("symbrowse_", formula)
-        for name in sorted(out.glob("symaira-desktop_*")):
+        for name in sorted(out.glob("symaira_*")):
             self.assertIn(f'sha256 "{package.sha256(name)}"', formula)
 
     # --- app ZIP and DMG in the signed checksums.txt (A2.5 review I1) ---

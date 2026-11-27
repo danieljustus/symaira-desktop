@@ -41,6 +41,8 @@ mod lock;
 mod pending;
 mod verify;
 
+pub mod migration;
+
 pub use launch::{Backup, EXIT_GRACE, START_GRACE, run_for_binary, start_for_binary};
 pub use pending::{Pending, pending};
 pub use verify::{verify_restore, verify_tree};
@@ -358,5 +360,7 @@ pub(crate) fn sync_dir(dir: Option<&Path>) -> io::Result<()> {
 mod tests;
 #[cfg(test)]
 mod tests_background;
+#[cfg(test)]
+mod tests_migration;
 #[cfg(test)]
 mod tests_order;

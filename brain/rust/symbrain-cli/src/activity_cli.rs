@@ -31,7 +31,7 @@ fn resolve_db_path(override_path: Option<&str>) -> PathBuf {
     if let Some(path) = override_path.filter(|path| !path.is_empty()) {
         return PathBuf::from(path);
     }
-    if let Some(path) = std::env::var_os("SYMBRAIN_MEMORY_DB_PATH") {
+    if let Some(path) = symbrain_core::env_alias::var_os("SYMBRAIN_MEMORY_DB_PATH") {
         return PathBuf::from(path);
     }
     if let Some(data) = symbrain_core::xdg::data_dir() {

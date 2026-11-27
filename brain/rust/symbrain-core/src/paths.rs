@@ -58,7 +58,7 @@ where
             .join(fallback_rel)
     };
 
-    let current = base.join(APP_NAME).join(component);
+    let current = base.join(crate::namespace::dir()).join(component);
     if dir_exists(&current) {
         return Some(Location {
             dir: current,
@@ -165,7 +165,7 @@ pub fn resolve_memory_db_path(override_path: Option<&OsStr>) -> PathBuf {
     resolve_memory_db_path_from(
         override_path,
         &crate::memory_config::snapshot_database(),
-        |name| env::var_os(name),
+        crate::env_alias::var_os,
     )
 }
 
@@ -178,7 +178,9 @@ pub fn resolve_memory_db_path(override_path: Option<&OsStr>) -> PathBuf {
 #[must_use]
 pub fn resolve_memory_db_path_uncached(override_path: Option<&OsStr>) -> PathBuf {
     let cwd = env::current_dir().ok();
-    resolve_memory_db_path_uncached_in(override_path, cwd.as_deref(), |name| env::var_os(name))
+    resolve_memory_db_path_uncached_in(override_path, cwd.as_deref(), |name| {
+        crate::env_alias::var_os(name)
+    })
 }
 
 /// The environment wiring of [`resolve_memory_db_path`]: the env test hook,

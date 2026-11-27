@@ -460,7 +460,7 @@ pub fn skills_data_root() -> Result<PathBuf, SkillError> {
         Ok(value) if Path::new(&value).is_absolute() => PathBuf::from(value),
         _ => home_dir()?.join(".local/share"),
     };
-    let current = base.join("symbrain").join("skills");
+    let current = base.join(symbrain_core::namespace::dir()).join("skills");
     if current.is_dir() {
         return Ok(current);
     }

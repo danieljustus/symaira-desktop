@@ -139,7 +139,8 @@ pub(crate) fn collect_enabled(
     for provider in &mut report.providers {
         if opencode_selected
             && provider.id == "opencode"
-            && std::env::var("SYMBRAIN_USAGE_OPENCODE_HISTORY").as_deref() == Ok("1")
+            && symbrain_core::env_alias::var("SYMBRAIN_USAGE_OPENCODE_HISTORY").as_deref()
+                == Ok("1")
         {
             let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
             let base = std::env::var_os("XDG_DATA_HOME")
@@ -160,7 +161,7 @@ pub(crate) fn collect_enabled(
             continue;
         }
         if provider.id != "grok"
-            || std::env::var("SYMBRAIN_USAGE_GROK_HISTORY").as_deref() != Ok("1")
+            || symbrain_core::env_alias::var("SYMBRAIN_USAGE_GROK_HISTORY").as_deref() != Ok("1")
         {
             continue;
         }

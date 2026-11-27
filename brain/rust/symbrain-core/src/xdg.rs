@@ -78,12 +78,16 @@ pub fn home_dir() -> Option<PathBuf> {
 #[must_use]
 pub fn resolve_config_path(xdg_config_home: Option<&Path>, home: Option<&Path>) -> PathBuf {
     if let Some(xdg) = xdg_config_home.filter(|p| p.is_absolute()) {
-        return xdg.join(APP_NAME).join(CONFIG_FILE_NAME);
+        return xdg.join(crate::namespace::dir()).join(CONFIG_FILE_NAME);
     }
     if let Some(h) = home.filter(|h| !h.as_os_str().is_empty()) {
-        h.join(".config").join(APP_NAME).join(CONFIG_FILE_NAME)
+        h.join(".config")
+            .join(crate::namespace::dir())
+            .join(CONFIG_FILE_NAME)
     } else {
-        Path::new(".config").join(APP_NAME).join(CONFIG_FILE_NAME)
+        Path::new(".config")
+            .join(crate::namespace::dir())
+            .join(CONFIG_FILE_NAME)
     }
 }
 
@@ -93,7 +97,7 @@ pub fn resolve_config_dir(xdg_config_home: Option<&Path>, home: Option<&Path>) -
     resolve_config_path(xdg_config_home, home)
         .parent()
         .map_or_else(
-            || PathBuf::from(".config").join(APP_NAME),
+            || PathBuf::from(".config").join(crate::namespace::dir()),
             Path::to_path_buf,
         )
 }
@@ -111,10 +115,10 @@ pub fn resolve_profiles_dir(xdg_config_home: Option<&Path>, home: Option<&Path>)
 #[must_use]
 pub fn resolve_data_dir(xdg_data_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
     if let Some(xdg) = xdg_data_home.filter(|p| !p.as_os_str().is_empty()) {
-        return Some(xdg.join(APP_NAME));
+        return Some(xdg.join(crate::namespace::dir()));
     }
     home.filter(|h| !h.as_os_str().is_empty())
-        .map(|h| h.join(".local").join("share").join(APP_NAME))
+        .map(|h| h.join(".local").join("share").join(crate::namespace::dir()))
 }
 
 /// Resolves the audit log directory (`<data_dir>/audit`).
@@ -138,10 +142,10 @@ pub fn resolve_patterns_dir(xdg_data_home: Option<&Path>, home: Option<&Path>) -
 #[must_use]
 pub fn resolve_cache_dir(xdg_cache_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
     if let Some(xdg) = xdg_cache_home.filter(|p| !p.as_os_str().is_empty()) {
-        return Some(xdg.join(APP_NAME));
+        return Some(xdg.join(crate::namespace::dir()));
     }
     home.filter(|h| !h.as_os_str().is_empty())
-        .map(|h| h.join(".cache").join(APP_NAME))
+        .map(|h| h.join(".cache").join(crate::namespace::dir()))
 }
 
 /// Resolves the managed binaries directory (`<home>/.symaira/bin`).

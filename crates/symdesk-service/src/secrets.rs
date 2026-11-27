@@ -102,7 +102,7 @@ pub fn resolve_key(reference: &str) -> String {
     resolve_key_in(
         reference,
         &Environment {
-            api_key: std::env::var(API_KEY_ENV).ok(),
+            api_key: symdesk_core::env_alias::var(API_KEY_ENV).ok(),
             resolver: &resolver,
             tools: TOOLS.get_or_init(ToolCache::default),
             path: &path,

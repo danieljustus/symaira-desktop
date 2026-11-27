@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::paths::open_source_parent;
 use super::{
-    APP_NAME, GLOBAL_FILE_NAME, MAX_SOURCE_FILE_BYTES, MAX_SOURCE_TOTAL_BYTES, PROJECT_DIR_NAME,
+    GLOBAL_FILE_NAME, MAX_SOURCE_FILE_BYTES, MAX_SOURCE_TOTAL_BYTES, PROJECT_DIR_NAME,
     PROJECT_FILE_NAME,
 };
 
@@ -26,7 +26,8 @@ pub fn resolve_global_path(xdg_config_home: Option<&Path>, home: Option<&Path>) 
                 .map(|path| path.join(".config"))
         })
         .unwrap_or_else(|| PathBuf::from(".config"));
-    base.join(APP_NAME).join(GLOBAL_FILE_NAME)
+    base.join(symbrain_core::namespace::dir())
+        .join(GLOBAL_FILE_NAME)
 }
 
 struct SourceLocation {

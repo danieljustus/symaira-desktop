@@ -113,7 +113,9 @@ fn sidecar_root() -> Result<PathBuf, String> {
                 .map(|home| Path::new(home).join(".local/share"))
         })
         .ok_or_else(|| "user home dir: $HOME is not defined".to_owned())?;
-    Ok(data_home.join("symdesk").join("vaults"))
+    Ok(data_home
+        .join(symdesk_core::namespace::dir_name())
+        .join("vaults"))
 }
 
 struct Listed {

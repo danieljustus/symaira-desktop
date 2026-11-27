@@ -102,7 +102,9 @@ pub(crate) fn collect_enabled(
     cancelled: &impl Fn() -> bool,
     deadline: Option<std::time::Instant>,
 ) {
-    if !selected || std::env::var("SYMBRAIN_USAGE_CODEX_HISTORY").as_deref() != Ok("1") {
+    if !selected
+        || symbrain_core::env_alias::var("SYMBRAIN_USAGE_CODEX_HISTORY").as_deref() != Ok("1")
+    {
         return;
     }
     let cancel = deadline.map_or_else(Cancellation::default, Cancellation::with_deadline);

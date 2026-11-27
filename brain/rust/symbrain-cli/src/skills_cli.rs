@@ -89,12 +89,14 @@ pub(crate) fn resolve_disabled_targets() -> Vec<String> {
 pub(crate) fn resolve_skills_dirs() -> (PathBuf, PathBuf, PathBuf) {
     let home = symbrain_core::xdg::home_dir().unwrap_or_else(|| PathBuf::from("."));
     let data_root = skills_data_root();
-    let library_dir = if let Some(path) = std::env::var_os("SYMBRAIN_SKILLS_LIBRARY_DIR") {
-        PathBuf::from(path)
-    } else {
-        data_root.join("library")
-    };
-    let base_dir = if let Some(path) = std::env::var_os("SYMBRAIN_SKILLS_BASE_DIR") {
+    let library_dir =
+        if let Some(path) = symbrain_core::env_alias::var_os("SYMBRAIN_SKILLS_LIBRARY_DIR") {
+            PathBuf::from(path)
+        } else {
+            data_root.join("library")
+        };
+    let base_dir = if let Some(path) = symbrain_core::env_alias::var_os("SYMBRAIN_SKILLS_BASE_DIR")
+    {
         PathBuf::from(path)
     } else {
         data_root.join("base")

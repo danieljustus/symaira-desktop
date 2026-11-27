@@ -1124,7 +1124,7 @@ pub(crate) fn index_vault_error(requested: Option<&str>, error: &str) -> String 
     let raw = requested
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-        .or_else(|| std::env::var("SYMDESK_VAULT").ok())
+        .or_else(|| symdesk_core::env_alias::var("SYMDESK_VAULT").ok())
         .unwrap_or_default();
     if raw.is_empty() {
         return error.to_owned();

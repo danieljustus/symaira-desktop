@@ -59,7 +59,7 @@ fn mcp_stdout_is_pure_json_rpc_under_aliases_and_agents() {
             "symaira agents mcp",
             unified(),
             vec!["agents", "mcp", "--profile-file", &profile],
-            "symbrain",
+            "symaira",
             String::new(),
         ),
         (

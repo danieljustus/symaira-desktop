@@ -407,7 +407,7 @@ pub fn run(request: &[String], called_as: &str) -> ExitCode {
             "SYMDESK_COMPLETION_DESCRIPTIONS",
             "COBRA_COMPLETION_DESCRIPTIONS",
         ] {
-            let value = std::env::var(name).unwrap_or_default();
+            let value = symdesk_core::env_alias::var(name).unwrap_or_default();
             if value.is_empty() {
                 continue;
             }

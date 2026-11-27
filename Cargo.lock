@@ -3122,7 +3122,9 @@ dependencies = [
  "serde_json",
  "symaira-cutover",
  "symbrain-cli",
+ "symbrain-core",
  "symdesk-cli",
+ "symdesk-core",
  "symroom-cli",
 ]
 
@@ -3398,6 +3400,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "symbrain-core",
  "tempfile",
 ]
 

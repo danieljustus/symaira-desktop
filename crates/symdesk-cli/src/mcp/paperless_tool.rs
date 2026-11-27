@@ -234,7 +234,7 @@ pub(super) fn call(raw: Option<&str>, config: &ServerConfig) -> Result<Value, St
     }
 
     // The credential: a reference resolved here, the value used once and dropped.
-    let reference = std::env::var(TOKEN_REFERENCE_VARIABLE)
+    let reference = symdesk_core::env_alias::var(TOKEN_REFERENCE_VARIABLE)
         .ok()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_TOKEN_REFERENCE.to_owned());

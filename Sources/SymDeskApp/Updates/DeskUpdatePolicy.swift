@@ -28,7 +28,7 @@ enum DeskUpdatePolicy {
     static let preferencePrefix = "com.symaira"
     static let skippedTagKey = "com.symaira.updateSkippedTag"
     /// The cask that installs the app (`homebrew-tap/Casks/symaira.rb`).
-    static let caskToken = "symaira"
+    static let caskToken = "symaira-app"
     /// The previous cask, still installed on machines that have not migrated.
     static let legacyCaskToken = "symdesk-app"
     /// What an update must be: `project.yml` `PRODUCT_BUNDLE_IDENTIFIER`.

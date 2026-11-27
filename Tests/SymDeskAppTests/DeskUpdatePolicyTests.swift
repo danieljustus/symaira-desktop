@@ -128,7 +128,7 @@ final class DeskUpdatePolicyTests: XCTestCase {
         // ... and by receipt: a cask puts a plain copy into /Applications, whose path says nothing.
         XCTAssertEqual(DeskUpdatePolicy.block(for: release, in: Self.environment(cask: true)), .homebrew)
         let note = DeskUpdatePolicy.Block.homebrew.note
-        XCTAssertTrue(note.contains("brew upgrade --cask symaira"))
+        XCTAssertTrue(note.contains("brew upgrade --cask symaira-app`"), note)
         XCTAssertTrue(note.contains("Homebrew"))
     }
 

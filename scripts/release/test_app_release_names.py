@@ -54,6 +54,13 @@ class AppReleaseNamesTests(unittest.TestCase):
         self.assertNotIn('cask "symaira" do', workflow)
         self.assertNotIn("git add Casks/symaira.rb", workflow)
 
+    def test_updater_detects_the_published_cask(self):
+        # The in-app updater must recognise a Homebrew install by the token the
+        # release publishes, or it would replace a file Homebrew owns.
+        policy = text("Sources/SymDeskApp/Updates/DeskUpdatePolicy.swift")
+        self.assertIn('static let caskToken = "symaira-app"', policy)
+        self.assertIn('static let legacyCaskToken = "symdesk-app"', policy)
+
 
 if __name__ == "__main__":
     unittest.main()

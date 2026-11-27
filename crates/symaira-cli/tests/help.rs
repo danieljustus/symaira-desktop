@@ -61,6 +61,23 @@ fn root_help_is_recorded_usage_with_program_name_and_agents_group() {
     let text = String::from_utf8(serve.stdout).unwrap();
     assert!(text.contains("Symaira API"), "{text}");
     assert!(!text.contains("SymDesk"), "{text}");
+
+    // Help for commands newer than the recording and completion scripts are
+    // renamed as well.
+    for args in [
+        vec!["help", "memory"],
+        vec!["help", "meeting", "available"],
+        vec!["completion", "bash"],
+        vec!["completion", "zsh"],
+    ] {
+        let output = run(&root, &unified(), &args);
+        assert!(output.status.success(), "{args:?}: {:?}", output.status);
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(!text.contains("symdesk"), "{args:?}: {text}");
+        assert!(!text.contains("SymDesk"), "{args:?}: {text}");
+    }
+    let bash = String::from_utf8(run(&root, &unified(), &["completion", "bash"]).stdout).unwrap();
+    assert!(bash.contains("__start_symaira symaira"), "{bash}");
 }
 
 #[test]

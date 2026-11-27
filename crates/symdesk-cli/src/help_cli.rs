@@ -42,7 +42,11 @@ fn documents() -> &'static Documents {
             // Only the displayed program name changes. Tool names, file paths
             // and recorded bytes stay frozen for the legacy binary.
             let name = crate::program().name();
-            for text in documents.help.values_mut() {
+            for text in documents
+                .help
+                .values_mut()
+                .chain(documents.completion.values_mut())
+            {
                 *text = rebrand(text, name);
             }
             documents.root_usage = rebrand(&documents.root_usage, name);
@@ -59,7 +63,12 @@ pub fn added_help(topics: &[String]) -> Option<ExitCode> {
     let (addition, consumed) = crate::cli_additions::find_help(additions, topics)?;
     match &addition.help {
         crate::cli_additions::Help::Text { text } => {
-            (consumed == topics.len()).then(|| crate::write_stdout(text.clone()))
+            let text = if crate::program() == crate::Program::Symaira {
+                rebrand(text, crate::program().name())
+            } else {
+                text.clone()
+            };
+            (consumed == topics.len()).then(|| crate::write_stdout(text))
         }
         // The journal answers for itself: `help room note` is `room note --help`.
         crate::cli_additions::Help::Symroom => Some(symroom_cli::run(

@@ -1,7 +1,7 @@
 name: Release
 
 # One v* tag produces every artifact of the unified Symaira Desktop release:
-#   - the Desktop CLI archives (symaira-desktop_<v>_<os>_<arch>.tar.gz),
+#   - the Desktop CLI archives (symaira_<v>_<os>_<arch>.tar.gz),
 #   - the Brain archives symbrain_<v>_* (the release bundle: symbrain plus the
 #     workers symbrowse everywhere and, on macOS, signed and notarized
 #     symoperate and symscope) and the standalone symbrowse_<v>_* archives,
@@ -404,11 +404,11 @@ jobs:
           set -euo pipefail
           # Nine archives: Desktop (3) + symbrain (3) + symbrowse (3).
           test "$(find dist -maxdepth 1 -name "*.tar.gz" | wc -l | tr -d ' ')" -eq 9
-          test "$(find dist -maxdepth 1 -name "symaira-desktop_*.tar.gz" | wc -l | tr -d ' ')" -eq 3
+          test "$(find dist -maxdepth 1 -name "symaira_*.tar.gz" | wc -l | tr -d ' ')" -eq 3
           python3 scripts/release/package.py checksums dist
-          python3 scripts/release/package.py verify --version "$VERSION" dist/symaira-desktop_*.tar.gz
+          python3 scripts/release/package.py verify --version "$VERSION" dist/symaira_*.tar.gz
           python brain/scripts/rust-release/package.py verify --version "$VERSION" --dir dist \
-            --foreign-prefix symaira-desktop_
+            --foreign-prefix symaira_
           python3 scripts/release/package.py verify-set --version "$VERSION" dist
 
       - name: Install Syft
@@ -460,7 +460,7 @@ jobs:
           gh release download "$RELEASE_TAG" --pattern '*.tar.gz' --pattern checksums.txt --dir "$readback"
           python3 scripts/release/package.py verify-set --version "$VERSION" "$readback"
           python brain/scripts/rust-release/package.py verify --version "$VERSION" --dir "$readback" \
-            --foreign-prefix symaira-desktop_
+            --foreign-prefix symaira_
           cmp dist/checksums.txt "$readback/checksums.txt"
 
       - name: Publish the Homebrew formulae from the published checksums
@@ -477,11 +477,11 @@ jobs:
           published="$(mktemp -d "$RUNNER_TEMP/published.XXXXXX")"
           gh release download "$RELEASE_TAG" --pattern checksums.txt --dir "$published"
           python3 brain/scripts/rust-release/manifests.py --version "$VERSION" --checksums "$published/checksums.txt" --out "$RUNNER_TEMP/manifests"
-          python3 scripts/release/package.py formula --version "$VERSION" --checksums "$published/checksums.txt" --out "$RUNNER_TEMP/manifests/symdesk.rb"
+          python3 scripts/release/package.py formula --version "$VERSION" --checksums "$published/checksums.txt" --out "$RUNNER_TEMP/manifests/symaira.rb"
           tap="$RUNNER_TEMP/homebrew-tap"
           git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_GITHUB_TOKEN}@github.com/danieljustus/homebrew-tap.git" "$tap"
           mkdir -p "$tap/Formula"
-          cp "$RUNNER_TEMP/manifests/symdesk.rb" "$tap/Formula/symdesk.rb"
+          cp "$RUNNER_TEMP/manifests/symaira.rb" "$tap/Formula/symaira.rb"
           cp "$RUNNER_TEMP/manifests/symbrain.rb" "$tap/Formula/symbrain.rb"
           # symbrowse.rb is the disabled stub that points the retired standalone
           # formula at symbrain; all three land in the same commit so the tap never
@@ -490,12 +490,12 @@ jobs:
           cd "$tap"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symdesk.rb
+          git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symaira.rb
           if git diff --cached --quiet; then
             echo "Formulae already current"
             exit 0
           fi
-          git commit -m "Brew formulae update for symdesk, symbrain and the symbrowse stub, version $RELEASE_TAG"
+          git commit -m "Brew formulae update for symaira, symbrain and the symbrowse stub, version $RELEASE_TAG"
           git push origin HEAD
 
       - name: Retain notarization read-back receipts

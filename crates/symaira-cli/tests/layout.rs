@@ -159,7 +159,11 @@ fn failed_copy_keeps_the_cli_working_on_the_old_paths() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("copy failed"), "stderr: {stderr}");
     assert!(stderr.contains("old paths"), "stderr: {stderr}");
-    assert!(!root.join("state/symaira/cutover-backups/symaira-layout.json").exists());
+    assert!(
+        !root
+            .join("state/symaira/cutover-backups/symaira-layout.json")
+            .exists()
+    );
 
     let doctor = command(&root, &unified(), &["doctor"]).output().unwrap();
     // Doctor still runs and reports legacy state; a non-zero health result is
@@ -184,8 +188,7 @@ fn doctor_json_reports_legacy_state_as_an_array_of_paths() {
     let dirs = report["legacy_state"].as_array().unwrap();
     let dirs: Vec<&str> = dirs.iter().map(|value| value.as_str().unwrap()).collect();
     assert!(
-        dirs.iter()
-            .any(|path| path.ends_with("config/symdesk")),
+        dirs.iter().any(|path| path.ends_with("config/symdesk")),
         "legacy_state: {dirs:?}"
     );
     assert!(
@@ -202,15 +205,19 @@ fn migrated_memory_db_is_used_and_the_old_db_is_untouched() {
     let old = root.join("data/symbrain/memory");
     fs::create_dir_all(&old).unwrap();
     // Seed a real SQLite DB with the frozen standalone binary (old paths).
-    let seeder = command(&root, &sibling("symbrain-oracle"), &[
-        "memory",
-        "set",
-        "n2b-memory-marker",
-        "--kind",
-        "fact",
-        "--output",
-        "json",
-    ])
+    let seeder = command(
+        &root,
+        &sibling("symbrain-oracle"),
+        &[
+            "memory",
+            "set",
+            "n2b-memory-marker",
+            "--kind",
+            "fact",
+            "--output",
+            "json",
+        ],
+    )
     .output()
     .unwrap();
     assert!(
@@ -221,16 +228,20 @@ fn migrated_memory_db_is_used_and_the_old_db_is_untouched() {
     let old_db = old.join("default.db");
     let before = fs::read(&old_db).unwrap();
 
-    let written = command(&root, &unified(), &[
-        "agents",
-        "memory",
-        "set",
-        "n2b-after-migration",
-        "--kind",
-        "fact",
-        "--output",
-        "json",
-    ])
+    let written = command(
+        &root,
+        &unified(),
+        &[
+            "agents",
+            "memory",
+            "set",
+            "n2b-after-migration",
+            "--kind",
+            "fact",
+            "--output",
+            "json",
+        ],
+    )
     .output()
     .unwrap();
     assert!(
@@ -241,7 +252,11 @@ fn migrated_memory_db_is_used_and_the_old_db_is_untouched() {
     let new_db = root.join("data/symaira/agents/memory/default.db");
     assert!(new_db.is_file(), "expected {}", new_db.display());
     assert_ne!(fs::read(&new_db).unwrap(), before);
-    assert_eq!(fs::read(&old_db).unwrap(), before, "copy never modifies old state");
+    assert_eq!(
+        fs::read(&old_db).unwrap(),
+        before,
+        "copy never modifies old state"
+    );
 }
 
 #[cfg(unix)]

@@ -160,7 +160,7 @@ fn wal_groups(children: &[fs::DirEntry]) -> (HashSet<OsString>, Vec<Vec<OsString
     let names: HashSet<OsString> = children.iter().map(fs::DirEntry::file_name).collect();
     let mut grouped = HashSet::new();
     let mut groups = Vec::new();
-    for name in names.iter() {
+    for name in &names {
         if grouped.contains(name) {
             continue;
         }
@@ -213,7 +213,14 @@ fn copy_wal_group(
             crate::tests_wal::after_db_copy(&from);
             let mode = fs::symlink_metadata(&from)?.permissions().mode() & 0o7777;
             fs::set_permissions(&to, fs::Permissions::from_mode(mode))?;
-            entries.push(entry(label, &child_rel, "file", mode, Some(sha), Some(size)));
+            entries.push(entry(
+                label,
+                &child_rel,
+                "file",
+                mode,
+                Some(sha),
+                Some(size),
+            ));
             files += 1;
             bytes += size;
         }

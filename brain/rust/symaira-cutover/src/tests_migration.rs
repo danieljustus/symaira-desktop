@@ -116,7 +116,11 @@ fn a_new_root_created_during_the_copy_fails_the_marker() {
     let pair = pair(root, "config", "old-config", "new-config");
     fs::create_dir(&pair.from).unwrap();
     for index in 0..40 {
-        fs::write(pair.from.join(format!("slow-{index:04}.db")), vec![7_u8; 4096]).unwrap();
+        fs::write(
+            pair.from.join(format!("slow-{index:04}.db")),
+            vec![7_u8; 4096],
+        )
+        .unwrap();
     }
     let intruder = pair.to.clone();
     let writer = std::thread::spawn(move || {
@@ -161,7 +165,10 @@ fn marker_records_preexisting_roots_and_copied_roots() {
         serde_json::from_slice(&fs::read(store.join("symaira-layout.json")).unwrap()).unwrap();
     assert_eq!(marker["state"], "copied");
     assert_eq!(marker["roots_copied"], serde_json::json!(["config"]));
-    assert_eq!(marker["roots_skipped_preexisting"], serde_json::json!(["data"]));
+    assert_eq!(
+        marker["roots_skipped_preexisting"],
+        serde_json::json!(["data"])
+    );
     assert_eq!(fs::read(skipped.to.join("state")).unwrap(), b"pre-existing");
     assert_eq!(fs::read(copied.to.join("state")).unwrap(), b"old");
 }
@@ -176,7 +183,11 @@ fn a_second_run_waits_for_the_live_copy() {
     let pair = pair(root, "config", "old-config", "new-config");
     fs::create_dir(&pair.from).unwrap();
     for index in 0..40 {
-        fs::write(pair.from.join(format!("slow-{index:04}.db")), vec![7_u8; 4096]).unwrap();
+        fs::write(
+            pair.from.join(format!("slow-{index:04}.db")),
+            vec![7_u8; 4096],
+        )
+        .unwrap();
     }
     let first = std::thread::spawn({
         let store = store.clone();
@@ -190,13 +201,20 @@ fn a_second_run_waits_for_the_live_copy() {
         "the second run must wait, not proceed: {second:?}"
     );
     assert!(matches!(first.join().unwrap(), Outcome::Created { .. }));
-    assert_eq!(fs::read(pair.to.join("slow-0000.db")).unwrap(), vec![7_u8; 4096]);
+    assert_eq!(
+        fs::read(pair.to.join("slow-0000.db")).unwrap(),
+        vec![7_u8; 4096]
+    );
 }
 
 fn temp_leftovers(store: &std::path::Path) -> bool {
-    fs::read_dir(store)
-        .unwrap()
-        .any(|entry| entry.unwrap().file_name().to_string_lossy().contains("symaira-migrate"))
+    fs::read_dir(store).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("symaira-migrate")
+    })
 }
 
 /// I2: a checkpoint racing between the `.db` and `-wal` file copies must not
@@ -218,7 +236,10 @@ fn wal_group_is_copied_consistently_when_a_checkpoint_races() {
             .execute("INSERT INTO notes (id) VALUES (?1)", [id])
             .unwrap();
     }
-    assert!(pair.from.join("default.db-wal").exists(), "prepared WAL frames");
+    assert!(
+        pair.from.join("default.db-wal").exists(),
+        "prepared WAL frames"
+    );
 
     crate::tests_wal::arm(Box::new(move || {
         connection
@@ -253,9 +274,11 @@ fn a_live_lock_holder_waits_then_copies() {
     let slot = crate::lock::try_acquire(&store, "symaira-layout")
         .unwrap()
         .unwrap();
-    assert!(crate::lock::try_acquire(&store, "symaira-layout")
-        .unwrap()
-        .is_none());
+    assert!(
+        crate::lock::try_acquire(&store, "symaira-layout")
+            .unwrap()
+            .is_none()
+    );
     let holder = pair.to.clone();
     let releaser = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(100));

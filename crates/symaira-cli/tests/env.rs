@@ -94,7 +94,11 @@ fn deprecation_notice_is_one_stderr_line_and_never_on_mcp_stdout() {
             .collect();
         // An alias call prints exactly one line (the alias notice); the env
         // notice is emitted only for a direct `symaira` invocation.
-        assert_eq!(deprecations.len(), usize::from(!is_alias), "{label}: {stderr:?}");
+        assert_eq!(
+            deprecations.len(),
+            usize::from(!is_alias),
+            "{label}: {stderr:?}"
+        );
         if !is_alias {
             assert!(
                 deprecations[0].contains("SYMDESK_VAULT")

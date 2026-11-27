@@ -201,7 +201,12 @@ mod tests {
 
     #[test]
     fn allow_list_covers_user_variables_and_rejects_test_seams() {
-        for name in ["SYMDESK_MEMORY", "SYMDESK_SIDECAR", "SYMDESK_SERVER_TOKEN", "SYMDESK_VAULT"] {
+        for name in [
+            "SYMDESK_MEMORY",
+            "SYMDESK_SIDECAR",
+            "SYMDESK_SERVER_TOKEN",
+            "SYMDESK_VAULT",
+        ] {
             assert!(new_name(name).is_some(), "{name} must be aliased");
         }
         for name in [

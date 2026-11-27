@@ -206,12 +206,7 @@ fn commit(
     }
     let temp = sibling_temp(pair);
     let result = (|| {
-        copy::copy_root(
-            &source,
-            &temp,
-            pair.label,
-            &mut copy::Walk::new(cancel),
-        )?;
+        copy::copy_root(&source, &temp, pair.label, &mut copy::Walk::new(cancel))?;
         verify::verify_label(manifest, pair.label, &temp)?;
         if pair.to.exists() {
             return Err(invalid(format!(
@@ -244,4 +239,3 @@ fn sibling_temp(pair: &Pair) -> PathBuf {
 fn hex(value: &OsStr) -> String {
     crate::hex(value)
 }
-

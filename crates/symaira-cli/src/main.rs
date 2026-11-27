@@ -74,7 +74,9 @@ fn main() -> ExitCode {
     if let Some(Ok(symaira_cutover::Outcome::Created { files, .. })) = &copy
         && invoked_as == "symaira"
     {
-        message(&format!("copied {files} state files into the symaira layout; old directories were left untouched"));
+        message(&format!(
+            "copied {files} state files into the symaira layout; old directories were left untouched"
+        ));
     }
     code
 }

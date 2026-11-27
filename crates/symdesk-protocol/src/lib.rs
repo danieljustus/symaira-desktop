@@ -3031,15 +3031,10 @@ fn is_secret_env(key: &OsStr) -> bool {
     let Some(name) = key.to_str() else {
         return false;
     };
-    let Some(suffix) = [
-        "SYMDESK_",
-        "SYMAIRA_",
-        "SYMBRAIN_",
-        "SYMAIRA_AGENTS_",
-    ]
-    .into_iter()
-    .filter_map(|prefix| name.strip_prefix(prefix))
-    .next()
+    let Some(suffix) = ["SYMDESK_", "SYMAIRA_", "SYMBRAIN_", "SYMAIRA_AGENTS_"]
+        .into_iter()
+        .filter_map(|prefix| name.strip_prefix(prefix))
+        .next()
     else {
         return false;
     };
@@ -3055,7 +3050,9 @@ fn filtered_subprocess_env<I>(parent: I, vault_root: &Path) -> Vec<(OsString, Os
 where
     I: IntoIterator<Item = (OsString, OsString)>,
 {
-    let sidecar = vault_root.join(".symdesk/server/sidecar.db").into_os_string();
+    let sidecar = vault_root
+        .join(".symdesk/server/sidecar.db")
+        .into_os_string();
     let mut environment: Vec<_> = parent
         .into_iter()
         .filter(|(key, _)| {

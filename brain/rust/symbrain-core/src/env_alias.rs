@@ -148,7 +148,11 @@ mod tests {
         ] {
             assert!(new_name(name).is_some(), "{name} must be aliased");
         }
-        for name in ["SYMBRAIN_GO_BINARY", "SYMBRAIN_VERSION", "SYMBRAIN_ACTIVITY_CLI_ORACLE_FIXTURE"] {
+        for name in [
+            "SYMBRAIN_GO_BINARY",
+            "SYMBRAIN_VERSION",
+            "SYMBRAIN_ACTIVITY_CLI_ORACLE_FIXTURE",
+        ] {
             assert_eq!(new_name(name), None, "{name} is a fixture seam");
         }
         let env = |name: &str| match name {

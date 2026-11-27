@@ -1,32 +1,108 @@
 import SwiftUI
+import SymDeskCore
 import SymairaTheme
 
-/// A one-time, non-blocking explanation of what a bundle-ID change cannot
-/// carry over. Permissions, security-scoped vault bookmarks, Shortcuts and
-/// login items belong to the old app identity; the user re-grants them here
-/// when the affected feature is first used. The marker is set on first launch
-/// and the notice is dismissed for good.
+/// One-time, non-blocking explanation of what a bundle-ID change actually
+/// changed. The text is built from the per-item migration results: a fresh
+/// install has no results and no banner, and nothing is claimed as carried
+/// over unless that item really copied or was kept.
 enum FirstLaunchNotice {
     static let markerKey = "symaira.firstLaunch.notice.v1"
     /// A `Bool`; once set the notice is not shown again.
     static let dismissedKey = "symaira.firstLaunch.notice.dismissed"
+    /// The per-item lines recorded at the launch that had migrations.
+    static let linesKey = "symaira.firstLaunch.notice.lines"
 
-    static let lines = [
-        "Symaira is the same app under a new identity. Your documents, settings and server token were carried over.",
-        "macOS permissions (microphone, screen recording, accessibility), vault folder bookmarks, Shortcuts and login items belong to the old app ID: you may be asked to allow them again the next time you use those features.",
-        "If a server token is missing on iPhone, enter it again in Connect server; iOS keychain items can stay tied to the old app ID.",
-    ]
+    /// What the startup migrations actually did. Deliberately item-by-item:
+    /// documents were never copied and are never claimed here.
+    struct MigrationSummary: Equatable, Sendable {
+        var defaultsCopied: [String] = []
+        var defaultsKept: [String] = []
+        var brainCopied: [String] = []
+        var brainKept: [String] = []
+        var dictationCopied: [String] = []
+        var dictationKept: [String] = []
+        var tokenCopied = false
+        var tokenKeptExisting = false
+        var tokenNeedsReentry = false
+        var tokenDenied = false
 
-    static func shouldShow(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: markerKey) && !defaults.bool(forKey: dismissedKey)
+        var hasUpgradeEvidence: Bool {
+            !defaultsCopied.isEmpty || !defaultsKept.isEmpty
+                || !brainCopied.isEmpty || !brainKept.isEmpty
+                || !dictationCopied.isEmpty || !dictationKept.isEmpty
+                || tokenCopied || tokenKeptExisting || tokenNeedsReentry || tokenDenied
+        }
     }
 
-    static func markLaunched(in defaults: UserDefaults = .standard) {
+    /// Facts that hold on every upgrade, regardless of what was migrated.
+    static let lines = [
+        "macOS permissions (microphone, screen recording, accessibility), vault folder bookmarks, Shortcuts and login items belong to the old app ID: you may be asked to allow them again the next time you use those features.",
+    ]
+
+    static func lines(for summary: MigrationSummary) -> [String] {
+        var result: [String] = []
+        if !summary.defaultsCopied.isEmpty {
+            result.append("Previous Desktop settings were copied: \(summary.defaultsCopied.count) key(s).")
+        }
+        if !summary.defaultsKept.isEmpty {
+            result.append("Settings already set in Symaira were kept: \(summary.defaultsKept.count) key(s).")
+        }
+        if !summary.brainCopied.isEmpty {
+            result.append("Former Brain settings were copied: \(summary.brainCopied.count) key(s).")
+        }
+        if !summary.brainKept.isEmpty {
+            result.append("Brain settings already set in Symaira were kept: \(summary.brainKept.count) key(s).")
+        }
+        if !summary.dictationCopied.isEmpty {
+            result.append("Dictation preferences were copied: \(summary.dictationCopied.count) key(s).")
+        }
+        if !summary.dictationKept.isEmpty {
+            result.append("Dictation preferences already set in Symaira were kept: \(summary.dictationKept.count) key(s).")
+        }
+        if summary.tokenCopied {
+            result.append("The server token was copied from the previous app.")
+        } else if summary.tokenKeptExisting {
+            result.append("The server token already in Symaira was kept.")
+        } else if summary.tokenNeedsReentry {
+            result.append(ServerTokenMigration.reentryHint)
+            if summary.tokenDenied {
+                result.append("The keychain prompt was dismissed; it will be offered again on a later launch.")
+            }
+        }
+        result.append(contentsOf: lines)
+        return result
+    }
+
+    static func pendingLines(in defaults: UserDefaults = .standard) -> [String]? {
+        guard let lines = defaults.stringArray(forKey: linesKey), !lines.isEmpty else { return nil }
+        return lines
+    }
+
+    static func shouldShow(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: markerKey)
+            && !defaults.bool(forKey: dismissedKey)
+            && pendingLines(in: defaults) != nil
+    }
+
+    /// Called once at startup. A fresh install records no lines and therefore
+    /// never shows the upgrade notice.
+    static func markLaunched(
+        in defaults: UserDefaults = .standard,
+        summary: MigrationSummary = MigrationSummary()
+    ) {
         defaults.set(true, forKey: markerKey)
+        let lines = Self.lines(for: summary)
+        if summary.hasUpgradeEvidence {
+            defaults.set(lines, forKey: linesKey)
+        } else {
+            defaults.removeObject(forKey: linesKey)
+        }
     }
 
     static func dismiss(in defaults: UserDefaults = .standard) {
         defaults.set(true, forKey: dismissedKey)
+        defaults.removeObject(forKey: linesKey)
     }
 }
 
@@ -34,17 +110,17 @@ enum FirstLaunchNotice {
 final class FirstLaunchNoticeModel: ObservableObject {
     static let shared = FirstLaunchNoticeModel()
 
-    @Published private(set) var isVisible: Bool
+    @Published private(set) var lines: [String]?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        isVisible = FirstLaunchNotice.shouldShow(in: defaults)
+        lines = FirstLaunchNotice.pendingLines(in: defaults)
     }
 
     func dismiss() {
         FirstLaunchNotice.dismiss(in: defaults)
-        isVisible = false
+        lines = nil
     }
 }
 
@@ -52,10 +128,10 @@ struct FirstLaunchNoticeBanner: View {
     @ObservedObject var model: FirstLaunchNoticeModel = .shared
 
     var body: some View {
-        if model.isVisible {
+        if let lines = model.lines {
             SymairaNotice(
                 title: "Welcome to Symaira",
-                message: FirstLaunchNotice.lines.joined(separator: "\n"),
+                message: lines.joined(separator: "\n"),
                 tone: .informative,
                 onDismiss: { model.dismiss() }
             )

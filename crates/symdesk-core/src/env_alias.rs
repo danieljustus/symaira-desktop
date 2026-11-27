@@ -7,9 +7,56 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 
-/// Variables that belong to test fixtures, oracles and child-process seams.
-/// They are deliberately not renamed (they are not user configuration).
-const TEST_ONLY: &[&str] = &[
+/// User-facing `SYMDESK_*` variables that gain a `SYMAIRA_*` spelling.
+///
+/// Derived from inventory 5a (`Dev/evidence/.../n3/rename-inventory.md`): only
+/// configuration/secret names are aliased. Test/oracle seams keep their names,
+/// so a newly added `SYMDESK_PORT_*` or fixture variable is never renamed by
+/// accident. `SYMDESK_PRE_RUST_BACKUP` is kept as an already-shipped alias.
+#[rustfmt::skip]
+const USER_FACING: &[&str] = &[
+    "SYMDESK_AGENT_MAX_ITERATIONS",
+    "SYMDESK_ANTHROPIC_URL",
+    "SYMDESK_COMPLETION_DESCRIPTIONS",
+    "SYMDESK_DATASET_EXPORT_MAX_SENSITIVITY",
+    "SYMDESK_HERMES_SESSION",
+    "SYMDESK_HISTORY_CHECKPOINT_MAX_AGE_DAYS",
+    "SYMDESK_HISTORY_MAX_AGE_DAYS",
+    "SYMDESK_HISTORY_MAX_PER_FILE",
+    "SYMDESK_INBOX",
+    "SYMDESK_INDEX_STATUS_PHASE",
+    "SYMDESK_LANG",
+    "SYMDESK_LLM_API_KEY",
+    "SYMDESK_LLM_MODEL",
+    "SYMDESK_LLM_PROVIDER",
+    "SYMDESK_MAX_TOKENS",
+    "SYMDESK_MEMORY",
+    "SYMDESK_OCR_LANGUAGE",
+    "SYMDESK_OLLAMA_MODEL",
+    "SYMDESK_OLLAMA_URL",
+    "SYMDESK_PAPERLESS_TOKEN_REF",
+    "SYMDESK_PRE_RUST_BACKUP",
+    "SYMDESK_RECIPE_RUNNER",
+    "SYMDESK_RESULTS_MAX_AGE_DAYS",
+    "SYMDESK_RESULTS_MAX_PER_TASK",
+    "SYMDESK_REVIEW_THRESHOLD",
+    "SYMDESK_SERVER_LISTEN",
+    "SYMDESK_SERVER_TOKEN",
+    "SYMDESK_SERVER_URL",
+    "SYMDESK_SERVE_MEMORY",
+    "SYMDESK_SIDECAR",
+    "SYMDESK_STORAGE_PATH_TEMPLATE",
+    "SYMDESK_TLS_CERT",
+    "SYMDESK_TLS_KEY",
+    "SYMDESK_TRASH_RETENTION_DAYS",
+    "SYMDESK_VAULT",
+    "SYMDESK_WORKER_ENGINE",
+    "SYMDESK_WORKER_ID",
+    "SYMDESK_WORKER_TOKEN",
+];
+
+/// Variables whose names stay unchanged in both programs (test/oracle seams).
+pub const KEEP_OLD: &[&str] = &[
     "SYMDESK_ADMIN_TOKEN",
     "SYMDESK_ARGS_FILE",
     "SYMDESK_CFG_CAPTURE_DIR",
@@ -42,8 +89,11 @@ const TEST_ONLY: &[&str] = &[
 /// The new name of a legacy user-facing variable, if it has one.
 #[must_use]
 pub fn new_name(old: &str) -> Option<String> {
+    if !USER_FACING.contains(&old) || KEEP_OLD.contains(&old) {
+        return None;
+    }
     let suffix = old.strip_prefix("SYMDESK_")?;
-    if suffix.is_empty() || TEST_ONLY.contains(&old) {
+    if suffix.is_empty() {
         return None;
     }
     Some(format!("SYMAIRA_{suffix}"))
@@ -147,6 +197,22 @@ mod tests {
         assert_eq!(new_name("SYMDESK_VERSION"), None);
         assert_eq!(old_name("SYMAIRA_VAULT").as_deref(), Some("SYMDESK_VAULT"));
         assert_eq!(old_name("SYMAIRA_PORT_INTERRUPT_READY"), None);
+    }
+
+    #[test]
+    fn allow_list_covers_user_variables_and_rejects_test_seams() {
+        for name in ["SYMDESK_MEMORY", "SYMDESK_SIDECAR", "SYMDESK_SERVER_TOKEN", "SYMDESK_VAULT"] {
+            assert!(new_name(name).is_some(), "{name} must be aliased");
+        }
+        for name in [
+            "SYMDESK_PORT_INTERRUPT_READY",
+            "SYMDESK_PORT_INTERRUPT_WRITER",
+            "SYMDESK_VERSION",
+            "SYMDESK_RETENTION_STATE_SPECIAL_FILE_READY",
+            "SYMDESK_UNUSED_BINARY",
+        ] {
+            assert_eq!(new_name(name), None, "{name} is a test seam");
+        }
     }
 
     #[test]

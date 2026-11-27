@@ -77,37 +77,8 @@ fn is_configuration_environment_name(name: &str) -> bool {
             | "XDG_DATA_HOME"
             | "XDG_CONFIG_HOME"
             | "XDG_CACHE_HOME"
-            | "SYMDESK_VAULT"
-            | "SYMDESK_INBOX"
-            | "SYMDESK_SIDECAR"
-            | "SYMDESK_REVIEW_THRESHOLD"
-            | "SYMDESK_LLM_PROVIDER"
-            | "SYMDESK_LLM_API_KEY"
-            | "SYMDESK_LLM_MODEL"
-            | "SYMDESK_OLLAMA_URL"
-            | "SYMDESK_RECIPE_RUNNER"
-            | "SYMDESK_HERMES_SESSION"
-            | "SYMDESK_LANG"
-            | "SYMDESK_MAX_TOKENS"
-            | "SYMDESK_HISTORY_MAX_PER_FILE"
-            | "SYMDESK_HISTORY_MAX_AGE_DAYS"
-            | "SYMDESK_HISTORY_CHECKPOINT_MAX_AGE_DAYS"
-            | "SYMDESK_TRASH_RETENTION_DAYS"
-            | "SYMDESK_RESULTS_MAX_AGE_DAYS"
-            | "SYMDESK_RESULTS_MAX_PER_TASK"
-            | "SYMDESK_AGENT_MAX_ITERATIONS"
-            | "SYMDESK_DATASET_EXPORT_MAX_SENSITIVITY"
-            | "SYMDESK_STORAGE_PATH_TEMPLATE"
-            | "SYMAIRA_VAULT"
-            | "SYMAIRA_INBOX"
-            | "SYMAIRA_SIDECAR"
-            | "SYMAIRA_LLM_API_KEY"
-            | "SYMAIRA_OLLAMA_URL"
-            | "SYMAIRA_SERVER_TOKEN"
-            | "SYMAIRA_WORKER_TOKEN"
-            | "SYMAIRA_ANTHROPIC_URL"
-            | "SYMAIRA_OLLAMA_MODEL"
-            | "SYMAIRA_SERVER_LISTEN"
+            // All user-facing SYMDESK_*/SYMAIRA_* names come from the central
+            // allow-list below, so new aliases are detected automatically.
             | "SYMRELATE_CONFIG_HOME"
             | "SYMRELATE_DATA_HOME"
             | "SYMRELATE_CACHE_HOME"
@@ -123,7 +94,11 @@ fn is_configuration_environment_name(name: &str) -> bool {
             | "SYMINGEST_IMAP_POLL_INTERVAL"
             | "SYMINGEST_OLLAMA_BASE_URL"
             | "SYMINGEST_OLLAMA_MODEL"
-    )
+    ) || crate::env_alias::new_name(name).is_some()
+        || name
+            .strip_prefix("SYMAIRA_")
+            .and_then(|suffix| crate::env_alias::new_name(&format!("SYMDESK_{suffix}")))
+            .is_some()
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]

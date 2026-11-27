@@ -6,19 +6,51 @@
 
 use std::ffi::OsString;
 
+/// User-facing `SYMBRAIN_*` variables that gain a `SYMAIRA_AGENTS_*` spelling.
+/// Fixture, oracle and build seams keep their names (inventory 5a and spec §6).
+#[rustfmt::skip]
+const USER_FACING: &[&str] = &[
+    "SYMBRAIN_AUDIT_ENABLED",
+    "SYMBRAIN_DEFAULT_PROFILE",
+    "SYMBRAIN_DENY_PRIVILEGE_SKIPS",
+    "SYMBRAIN_JWT",
+    "SYMBRAIN_MEMORY_DB",
+    "SYMBRAIN_MEMORY_DB_PATH",
+    "SYMBRAIN_MEMORY_SYNC_RELAY_PASSPHRASE",
+    "SYMBRAIN_MEMORY_SYNC_TOKEN",
+    "SYMBRAIN_MODULES_BROWSE",
+    "SYMBRAIN_MODULES_SCOPE",
+    "SYMBRAIN_PATTERNS_PROMOTION_THRESHOLD",
+    "SYMBRAIN_SERVERS_DESK_BINARY_PATH",
+    "SYMBRAIN_SERVERS_OPERATE_BINARY_PATH",
+    "SYMBRAIN_SERVERS_SCOPE_BINARY_PATH",
+    "SYMBRAIN_SERVERS_VAULT_BINARY_PATH",
+    "SYMBRAIN_SKILLS_BASE_DIR",
+    "SYMBRAIN_SKILLS_LIBRARY_DIR",
+    "SYMBRAIN_USAGE_CLAUDE_HISTORY",
+    "SYMBRAIN_USAGE_CODEX_HISTORY",
+    "SYMBRAIN_USAGE_DISCOVERY_HELPER",
+    "SYMBRAIN_USAGE_GROK_HISTORY",
+    "SYMBRAIN_USAGE_OPENCODE_HISTORY",
+];
+
 /// Fixture/build seams that keep their original names.
-const KEEP_OLD: &[&str] = &[
+pub const KEEP_OLD: &[&str] = &[
     "SYMBRAIN_VERSION",
     "SYMBRAIN_RAW_RELATIVE_CHILD",
     "SYMBRAIN_TEST_UNUSED_VAULT_CONFIG",
     "SYMBRAIN_RELEASE_BASE_URL",
+    "SYMBRAIN_GO_BINARY",
 ];
 
 /// The new name of a legacy Brain variable, if it has one.
 #[must_use]
 pub fn new_name(old: &str) -> Option<String> {
+    if !USER_FACING.contains(&old) || KEEP_OLD.contains(&old) {
+        return None;
+    }
     let suffix = old.strip_prefix("SYMBRAIN_")?;
-    if suffix.is_empty() || KEEP_OLD.contains(&old) {
+    if suffix.is_empty() {
         return None;
     }
     Some(format!("SYMAIRA_AGENTS_{suffix}"))
@@ -103,6 +135,30 @@ mod tests {
         assert_eq!(
             old_name("SYMAIRA_AGENTS_AUDIT_ENABLED").as_deref(),
             Some("SYMBRAIN_AUDIT_ENABLED")
+        );
+    }
+
+    #[test]
+    fn secrets_and_binary_paths_are_aliased_but_fixtures_are_not() {
+        for name in [
+            "SYMBRAIN_MEMORY_SYNC_TOKEN",
+            "SYMBRAIN_MEMORY_SYNC_RELAY_PASSPHRASE",
+            "SYMBRAIN_SERVERS_VAULT_BINARY_PATH",
+            "SYMBRAIN_MEMORY_DB",
+        ] {
+            assert!(new_name(name).is_some(), "{name} must be aliased");
+        }
+        for name in ["SYMBRAIN_GO_BINARY", "SYMBRAIN_VERSION", "SYMBRAIN_ACTIVITY_CLI_ORACLE_FIXTURE"] {
+            assert_eq!(new_name(name), None, "{name} is a fixture seam");
+        }
+        let env = |name: &str| match name {
+            "SYMBRAIN_MEMORY_SYNC_TOKEN" => Some(OsString::from("old-secret")),
+            "SYMAIRA_AGENTS_MEMORY_SYNC_TOKEN" => Some(OsString::from("new-secret")),
+            _ => None,
+        };
+        assert_eq!(
+            super::value_from("SYMBRAIN_MEMORY_SYNC_TOKEN", env, true),
+            Some(OsString::from("new-secret"))
         );
     }
 

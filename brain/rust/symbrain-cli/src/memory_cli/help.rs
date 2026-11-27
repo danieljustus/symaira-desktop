@@ -52,13 +52,15 @@ Flags:
   --push                  Only push local changes to the remote server.
                           (With neither flag, both directions run.)
   --token <token>         Bearer token for the remote API. May come from
-                          $SYMBRAIN_MEMORY_SYNC_TOKEN instead; never pass it on the command line in
+                          $SYMAIRA_AGENTS_MEMORY_SYNC_TOKEN (or legacy
+                          $SYMBRAIN_MEMORY_SYNC_TOKEN) instead; never pass it on the command line in
                           shared shells.
   --encrypted-relay       Exchange client-side AES-256-GCM encrypted blobs
                           through the remote /api/sync/relay endpoint, so the
                           relay never sees plaintext memory content.
   --relay-passphrase <p>  Passphrase for --encrypted-relay. May come from
-                          $SYMBRAIN_MEMORY_SYNC_RELAY_PASSPHRASE instead. Both peers must share it.
+                          $SYMAIRA_AGENTS_MEMORY_SYNC_RELAY_PASSPHRASE (or legacy
+                          $SYMBRAIN_MEMORY_SYNC_RELAY_PASSPHRASE) instead. Both peers must share it.
   --allow-insecure-http   Override the https requirement for non-loopback
                           remotes. Bearer tokens will be sent in the clear;
                           a WARNING is printed. Use only for testing.

@@ -84,7 +84,7 @@ pub fn parse_mode(value: Option<&str>) -> Result<Mode, String> {
 ///
 /// A value that is not valid Unicode or not one of the three modes.
 pub fn mode_from_env() -> Result<Mode, String> {
-    match std::env::var(ENV) {
+    match symdesk_core::env_alias::var(ENV) {
         Ok(value) => parse_mode(Some(&value)),
         Err(std::env::VarError::NotPresent) => Ok(Mode::Auto),
         Err(std::env::VarError::NotUnicode(_)) => {

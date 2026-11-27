@@ -86,21 +86,25 @@ fn deprecation_notice_is_one_stderr_line_and_never_on_mcp_stdout() {
         );
         assert!(!stdout.contains("deprecated"), "{label}");
         let lines: Vec<&str> = stderr.lines().collect();
+        let is_alias = binary.file_name().is_some_and(|name| name != "symaira");
         let deprecations: Vec<&str> = lines
             .iter()
             .copied()
             .filter(|line| line.contains("deprecated") && line.contains("environment variable"))
             .collect();
-        assert_eq!(deprecations.len(), 1, "{label}: {stderr:?}");
-        assert!(
-            deprecations[0].contains("SYMDESK_VAULT")
-                && deprecations[0].contains("SYMBRAIN_DEFAULT_PROFILE"),
-            "{label}: {stderr:?}"
-        );
-        let expected_len = if allowed_extra_line.is_some() { 2 } else { 1 };
-        assert_eq!(lines.len(), expected_len, "{label}: {stderr:?}");
+        // An alias call prints exactly one line (the alias notice); the env
+        // notice is emitted only for a direct `symaira` invocation.
+        assert_eq!(deprecations.len(), usize::from(!is_alias), "{label}: {stderr:?}");
+        if !is_alias {
+            assert!(
+                deprecations[0].contains("SYMDESK_VAULT")
+                    && deprecations[0].contains("SYMBRAIN_DEFAULT_PROFILE"),
+                "{label}: {stderr:?}"
+            );
+        }
+        assert_eq!(lines.len(), 1, "{label}: {stderr:?}");
         if let Some(extra) = allowed_extra_line {
-            assert_eq!(lines[1], extra.trim_end(), "{label}: {stderr:?}");
+            assert_eq!(lines[0], extra.trim_end(), "{label}: {stderr:?}");
         }
     }
 }

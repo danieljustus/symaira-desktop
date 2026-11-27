@@ -172,6 +172,28 @@ fn failed_copy_keeps_the_cli_working_on_the_old_paths() {
     fs::set_permissions(&blocker, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
+#[test]
+fn doctor_json_reports_legacy_state_as_an_array_of_paths() {
+    let root = scratch("layout-doctor-json");
+    seed_old(&root);
+    let _ = paths(&root, &unified());
+    let output = command(&root, &unified(), &["doctor", "--json"])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let dirs = report["legacy_state"].as_array().unwrap();
+    let dirs: Vec<&str> = dirs.iter().map(|value| value.as_str().unwrap()).collect();
+    assert!(
+        dirs.iter()
+            .any(|path| path.ends_with("config/symdesk")),
+        "legacy_state: {dirs:?}"
+    );
+    assert!(
+        dirs.iter().any(|path| path.ends_with("data/symdesk")),
+        "legacy_state: {dirs:?}"
+    );
+}
+
 /// C2: the unified binary opens the migrated memory DB under
 /// `symaira/agents/memory`, and the legacy DB stays byte-identical.
 #[test]

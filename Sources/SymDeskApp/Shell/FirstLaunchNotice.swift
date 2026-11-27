@@ -1,5 +1,4 @@
 import SwiftUI
-import SymDeskCore
 import SymairaTheme
 
 /// One-time, non-blocking explanation of what a bundle-ID change actually
@@ -26,6 +25,8 @@ enum FirstLaunchNotice {
         var tokenKeptExisting = false
         var tokenNeedsReentry = false
         var tokenDenied = false
+        /// Passed in from the migration so the string stays in one place.
+        var tokenReentryHint = ""
 
         var hasUpgradeEvidence: Bool {
             !defaultsCopied.isEmpty || !defaultsKept.isEmpty
@@ -34,6 +35,11 @@ enum FirstLaunchNotice {
                 || tokenCopied || tokenKeptExisting || tokenNeedsReentry || tokenDenied
         }
     }
+
+    /// Local copy of the hint: this file is on the Agents side of the
+    /// boundary and must not import `SymDeskCore`.
+    static let defaultReentryHint = "The server token was not carried over. "
+        + "Enter it again in Connect server so Symaira can reach your server."
 
     /// Facts that hold on every upgrade, regardless of what was migrated.
     static let lines = [
@@ -65,7 +71,8 @@ enum FirstLaunchNotice {
         } else if summary.tokenKeptExisting {
             result.append("The server token already in Symaira was kept.")
         } else if summary.tokenNeedsReentry {
-            result.append(ServerTokenMigration.reentryHint)
+            result.append(summary.tokenReentryHint.isEmpty
+                ? Self.defaultReentryHint : summary.tokenReentryHint)
             if summary.tokenDenied {
                 result.append("The keychain prompt was dismissed; it will be offered again on a later launch.")
             }

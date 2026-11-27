@@ -13,8 +13,9 @@ enum TestPreferenceCleanup {
         guard let passwd = getpwuid(getuid()) else { return }
         let realHome = URL(fileURLWithPath: String(cString: passwd.pointee.pw_dir))
         let url = realHome.appendingPathComponent("Library/Preferences/\(domain).plist")
-        // Do not call CFPreferences here: it can re-create the empty domain
-        // after the file is removed. Tests clear their own values first.
+        // cfprefsd can write an empty shell at process exit; the gate
+        // harness asserts and removes it afterwards. Clear values and remove
+        // the file here so nothing with values survives.
         for _ in 0..<20 where fm.fileExists(atPath: url.path) {
             try? fm.removeItem(at: url)
             if fm.fileExists(atPath: url.path) { Thread.sleep(forTimeInterval: 0.05) }

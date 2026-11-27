@@ -13,15 +13,8 @@ enum TestPreferenceCleanup {
         guard let passwd = getpwuid(getuid()) else { return }
         let realHome = URL(fileURLWithPath: String(cString: passwd.pointee.pw_dir))
         let url = realHome.appendingPathComponent("Library/Preferences/\(domain).plist")
-        if let keys = CFPreferencesCopyKeyList(
-            domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost
-        ) as? [String] {
-            for key in keys {
-                CFPreferencesSetValue(key as CFString, nil, domain as CFString,
-                                      kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-            }
-            CFPreferencesAppSynchronize(domain as CFString)
-        }
+        // Do not call CFPreferences here: it can re-create the empty domain
+        // after the file is removed. Tests clear their own values first.
         for _ in 0..<20 where fm.fileExists(atPath: url.path) {
             try? fm.removeItem(at: url)
             if fm.fileExists(atPath: url.path) { Thread.sleep(forTimeInterval: 0.05) }

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static UNIFIED: AtomicBool = AtomicBool::new(false);
+static FALLBACK: AtomicBool = AtomicBool::new(false);
 
 /// Called once at process entry, before any state resolution.
 pub fn set_unified() {
@@ -22,10 +23,26 @@ pub fn unified() -> bool {
     UNIFIED.load(Ordering::Relaxed)
 }
 
+/// A failed one-time copy keeps this process on the untouched legacy roots;
+/// no command is bricked and no half-migrated state is written.
+pub fn set_legacy_fallback() {
+    FALLBACK.store(true, Ordering::Relaxed);
+}
+
+/// True when this process must use the legacy state roots.
+#[must_use]
+pub fn legacy_fallback() -> bool {
+    FALLBACK.load(Ordering::Relaxed)
+}
+
 /// Directory component under config/data homes for document state.
 #[must_use]
 pub fn dir_name() -> &'static str {
-    if unified() { "symaira" } else { "symdesk" }
+    if unified() && !legacy_fallback() {
+        "symaira"
+    } else {
+        "symdesk"
+    }
 }
 
 /// Legacy directories that a `symaira` run leaves behind, for `doctor`.

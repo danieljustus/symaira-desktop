@@ -30,13 +30,22 @@ fn main() -> ExitCode {
     if invoked_as != "symbrain" {
         symbrain_core::namespace::set_unified_identity();
     }
-    notice_legacy_env();
+    let state = needs_state(&args);
+    // One stderr line for an alias; a direct invocation with legacy variables
+    // gets one env notice. Informational calls are exempt from both.
+    if invoked_as == "symaira" && state {
+        notice_legacy_env();
+    }
 
-    let mut migration = needs_state(&args).then(start_layout_copy).flatten();
-    if let Some(copy) = &mut migration
-        && !copy.settle(symaira_cutover::START_GRACE)
-    {
-        return ExitCode::from(1);
+    // The layout copy is synchronous: state commands must never create roots
+    // under the new layout while a copy is still running.
+    let copy = state.then(start_layout_copy).flatten();
+    if let Some(Err(error)) = &copy {
+        symdesk_core::namespace::set_legacy_fallback();
+        symbrain_core::namespace::set_legacy_fallback();
+        message(&format!(
+            "one-time state layout copy failed: {error}; continuing on the old paths (legacy state was left untouched; the copy is retried on the next run)"
+        ));
     }
 
     let code = match invoked_as {
@@ -62,8 +71,10 @@ fn main() -> ExitCode {
             }
         }
     };
-    if let Some(copy) = migration {
-        copy.finish(symaira_cutover::EXIT_GRACE);
+    if let Some(Ok(symaira_cutover::Outcome::Created { files, .. })) = &copy
+        && invoked_as == "symaira"
+    {
+        message(&format!("copied {files} state files into the symaira layout; old directories were left untouched"));
     }
     code
 }
@@ -93,7 +104,7 @@ fn needs_state(args: &[OsString]) -> bool {
 
 /// Legacy roots are copied into the unified configuration/data locations once.
 /// Caches are derived and stay where they are.
-fn start_layout_copy() -> Option<symaira_cutover::migration::Migration> {
+fn start_layout_copy() -> Option<io::Result<symaira_cutover::Outcome>> {
     use symaira_cutover::migration::Pair;
     let homes = symaira_cutover::Homes::from_env()?;
     let pair = |label, from: PathBuf, to: PathBuf| Pair { label, from, to };
@@ -119,10 +130,10 @@ fn start_layout_copy() -> Option<symaira_cutover::migration::Migration> {
             homes.data.join("symaira").join("agents"),
         ),
     ];
-    Some(symaira_cutover::migration::start(
+    Some(symaira_cutover::migration::ensure(
         "symaira-layout",
-        pairs,
-        homes.store(),
+        &pairs,
+        &homes.store(),
     ))
 }
 
@@ -147,6 +158,11 @@ fn notice_legacy_env() {
         "symaira: legacy environment variables {} are deprecated; use SYMAIRA_* / SYMAIRA_AGENTS_* replacements (old names are read through v0.17.x).",
         found.join(", ")
     );
+}
+
+/// Generic stderr diagnostic, never stdout (MCP purity).
+fn message(text: &str) {
+    let _ = writeln!(io::stderr(), "symaira: {text}");
 }
 
 /// Exactly one stderr line for an alias invocation, never on stdout. MCP

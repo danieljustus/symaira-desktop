@@ -3025,22 +3025,46 @@ fn validate_remote_command(args: &[String]) -> Option<String> {
     None
 }
 
+/// Names that carry credentials. Both spellings are stripped before a remote
+/// command child is spawned, including renamed secrets from N3/N2b.
+fn is_secret_env(key: &OsStr) -> bool {
+    let Some(name) = key.to_str() else {
+        return false;
+    };
+    let Some(suffix) = ["SYMDESK_", "SYMAIRA_", "SYMBRAIN_", "SYMAIRA_AGENTS_"]
+        .into_iter()
+        .filter_map(|prefix| name.strip_prefix(prefix))
+        .next()
+    else {
+        return false;
+    };
+    suffix.ends_with("_TOKEN")
+        || suffix.ends_with("_API_KEY")
+        || suffix.ends_with("_PASSPHRASE")
+        || suffix.ends_with("_SECRET")
+        || suffix.ends_with("_DSN")
+        || suffix == "JWT"
+}
+
 fn filtered_subprocess_env<I>(parent: I, vault_root: &Path) -> Vec<(OsString, OsString)>
 where
     I: IntoIterator<Item = (OsString, OsString)>,
 {
+    let sidecar = vault_root
+        .join(".symdesk/server/sidecar.db")
+        .into_os_string();
     let mut environment: Vec<_> = parent
         .into_iter()
         .filter(|(key, _)| {
-            key != OsStr::new("SYMDESK_SERVER_TOKEN") && key != OsStr::new("SYMDESK_WORKER_TOKEN")
+            !is_secret_env(key)
+                && key != OsStr::new("SYMDESK_SIDECAR")
+                && key != OsStr::new("SYMAIRA_SIDECAR")
         })
         .collect();
-    environment.push((
-        OsString::from("SYMDESK_SIDECAR"),
-        vault_root
-            .join(".symdesk/server/sidecar.db")
-            .into_os_string(),
-    ));
+    // Force both spellings: the child may be a frozen binary (old name) or
+    // the unified one (new name), and an inherited override must not win.
+    environment.push((OsString::from("SYMDESK_SIDECAR"), sidecar.clone()));
+    environment.push((OsString::from("SYMAIRA_SIDECAR"), sidecar));
     environment
 }
 
@@ -6471,6 +6495,27 @@ mod tests {
                     OsString::from("SYMDESK_WORKER_TOKEN"),
                     OsString::from("worker-secret"),
                 ),
+                // C3: the renamed secrets and an inherited sidecar override.
+                (
+                    OsString::from("SYMAIRA_SERVER_TOKEN"),
+                    OsString::from("new-server-secret"),
+                ),
+                (
+                    OsString::from("SYMAIRA_WORKER_TOKEN"),
+                    OsString::from("new-worker-secret"),
+                ),
+                (
+                    OsString::from("SYMAIRA_LLM_API_KEY"),
+                    OsString::from("llm-secret"),
+                ),
+                (
+                    OsString::from("SYMAIRA_SIDECAR"),
+                    OsString::from("/attacker/sidecar.db"),
+                ),
+                (
+                    OsString::from("SYMDESK_SIDECAR"),
+                    OsString::from("/attacker/other-sidecar.db"),
+                ),
             ],
             root,
         );
@@ -6478,16 +6523,36 @@ mod tests {
             env.iter()
                 .any(|(key, value)| key == "PATH" && value == "/bin")
         );
-        assert!(
-            !env.iter()
-                .any(|(key, _)| { key == "SYMDESK_SERVER_TOKEN" || key == "SYMDESK_WORKER_TOKEN" })
-        );
+        for secret in [
+            "SYMDESK_SERVER_TOKEN",
+            "SYMDESK_WORKER_TOKEN",
+            "SYMAIRA_SERVER_TOKEN",
+            "SYMAIRA_WORKER_TOKEN",
+            "SYMAIRA_LLM_API_KEY",
+        ] {
+            assert!(
+                !env.iter().any(|(key, _)| key == secret),
+                "{secret} leaked into the remote child"
+            );
+        }
         let expected_sidecar = Path::new("/vault/root")
             .join(".symdesk/server/sidecar.db")
             .into_os_string();
-        assert!(
+        assert_eq!(
             env.iter()
-                .any(|(key, value)| { key == "SYMDESK_SIDECAR" && value == &expected_sidecar })
+                .filter(|(key, _)| key == "SYMAIRA_SIDECAR")
+                .map(|(_, value)| value)
+                .collect::<Vec<_>>(),
+            vec![&expected_sidecar],
+            "the new sidecar name must be forced, not inherited"
+        );
+        assert_eq!(
+            env.iter()
+                .filter(|(key, _)| key == "SYMDESK_SIDECAR")
+                .map(|(_, value)| value)
+                .collect::<Vec<_>>(),
+            vec![&expected_sidecar],
+            "the legacy sidecar name must also be forced"
         );
     }
 

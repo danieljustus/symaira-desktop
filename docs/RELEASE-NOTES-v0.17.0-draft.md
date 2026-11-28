@@ -27,7 +27,7 @@ release and are removed in v0.18.0.
 | Old location | New location | Rule |
 |---|---|---|
 | `$XDG_CONFIG_HOME/symdesk/` | `$XDG_CONFIG_HOME/symaira/` | Copied once; config file names unchanged |
-| `$XDG_DATA_HOME/symdesk/` | `$XDG_DATA_HOME/symaira/` | Copied once, including derived sidecar indexes |
+| `$XDG_DATA_HOME/symdesk/` | `$XDG_DATA_HOME/symaira/` | Copied once; derived sidecar indexes may be rebuilt instead |
 | `$XDG_CACHE_HOME/symdesk/` | unchanged | Derived cache is not migrated |
 | `$XDG_CONFIG_HOME/symbrain/` | `$XDG_CONFIG_HOME/symaira/agents/` | Copied once |
 | `$XDG_DATA_HOME/symbrain/` | `$XDG_DATA_HOME/symaira/agents/` | Copied once (memory DB, skills) |
@@ -40,23 +40,40 @@ binaries are *not* the release binaries: they keep the old locations so frozen
 replays and recorded fixtures stay byte-identical.
 
 On the first `symaira` invocation that needs state, the `symaira-cutover`
-mechanism copies (never moves) the old directories into the new ones:
+mechanism copies (never moves) the old directories into the new ones. The copy
+finishes before the command reads or writes state; a second process waits on
+the lock instead of creating roots that would defeat the copy.
 
-- SHA-256 manifest over the staged tree, verified before publication;
-- per-layout marker at `$XDG_STATE_HOME/symaira/cutover-backups/symaira-layout.json`;
+- SHA-256 manifest over the staged tree, verified before publication; the
+  staged tree is removed after a successful commit (no second full copy is
+  retained);
+- per-layout marker at `$XDG_STATE_HOME/symaira/cutover-backups/symaira-layout.json`
+  with `roots_copied` and `roots_skipped_preexisting`; `state: "copied"` is
+  written only when every root was copied or was already present before the
+  migration started;
 - an advisory lock plus a resumable `.<app>-resume.partial` tree, so an
-  interrupted copy completes on the next run;
-- if a new directory already exists, it wins: no merge, no overwrite, and the
-  leftover old directory is reported by `symaira doctor` (also in `--json` as
-  `legacy_state`);
+  interrupted copy completes on the next run; temporary publish trees are
+  removed on failure;
+- WAL-mode SQLite databases (`*.db`, `*.db-wal`, `*.db-shm`) are copied as one
+  group and the group is retried if a checkpoint changes it mid-copy;
+- if a new directory already existed before the copy, it wins: no merge, no
+  overwrite, and the leftover old directory is reported by `symaira doctor`
+  (also in `--json` as `legacy_state`);
+- if the copy fails, the command warns on stderr and continues on the old
+  paths for that run with the legacy directory untouched; `doctor` stays
+  usable and the copy is retried next time;
 - commands that never need state (`help`, `version`, `completion`) do not
-  trigger a copy.
+  trigger a copy. `SYMAIRA_CUTOVER_BACKUP=off` only disables the older
+  pre-Rust **backup**; it never skips this layout migration.
 
 ## Environment variables
 
 User-facing variables gained new names. The new name wins when both are set;
-the old name is a fallback through v0.17.x and produces **one** stderr line per
-process listing all old variables used. Nothing is written to MCP stdout.
+the old name is a fallback through v0.17.x. A direct `symaira` invocation
+prints **one** stderr line listing all legacy variables used; an alias call
+prints its single alias-deprecation line instead. Informational commands
+(`help`, `version`, `completion`) print neither. Nothing is written to MCP
+stdout.
 
 | Old | New |
 |---|---|
@@ -74,8 +91,9 @@ Test, oracle and child-process seams keep their old spellings; they are not
 user configuration. This includes `SYMDESK_PORT_*`, `SYMDESK_HISTORY_ORACLE`,
 `SYMDESK_INDEX_ENV_LOCK`, `SYMDESK_SERVE_IO_*`, `SYMDESK_STATUS_*`,
 `SYMDESK_ARGS_FILE`, `SYMDESK_UPDATE_FIXTURES`, `SYMBRAIN_VERSION`,
-`SYMBRAIN_RAW_RELATIVE_CHILD` and `SYMBRAIN_RELEASE_BASE_URL`. Config values
-that are *read* from the environment by tests still work via the fallback.
+`SYMBRAIN_RAW_RELATIVE_CHILD`, `SYMBRAIN_RELEASE_BASE_URL` and
+`SYMBRAIN_GO_BINARY`. Aliased variables still accept the old spelling as a
+fallback in the unified binary.
 
 ## Rollback
 
@@ -84,10 +102,22 @@ that are *read* from the environment by tests still work via the fallback.
 2. Do **not** delete the old directories after installing v0.17.0. Any document
    changes made after the switch live only in the new locations; v0.16.x will
    not see them. Copy them back deliberately before rolling back.
-3. To undo a new-state experiment, restore from the verified cutover manifest
-   (`$XDG_STATE_HOME/symaira/cutover-backups/symaira-layout.json`, with the
-   staged tree alongside it) into the recorded old paths. The same copy
-   technique the backups use verifies SHA-256 before it counts as complete.
+3. To undo a new-state experiment, copy the new state back over the old paths
+   (new state wins; this is a deliberate overwrite, not a merge). With the
+   same XDG roots used by v0.17.0:
+
+   ```sh
+   cp -Rp "${XDG_CONFIG_HOME:-$HOME/.config}/symaira/." "${XDG_CONFIG_HOME:-$HOME/.config}/symdesk/"
+   cp -Rp "${XDG_DATA_HOME:-$HOME/.local/share}/symaira/." "${XDG_DATA_HOME:-$HOME/.local/share}/symdesk/"
+   cp -Rp "${XDG_CONFIG_HOME:-$HOME/.config}/symaira/agents/." "${XDG_CONFIG_HOME:-$HOME/.config}/symbrain/"
+   cp -Rp "${XDG_DATA_HOME:-$HOME/.local/share}/symaira/agents/." "${XDG_DATA_HOME:-$HOME/.local/share}/symbrain/"
+   ```
+
+   Stop all running v0.17.0 commands first (especially `symaira mcp`, `serve`
+   and `agents mcp`) so the WAL groups are not being written. Compare with
+   `diff -r` afterwards. The migration marker
+   `$XDG_STATE_HOME/symaira/cutover-backups/symaira-layout.json` records which
+   roots were copied and which were skipped because they already existed.
 4. Aliases disappear in v0.18.0: update scripts to `symaira` and
    `symaira agents` before upgrading.
 
@@ -95,8 +125,11 @@ that are *read* from the environment by tests still work via the fallback.
 
 The Homebrew tap must rename its formula token from `symdesk` to `symaira` and
 add `formula_renames.json` mapping `symdesk → symaira` so existing installations
-upgrade instead of installing twice. The tap repository is deliberately not
-edited here. The formula rendered by this repository already includes the old
+upgrade instead of installing twice. The `symaira` formula installs a
+`bin/symbrain` alias symlink while the existing `symbrain.rb` formula installs
+a real `bin/symbrain` binary; the tap must declare `conflicts_with "symbrain"`
+(or stop installing the alias) so both formulae cannot install the same path.
+The tap repository is deliberately not edited here. The formula rendered by this repository already includes the old
 alias test lines.
 
 ## Verification

@@ -136,7 +136,7 @@ pub(super) fn run(
 }
 
 fn env_bytes(name: &str) -> Vec<u8> {
-    flags::bytes(&std::env::var_os(name).unwrap_or_default())
+    flags::bytes(&symbrain_core::env_alias::var_os(name).unwrap_or_default())
 }
 
 fn table(report: &Report) -> String {

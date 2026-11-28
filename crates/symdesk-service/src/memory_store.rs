@@ -92,7 +92,7 @@ const GATEWAY_DATABASE_ENV: &str = "SYMBRAIN_MEMORY_DB";
 /// from the current working directory, as the gateway does.
 #[must_use]
 pub fn default_database() -> PathBuf {
-    match env::var_os(GATEWAY_DATABASE_ENV).filter(|value| !value.is_empty()) {
+    match symbrain_core::env_alias::var_os(GATEWAY_DATABASE_ENV).filter(|value| !value.is_empty()) {
         Some(path) => PathBuf::from(path),
         None => symbrain_core::paths::resolve_memory_db_path_uncached(None),
     }

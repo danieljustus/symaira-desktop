@@ -364,3 +364,5 @@ mod tests_background;
 mod tests_migration;
 #[cfg(test)]
 mod tests_order;
+#[cfg(test)]
+mod tests_wal;

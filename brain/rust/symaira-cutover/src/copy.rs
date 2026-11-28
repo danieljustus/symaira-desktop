@@ -1,6 +1,9 @@
 //! Non-following recursive copy that records a manifest entry per node.
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,6 +88,7 @@ fn copy_dir(
         .push(entry(label, rel, "dir", mode, None, None));
     let mut children: Vec<_> = fs::read_dir(src)?.collect::<io::Result<_>>()?;
     children.sort_by_key(fs::DirEntry::file_name);
+    let (grouped, groups) = wal_groups(&children);
     if resumed {
         // Sources deleted since the cancelled run must not stay in the backup.
         for stale in fs::read_dir(dest)? {
@@ -94,8 +98,14 @@ fn copy_dir(
             }
         }
     }
+    for name in groups {
+        copy_wal_group(src, dest, &name, label, rel, walk)?;
+    }
     for child in children {
         let name = child.file_name();
+        if grouped.contains(&name) {
+            continue;
+        }
         let (from, to, child_rel) = (src.join(&name), dest.join(&name), rel.join(&name));
         let meta = fs::symlink_metadata(&from)?;
         let kind = meta.file_type();
@@ -110,6 +120,8 @@ fn copy_dir(
             walk.entries.push(value);
         } else if kind.is_file() {
             let (sha, size) = copy_file(&from, &to, walk)?;
+            #[cfg(test)]
+            crate::tests_wal::after_db_copy(&from);
             let file_mode = meta.permissions().mode() & 0o7777;
             fs::set_permissions(&to, fs::Permissions::from_mode(file_mode))?;
             walk.entries.push(entry(
@@ -126,6 +138,107 @@ fn copy_dir(
         // Sockets, FIFOs and devices are runtime endpoints, not state; skipped.
     }
     fs::set_permissions(dest, fs::Permissions::from_mode(mode))
+}
+
+fn suffix_base(name: &OsStr, suffix: &str) -> Option<OsString> {
+    let bytes = name.as_bytes();
+    let tail = suffix.as_bytes();
+    bytes
+        .strip_suffix(tail)
+        .map(|base| OsString::from_vec(base.to_vec()))
+}
+
+fn with_suffix(base: &OsStr, suffix: &str) -> OsString {
+    let mut bytes = base.as_bytes().to_vec();
+    bytes.extend_from_slice(suffix.as_bytes());
+    OsString::from_vec(bytes)
+}
+
+/// Groups of WAL-mode SQLite files that must be copied as one consistent set.
+/// The database file, its `-shm` and its `-wal` siblings are all included.
+fn wal_groups(children: &[fs::DirEntry]) -> (HashSet<OsString>, Vec<Vec<OsString>>) {
+    let names: HashSet<OsString> = children.iter().map(fs::DirEntry::file_name).collect();
+    let mut grouped = HashSet::new();
+    let mut groups = Vec::new();
+    for name in &names {
+        if grouped.contains(name) {
+            continue;
+        }
+        let Some(base) = suffix_base(name, "-wal").or_else(|| suffix_base(name, "-shm")) else {
+            continue;
+        };
+        if !names.contains(&base) {
+            continue;
+        }
+        let mut members = vec![base.clone()];
+        for suffix in ["-shm", "-wal"] {
+            let sibling = with_suffix(&base, suffix);
+            if names.contains(&sibling) {
+                members.push(sibling);
+            }
+        }
+        members.sort();
+        grouped.extend(members.iter().cloned());
+        groups.push(members);
+    }
+    (grouped, groups)
+}
+
+fn group_stamps(src: &Path, members: &[OsString]) -> io::Result<Vec<(u64, Option<SystemTime>)>> {
+    members.iter().map(|name| stamp(&src.join(name))).collect()
+}
+
+/// Copies a db/-wal/-shm group, retrying the whole group if any member changed
+/// during the copy. A checksum proves copy-vs-copy; re-statting the group
+/// proves the three files still describe one point in time.
+fn copy_wal_group(
+    src: &Path,
+    dest: &Path,
+    members: &[OsString],
+    label: &str,
+    rel: &Path,
+    walk: &mut Walk<'_>,
+) -> io::Result<()> {
+    const GROUP_ATTEMPTS: usize = 3;
+    for _ in 0..GROUP_ATTEMPTS {
+        walk.check()?;
+        let before = group_stamps(src, members)?;
+        let mut entries = Vec::new();
+        let mut files = 0_u64;
+        let mut bytes = 0_u64;
+        for name in members {
+            let (from, to, child_rel) = (src.join(name), dest.join(name), rel.join(name));
+            let (sha, size) = copy_file(&from, &to, walk)?;
+            #[cfg(test)]
+            crate::tests_wal::after_db_copy(&from);
+            let mode = fs::symlink_metadata(&from)?.permissions().mode() & 0o7777;
+            fs::set_permissions(&to, fs::Permissions::from_mode(mode))?;
+            entries.push(entry(
+                label,
+                &child_rel,
+                "file",
+                mode,
+                Some(sha),
+                Some(size),
+            ));
+            files += 1;
+            bytes += size;
+        }
+        if group_stamps(src, members)? == before {
+            walk.entries.extend(entries);
+            walk.totals.0 += files;
+            walk.totals.1 += bytes;
+            return Ok(());
+        }
+        // A checkpoint or writer moved the group; discard this mixed snapshot.
+        for name in members {
+            clear(&dest.join(name))?;
+        }
+    }
+    Err(io::Error::other(format!(
+        "SQLite WAL group in {} kept changing while it was copied; stop the writer and retry",
+        src.display()
+    )))
 }
 
 /// Removes whatever sits at `path` (a leftover of a cancelled run); absent is fine.

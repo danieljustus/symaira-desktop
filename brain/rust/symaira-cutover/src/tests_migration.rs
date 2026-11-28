@@ -100,14 +100,170 @@ fn resumes_a_partial_copy() {
     let marker = fs::read_to_string(store.join("symaira-layout.json")).unwrap();
     assert!(marker.contains("\"state\": \"copied\""), "{marker}");
     assert!(
-        store
-            .join(".symaira-layout-resume.partial/manifest.json")
-            .is_file()
+        !store.join(".symaira-layout-resume.partial").exists(),
+        "the staged tree is removed after a successful commit"
     );
 }
 
+/// C1: a new root created by another command while the copy is running must
+/// not be silently treated as "new wins". The marker may only say `copied`
+/// when every root was actually copied or was present before the migration.
 #[test]
-fn a_live_lock_holder_defers_the_copy() {
+fn a_new_root_created_during_the_copy_fails_the_marker() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let store = root.join("store");
+    let pair = pair(root, "config", "old-config", "new-config");
+    fs::create_dir(&pair.from).unwrap();
+    for index in 0..40 {
+        fs::write(
+            pair.from.join(format!("slow-{index:04}.db")),
+            vec![7_u8; 4096],
+        )
+        .unwrap();
+    }
+    let intruder = pair.to.clone();
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        fs::create_dir_all(&intruder).unwrap();
+        fs::write(intruder.join("config.toml"), "raced").unwrap();
+    });
+    let outcome = ensure("symaira-layout", std::slice::from_ref(&pair), &store);
+    writer.join().unwrap();
+    assert!(
+        outcome.is_err(),
+        "a root created mid-copy must not count as pre-existing: {outcome:?}"
+    );
+    let marker = store.join("symaira-layout.json");
+    assert!(!marker.exists(), "no copied marker after a raced root");
+    assert_eq!(fs::read(pair.to.join("config.toml")).unwrap(), b"raced");
+    assert!(
+        !temp_leftovers(&store),
+        "a failed commit must not leave a second full copy behind"
+    );
+}
+
+/// C1: the marker records which roots were skipped because they pre-existed
+/// the migration, and which were copied.
+#[test]
+fn marker_records_preexisting_roots_and_copied_roots() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let store = root.join("store");
+    let copied = pair(root, "config", "old-config", "new-config");
+    let skipped = pair(root, "data", "old-data", "new-data");
+    for pair in [&copied, &skipped] {
+        fs::create_dir(&pair.from).unwrap();
+        fs::write(pair.from.join("state"), "old").unwrap();
+    }
+    fs::create_dir(&skipped.to).unwrap();
+    fs::write(skipped.to.join("state"), "pre-existing").unwrap();
+
+    let outcome = ensure("symaira-layout", &[copied.clone(), skipped.clone()], &store).unwrap();
+    assert!(matches!(outcome, Outcome::Created { .. }), "{outcome:?}");
+    let marker: serde_json::Value =
+        serde_json::from_slice(&fs::read(store.join("symaira-layout.json")).unwrap()).unwrap();
+    assert_eq!(marker["state"], "copied");
+    assert_eq!(marker["roots_copied"], serde_json::json!(["config"]));
+    assert_eq!(
+        marker["roots_skipped_preexisting"],
+        serde_json::json!(["data"])
+    );
+    assert_eq!(fs::read(skipped.to.join("state")).unwrap(), b"pre-existing");
+    assert_eq!(fs::read(copied.to.join("state")).unwrap(), b"old");
+}
+
+/// C1: a second process waits for the live copy instead of proceeding with
+/// an empty new layout.
+#[test]
+fn a_second_run_waits_for_the_live_copy() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let store = root.join("store");
+    let pair = pair(root, "config", "old-config", "new-config");
+    fs::create_dir(&pair.from).unwrap();
+    for index in 0..40 {
+        fs::write(
+            pair.from.join(format!("slow-{index:04}.db")),
+            vec![7_u8; 4096],
+        )
+        .unwrap();
+    }
+    let first = std::thread::spawn({
+        let store = store.clone();
+        let pair = pair.clone();
+        move || ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap()
+    });
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let second = ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap();
+    assert!(
+        !matches!(second, Outcome::InProgress),
+        "the second run must wait, not proceed: {second:?}"
+    );
+    assert!(matches!(first.join().unwrap(), Outcome::Created { .. }));
+    assert_eq!(
+        fs::read(pair.to.join("slow-0000.db")).unwrap(),
+        vec![7_u8; 4096]
+    );
+}
+
+fn temp_leftovers(store: &std::path::Path) -> bool {
+    fs::read_dir(store).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("symaira-migrate")
+    })
+}
+
+/// I2: a checkpoint racing between the `.db` and `-wal` file copies must not
+/// produce a database that lost committed frames.
+#[test]
+fn wal_group_is_copied_consistently_when_a_checkpoint_races() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let store = root.join("store");
+    let pair = pair(root, "data", "old-data", "new-data");
+    fs::create_dir(&pair.from).unwrap();
+    let db = pair.from.join("default.db");
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    connection
+        .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE notes (id INTEGER PRIMARY KEY);")
+        .unwrap();
+    for id in 0..50 {
+        connection
+            .execute("INSERT INTO notes (id) VALUES (?1)", [id])
+            .unwrap();
+    }
+    assert!(
+        pair.from.join("default.db-wal").exists(),
+        "prepared WAL frames"
+    );
+
+    crate::tests_wal::arm(Box::new(move || {
+        connection
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO notes (id) VALUES (50);")
+            .unwrap();
+        // Keep the writer alive so the WAL group exists for the retry.
+        std::mem::forget(connection);
+    }));
+
+    let outcome = ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap();
+    assert!(matches!(outcome, Outcome::Created { .. }), "{outcome:?}");
+    let copied = rusqlite::Connection::open(pair.to.join("default.db")).unwrap();
+    let count: i64 = copied
+        .query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 51, "the copy must contain the committed WAL frames");
+    let integrity: String = copied
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+}
+
+#[test]
+fn a_live_lock_holder_waits_then_copies() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let store = root.join("store");
@@ -118,15 +274,21 @@ fn a_live_lock_holder_defers_the_copy() {
     let slot = crate::lock::try_acquire(&store, "symaira-layout")
         .unwrap()
         .unwrap();
-
-    assert_eq!(
-        ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap(),
-        Outcome::InProgress
+    assert!(
+        crate::lock::try_acquire(&store, "symaira-layout")
+            .unwrap()
+            .is_none()
     );
-    assert!(!pair.to.exists());
-    drop(slot);
+    let holder = pair.to.clone();
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        drop(slot);
+        assert!(!holder.exists(), "the copy must wait for the lock");
+    });
     assert!(matches!(
-        ensure("symaira-layout", &[pair], &store).unwrap(),
+        ensure("symaira-layout", std::slice::from_ref(&pair), &store).unwrap(),
         Outcome::Created { .. }
     ));
+    releaser.join().unwrap();
+    assert_eq!(fs::read(pair.to.join("config.toml")).unwrap(), b"old");
 }

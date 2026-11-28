@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static UNIFIED_LAYOUT: AtomicBool = AtomicBool::new(false);
 static UNIFIED_IDENTITY: AtomicBool = AtomicBool::new(false);
+static FALLBACK: AtomicBool = AtomicBool::new(false);
 
 /// Switches XDG state resolution. Aliases of `symaira` also use this layout.
 pub fn set_unified_layout() {
@@ -26,10 +27,22 @@ pub fn unified_layout() -> bool {
     UNIFIED_LAYOUT.load(Ordering::Relaxed)
 }
 
+/// A failed one-time layout copy keeps this process on the untouched legacy
+/// `symbrain` roots (including the memory DB) instead of creating a split store.
+pub fn set_legacy_fallback() {
+    FALLBACK.store(true, Ordering::Relaxed);
+}
+
+/// True when this process must use the legacy state roots.
+#[must_use]
+pub fn legacy_fallback() -> bool {
+    FALLBACK.load(Ordering::Relaxed)
+}
+
 /// Directory components below an XDG base home.
 #[must_use]
 pub fn dir() -> PathBuf {
-    if unified_layout() {
+    if unified_layout() && !legacy_fallback() {
         PathBuf::from("symaira").join("agents")
     } else {
         PathBuf::from("symbrain")

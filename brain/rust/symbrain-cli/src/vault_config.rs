@@ -10,7 +10,12 @@ pub(super) fn configured_override(path: &Path, variable: &str) -> Option<PathBuf
         Ok(directory) => read_document(&directory.join(".symbrain.toml"))?,
         Err(_) => DocumentMut::new(),
     };
-    resolve(&global, &project, variable, |name| std::env::var_os(name))
+    resolve(
+        &global,
+        &project,
+        variable,
+        symbrain_core::env_alias::var_os,
+    )
 }
 
 /// Applies `CoreKit` v0.18.2 `configkit` semantics: every present value is

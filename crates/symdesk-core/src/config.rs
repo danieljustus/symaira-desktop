@@ -61,7 +61,10 @@ fn collect_environment(
     Ok(environment)
 }
 
-fn is_configuration_environment_name(name: &str) -> bool {
+/// Whether a non-UTF-8 value for `name` is a configuration error (public for
+/// the alias contract test in the `symaira` CLI crate).
+#[must_use]
+pub fn is_configuration_environment_name(name: &str) -> bool {
     // Match the keys consumed by these loaders, not whole namespaces. Keep
     // this exact list aligned with the configuration and path lookups below.
     matches!(
@@ -77,6 +80,8 @@ fn is_configuration_environment_name(name: &str) -> bool {
             | "XDG_DATA_HOME"
             | "XDG_CONFIG_HOME"
             | "XDG_CACHE_HOME"
+            // Frozen `symdesk` contract: only these legacy names were treated
+            // as configuration; adding a name here changes exit codes.
             | "SYMDESK_VAULT"
             | "SYMDESK_INBOX"
             | "SYMDESK_SIDECAR"
@@ -98,16 +103,8 @@ fn is_configuration_environment_name(name: &str) -> bool {
             | "SYMDESK_AGENT_MAX_ITERATIONS"
             | "SYMDESK_DATASET_EXPORT_MAX_SENSITIVITY"
             | "SYMDESK_STORAGE_PATH_TEMPLATE"
-            | "SYMAIRA_VAULT"
-            | "SYMAIRA_INBOX"
-            | "SYMAIRA_SIDECAR"
-            | "SYMAIRA_LLM_API_KEY"
-            | "SYMAIRA_OLLAMA_URL"
-            | "SYMAIRA_SERVER_TOKEN"
-            | "SYMAIRA_WORKER_TOKEN"
-            | "SYMAIRA_ANTHROPIC_URL"
-            | "SYMAIRA_OLLAMA_MODEL"
-            | "SYMAIRA_SERVER_LISTEN"
+            // New names: derived from the central allow-list so no user-facing
+            // alias is missed (M3), without changing the frozen legacy set.
             | "SYMRELATE_CONFIG_HOME"
             | "SYMRELATE_DATA_HOME"
             | "SYMRELATE_CACHE_HOME"
@@ -123,7 +120,10 @@ fn is_configuration_environment_name(name: &str) -> bool {
             | "SYMINGEST_IMAP_POLL_INTERVAL"
             | "SYMINGEST_OLLAMA_BASE_URL"
             | "SYMINGEST_OLLAMA_MODEL"
-    )
+    ) || name
+        .strip_prefix("SYMAIRA_")
+        .and_then(|suffix| crate::env_alias::new_name(&format!("SYMDESK_{suffix}")))
+        .is_some()
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]

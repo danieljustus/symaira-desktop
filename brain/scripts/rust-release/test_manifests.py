@@ -170,9 +170,9 @@ class Manifests(unittest.TestCase):
 
     def test_release_workflow_publishes_and_commits_all_three_formulae_together(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
-        for name in ("symbrain.rb", "symbrowse.rb", "symdesk.rb"):
+        for name in ("symaira.rb", "symbrain.rb", "symbrowse.rb"):
             self.assertIn(f'cp "$RUNNER_TEMP/manifests/{name}" "$tap/Formula/{name}"', workflow)
-        self.assertIn("git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symdesk.rb\n", workflow)
+        self.assertIn("git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symaira.rb\n", workflow)
         self.assertEqual(workflow.count("git push origin HEAD"), 1)  # one tap commit, no second pusher
 
     def test_only_the_release_workflow_writes_tap_formulae(self):

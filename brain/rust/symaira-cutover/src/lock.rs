@@ -7,6 +7,7 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// Exclusive right to back up one app; released on drop or process death.
 pub(crate) struct Slot {
@@ -26,6 +27,26 @@ pub(crate) fn try_acquire(store: &Path, app: &str) -> io::Result<Option<Slot>> {
         Ok(()) => Ok(Some(Slot { _file: file })),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
+/// Waits for the slot instead of proceeding on an empty new layout. The lock
+/// is released by the kernel if its holder dies; a bounded wait keeps a
+/// stalled copier from hanging every later command forever.
+pub(crate) fn acquire(store: &Path, app: &str) -> io::Result<Slot> {
+    const WAIT: Duration = Duration::from_secs(120);
+    let started = Instant::now();
+    loop {
+        if let Some(slot) = try_acquire(store, app)? {
+            return Ok(slot);
+        }
+        if started.elapsed() >= WAIT {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!("another process has been copying {app} for over two minutes"),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(25));
     }
 }
 

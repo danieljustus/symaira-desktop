@@ -5,8 +5,8 @@
 
 Writes `symbrain.rb` and `symbrowse.rb` (danieljustus/homebrew-tap, Formula/).
 `checksums.txt` is the combined file of the unified release: it also lists the
-symaira-desktop archives, which are ignored here (scripts/release/package.py
-renders `symdesk.rb` from the same file).
+symaira archives, which are ignored here (scripts/release/package.py
+renders `symaira.rb` from the same file).
 `symbrowse.rb` is a disabled stub: the standalone formula installed the same
 `bin/symbrowse` that the symbrain formula now installs, so symbrain declares a
 conflict with it and the stub tells remaining users to install symbrain. The symbrain archive

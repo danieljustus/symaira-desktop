@@ -3218,6 +3218,7 @@ dependencies = [
 name = "symaira-cutover"
 version = "0.16.1"
 dependencies = [
+ "rusqlite",
  "serde_json",
  "sha2",
  "tempfile",

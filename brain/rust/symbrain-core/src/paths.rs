@@ -234,22 +234,26 @@ pub(crate) fn resolve_memory_db_path_with(
 }
 
 fn memory_db_data_directory(xdg: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
-    // Frozen internal/paths is stricter than the general core data resolver:
-    // both namespace candidates share one absolute-XDG-or-HOME base.
+    // Frozen internal/paths uses the same absolute-XDG-or-HOME base as the
+    // general resolver; the leaf follows the process namespace so the
+    // `symaira` program uses `<data>/symaira/agents/memory` while the frozen
+    // `symbrain` test binary keeps `<data>/symbrain/memory`.
     let base = xdg.filter(|path| path.is_absolute()).map_or_else(
         || home.map(|home| home.join(".local/share")),
         |path| Some(path.to_path_buf()),
     )?;
-    let current = base.join("symbrain/memory");
-    let legacy = base.join("symmemory");
-    // A current directory without a database (created by an older gateway
-    // start, #1017) must not shadow a legacy store that holds the data.
-    let shadowed = legacy.join("default.db").is_file() && !current.join("default.db").is_file();
-    Some(if shadowed || (!current.is_dir() && legacy.is_dir()) {
-        legacy
-    } else {
-        current
-    })
+    let current = base.join(crate::namespace::dir()).join("memory");
+    // The pre-absorption `symmemory` store is a legacy fallback only for the
+    // frozen standalone namespace; a failed `symaira` layout copy switches the
+    // whole namespace back to `symbrain` instead of opening a second store.
+    if crate::namespace::legacy_fallback() || !crate::namespace::unified_layout() {
+        let legacy = base.join("symmemory");
+        let shadowed = legacy.join("default.db").is_file() && !current.join("default.db").is_file();
+        if shadowed || (!current.is_dir() && legacy.is_dir()) {
+            return Some(legacy);
+        }
+    }
+    Some(current)
 }
 
 /// Resolves Symaira Skills configuration directory (`$XDG_CONFIG_HOME/symbrain/skills`).

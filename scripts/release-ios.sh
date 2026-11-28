@@ -77,9 +77,9 @@ validate_source_configuration() {
     'SymDeskMobile:' \
     'SymDeskMobileShare:' \
     'SymDeskWidget:' \
-    'PRODUCT_BUNDLE_IDENTIFIER: com.symaira.desktop.ios' \
-    'PRODUCT_BUNDLE_IDENTIFIER: com.symaira.desktop.ios.share' \
-    'PRODUCT_BUNDLE_IDENTIFIER: com.symaira.desktop.ios.widget' \
+    'PRODUCT_BUNDLE_IDENTIFIER: com.symaira.ios' \
+    'PRODUCT_BUNDLE_IDENTIFIER: com.symaira.ios.share' \
+    'PRODUCT_BUNDLE_IDENTIFIER: com.symaira.ios.widget' \
     'Sources/SymDeskMobile/PrivacyInfo.xcprivacy' \
     'Sources/SymDeskMobileShare/PrivacyInfo.xcprivacy' \
     'Sources/SymDeskWidget/PrivacyInfo.xcprivacy'; do
@@ -118,13 +118,13 @@ validate_bundle() {
 
 validate_archive() {
   require_command plutil
-  local app="$1/Products/Applications/SymDesk.app"
-  validate_bundle "$app" 'com.symaira.desktop.ios' 'main app'
+  local app="$1/Products/Applications/Symaira.app"
+  validate_bundle "$app" 'com.symaira.ios' 'main app'
   "$ROOT_DIR/scripts/check-app-icons.sh" --bundle "$app" --platform iOS
-  [[ -d "$app/PlugIns/SymDeskShare.appex" ]] || { echo "error: Share Extension is not embedded" >&2; exit 1; }
-  [[ -d "$app/PlugIns/SymDeskWidget.appex" ]] || { echo "error: Widget is not embedded" >&2; exit 1; }
-  validate_bundle "$app/PlugIns/SymDeskShare.appex" 'com.symaira.desktop.ios.share' 'Share Extension'
-  validate_bundle "$app/PlugIns/SymDeskWidget.appex" 'com.symaira.desktop.ios.widget' 'Widget'
+  [[ -d "$app/PlugIns/SymairaShare.appex" ]] || { echo "error: Share Extension is not embedded" >&2; exit 1; }
+  [[ -d "$app/PlugIns/SymairaWidget.appex" ]] || { echo "error: Widget is not embedded" >&2; exit 1; }
+  validate_bundle "$app/PlugIns/SymairaShare.appex" 'com.symaira.ios.share' 'Share Extension'
+  validate_bundle "$app/PlugIns/SymairaWidget.appex" 'com.symaira.ios.widget' 'Widget'
   if [[ "$ALLOW_UNSIGNED" -eq 0 ]] && command -v codesign >/dev/null 2>&1; then
     codesign --verify --deep --strict "$app"
   fi
@@ -146,23 +146,23 @@ validate_export() {
   local listing plist_tmp
   listing="$(unzip -Z1 "$ipa")"
   for path in \
-    'Payload/SymDesk.app/Info.plist' \
-    'Payload/SymDesk.app/PrivacyInfo.xcprivacy' \
-    'Payload/SymDesk.app/PlugIns/SymDeskShare.appex/Info.plist' \
-    'Payload/SymDesk.app/PlugIns/SymDeskShare.appex/PrivacyInfo.xcprivacy' \
-    'Payload/SymDesk.app/PlugIns/SymDeskWidget.appex/Info.plist' \
-    'Payload/SymDesk.app/PlugIns/SymDeskWidget.appex/PrivacyInfo.xcprivacy'; do
+    'Payload/Symaira.app/Info.plist' \
+    'Payload/Symaira.app/PrivacyInfo.xcprivacy' \
+    'Payload/Symaira.app/PlugIns/SymairaShare.appex/Info.plist' \
+    'Payload/Symaira.app/PlugIns/SymairaShare.appex/PrivacyInfo.xcprivacy' \
+    'Payload/Symaira.app/PlugIns/SymairaWidget.appex/Info.plist' \
+    'Payload/Symaira.app/PlugIns/SymairaWidget.appex/PrivacyInfo.xcprivacy'; do
     printf '%s\n' "$listing" | grep -Fxq "$path" || { echo "error: exported IPA is missing $path" >&2; exit 1; }
   done
   plist_tmp="$(mktemp)"
-  unzip -p "$ipa" 'Payload/SymDesk.app/Info.plist' > "$plist_tmp"
-  [[ "$(plist_value CFBundleIdentifier "$plist_tmp")" == 'com.symaira.desktop.ios' ]] || { echo "error: exported app bundle ID mismatch" >&2; exit 1; }
+  unzip -p "$ipa" 'Payload/Symaira.app/Info.plist' > "$plist_tmp"
+  [[ "$(plist_value CFBundleIdentifier "$plist_tmp")" == 'com.symaira.ios' ]] || { echo "error: exported app bundle ID mismatch" >&2; exit 1; }
   [[ -z "$VERSION" || "$(plist_value CFBundleShortVersionString "$plist_tmp")" == "$VERSION" ]] || { echo "error: exported app version mismatch" >&2; exit 1; }
   [[ -z "$BUILD_NUMBER" || "$(plist_value CFBundleVersion "$plist_tmp")" == "$BUILD_NUMBER" ]] || { echo "error: exported app build mismatch" >&2; exit 1; }
   rm -f "$plist_tmp"
   icon_tmp="$(mktemp -d)"
   unzip -q "$ipa" -d "$icon_tmp"
-  "$ROOT_DIR/scripts/check-app-icons.sh" --bundle "$icon_tmp/Payload/SymDesk.app" --platform iOS
+  "$ROOT_DIR/scripts/check-app-icons.sh" --bundle "$icon_tmp/Payload/Symaira.app" --platform iOS
   rm -rf "$icon_tmp"
   echo "validated exported IPA: $ipa"
 }

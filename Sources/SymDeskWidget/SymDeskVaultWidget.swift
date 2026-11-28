@@ -22,8 +22,8 @@ struct SymDeskWidgetBundle: WidgetBundle {
 struct SymDeskVaultWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
-            // The kind is persisted in WidgetKit configurations. Keep the
-            // old identifier so installed widgets keep their timeline.
+            // A new bundle ID cannot inherit widget configurations, so the
+            // kind is deliberately the new one; no legacy identifier is kept.
             kind: "SymairaVaultWidget",
             intent: VaultWidgetConfigurationIntent.self,
             provider: RecentsTimelineProvider()

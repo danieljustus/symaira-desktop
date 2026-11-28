@@ -30,19 +30,48 @@ enum MobileServerConfig {
     // service is attempted once; when its access group belongs to the old app
     // ID the user is asked to re-enter the token (ServerTokenMigration).
     private static let keychain = KeychainServerTokenStore()
+    private static let migrationOnce = ServerTokenMigrationOnce()
+
+    #if DEBUG
+    internal static func resetMigrationForTesting() {
+        migrationOnce.resetForTesting()
+    }
+    #endif
 
     static var tokenReentryHint: String {
         "If your server token is missing, enter it again: iOS keychain items "
             + "from an earlier install may be tied to the previous app ID."
     }
 
-    static func connection() -> MobileServerConnection? {
-        _ = ServerTokenMigration.migrateIfNeeded(
-            legacyService: ServerTokenMigration.legacyIOSService,
-            newService: ServerTokenMigration.newIOSService,
-            store: keychain)
-        guard let rawURL = UserDefaults.standard.string(forKey: urlKey),
-              let url = normalizedURL(rawURL), let token = try? readToken(), !token.isEmpty else { return nil }
+    @discardableResult
+    static func migrateTokenIfNeeded(
+        store: any ServerTokenStoring = keychain,
+        defaults: UserDefaults = .standard
+    ) -> ServerTokenMigration.Result {
+        migrationOnce.attemptOnce {
+            ServerTokenMigration.migrateIfNeeded(
+                legacyService: ServerTokenMigration.legacyIOSService,
+                newService: ServerTokenMigration.newIOSService,
+                store: store, defaults: defaults)
+        } ?? {
+            var skipped = ServerTokenMigration.Result()
+            skipped.alreadyMigrated = true
+            return skipped
+        }()
+    }
+
+    /// Read-only: the copy is attempted once from `SymDeskMobileApp.init()`.
+    /// A repeated keychain read on every render is pointless even without a
+    /// macOS-style prompt (N1).
+    static func connection(
+        store: any ServerTokenStoring = keychain,
+        defaults: UserDefaults = .standard
+    ) -> MobileServerConnection? {
+        guard let rawURL = defaults.string(forKey: urlKey),
+              let url = normalizedURL(rawURL),
+              let token = try? store.readToken(
+                  service: ServerTokenMigration.newIOSService,
+                  account: ServerTokenMigration.account), !token.isEmpty else { return nil }
         return MobileServerConnection(url: url, token: token)
     }
 
@@ -74,21 +103,6 @@ enum MobileServerConfig {
         components.path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard components.path.isEmpty else { return nil }
         return components.url
-    }
-
-    private static func readToken() throws -> String {
-        do {
-            guard let token = try keychain.readToken(
-                service: ServerTokenMigration.newIOSService,
-                account: ServerTokenMigration.account
-            ) else {
-                throw MobileServerError.keychain(errSecItemNotFound)
-            }
-            return token
-        } catch let error as SymairaKeychainError {
-            if case .readFailed(let status) = error { throw MobileServerError.keychain(status) }
-            throw error
-        }
     }
 
     private static func writeToken(_ token: String) throws {

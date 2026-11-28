@@ -6,11 +6,11 @@ name: Release
 #     workers symbrowse everywhere and, on macOS, signed and notarized
 #     symoperate and symscope) and the standalone symbrowse_<v>_* archives,
 #   - one combined checksums.txt (the nine archives; the app job later adds the
-#     SymDesk-<v>.zip and DMG lines and signs the file again), CycloneDX SBOMs for the Brain archives and a
+#     Symaira-<v>.zip and DMG lines and signs the file again), CycloneDX SBOMs for the Brain archives and a
 #     keyless cosign signature and certificate for every asset,
 #   - the Desktop app DMG and zip,
 #   - the Homebrew formulae symdesk and symbrain (plus the disabled symbrowse
-#     stub) in one tap commit and the symdesk-app cask.
+#     stub) in one tap commit and the symaira-app cask.
 # Exactly one job (`release`) creates the GitHub release and uploads the CLI
 # assets; the app job only adds its DMG/zip to that release afterwards. The
 # cosign identity is bound to this file name (release.yml) in
@@ -516,7 +516,7 @@ jobs:
           fi
 
   release-macos-app:
-    name: Signed and notarized SymDesk app
+    name: Signed and notarized Symaira app
     if: startsWith(github.ref, 'refs/tags/v')
     # Same image as the CI app job: Xcode 26.6 on macOS 26. On macos-15 the
     # Xcode 26.0 actool crashes compiling the Icon Composer AppIcon.icon
@@ -594,7 +594,7 @@ jobs:
             -scheme SymDesk \
             -resolvePackageDependencies
 
-      - name: Archive SymDesk.app
+      - name: Archive Symaira.app
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
@@ -603,7 +603,7 @@ jobs:
             -scheme SymDesk \
             -configuration Release \
             -destination 'generic/platform=macOS' \
-            -archivePath "$RUNNER_TEMP/SymDesk.xcarchive" \
+            -archivePath "$RUNNER_TEMP/Symaira.xcarchive" \
             MARKETING_VERSION="$VERSION" \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="$CODESIGN_IDENTITY"
@@ -612,30 +612,30 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          APP_PATH="$RUNNER_TEMP/SymDesk.xcarchive/Products/Applications/SymDesk.app"
+          APP_PATH="$RUNNER_TEMP/Symaira.xcarchive/Products/Applications/Symaira.app"
           PLIST_VERSION=$(plutil -extract CFBundleShortVersionString raw -o - "$APP_PATH/Contents/Info.plist")
           echo "CFBundleShortVersionString: $PLIST_VERSION"
           if [ "$PLIST_VERSION" != "$VERSION" ]; then
             echo "::error::App bundle version mismatch: expected '$VERSION', got '$PLIST_VERSION'."
             exit 1
           fi
-          OUTPUT=$("$APP_PATH/Contents/MacOS/SymDesk" --version)
+          OUTPUT=$("$APP_PATH/Contents/MacOS/Symaira" --version)
           echo "$OUTPUT"
-          if [ "$OUTPUT" != "symdesk version ${VERSION}" ]; then
-            echo "::error::App executable version mismatch: expected 'symdesk version ${VERSION}', got '$OUTPUT'."
+          if [ "$OUTPUT" != "symaira version ${VERSION}" ]; then
+            echo "::error::App executable version mismatch: expected 'symaira version ${VERSION}', got '$OUTPUT'."
             exit 1
           fi
 
       - name: Sign and verify app bundle
         run: |
           set -euo pipefail
-          APP_PATH="$RUNNER_TEMP/SymDesk.xcarchive/Products/Applications/SymDesk.app"
+          APP_PATH="$RUNNER_TEMP/Symaira.xcarchive/Products/Applications/Symaira.app"
           test -d "$APP_PATH"
           test -f Sources/SymDeskApp/SymDesk.entitlements
           # Nested Mach-O files are signed without entitlements. Only the main
           # executable and the bundle carry them; `codesign --force` without
           # --entitlements would drop the ones embedded by the archive step.
-          MAIN_EXECUTABLE="$APP_PATH/Contents/MacOS/SymDesk"
+          MAIN_EXECUTABLE="$APP_PATH/Contents/MacOS/Symaira"
           test -f "$MAIN_EXECUTABLE"
           while IFS= read -r -d '' item; do
             if file "$item" | grep -q "Mach-O"; then
@@ -652,14 +652,14 @@ jobs:
       - name: Verify app keeps the audio-input entitlement
         run: |
           set -euo pipefail
-          APP_PATH="$RUNNER_TEMP/SymDesk.xcarchive/Products/Applications/SymDesk.app"
+          APP_PATH="$RUNNER_TEMP/Symaira.xcarchive/Products/Applications/Symaira.app"
           ENTITLEMENTS="$(codesign -d --entitlements :- "$APP_PATH" 2>/dev/null)"
           echo "$ENTITLEMENTS"
           if ! printf '%s' "$ENTITLEMENTS" | grep -q "com.apple.security.device.audio-input"; then
             echo "::error::Signed app bundle lost the com.apple.security.device.audio-input entitlement."
             exit 1
           fi
-          MAIN_ENTITLEMENTS="$(codesign -d --entitlements :- "$APP_PATH/Contents/MacOS/SymDesk" 2>/dev/null)"
+          MAIN_ENTITLEMENTS="$(codesign -d --entitlements :- "$APP_PATH/Contents/MacOS/Symaira" 2>/dev/null)"
           if ! printf '%s' "$MAIN_ENTITLEMENTS" | grep -q "com.apple.security.device.audio-input"; then
             echo "::error::Signed main executable lost the com.apple.security.device.audio-input entitlement."
             exit 1
@@ -682,8 +682,8 @@ jobs:
           API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
           echo -n "$NOTARY_API_KEY" | base64 --decode -o "$API_KEY_PATH"
 
-          APP_PATH="$RUNNER_TEMP/SymDesk.xcarchive/Products/Applications/SymDesk.app"
-          SUBMISSION_ARCHIVE="$RUNNER_TEMP/SymDesk-notarization.zip"
+          APP_PATH="$RUNNER_TEMP/Symaira.xcarchive/Products/Applications/Symaira.app"
+          SUBMISSION_ARCHIVE="$RUNNER_TEMP/Symaira-notarization.zip"
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$SUBMISSION_ARCHIVE"
           xcrun notarytool submit "$SUBMISSION_ARCHIVE" \
             -d "$NOTARY_API_KEY_ID" \
@@ -697,15 +697,15 @@ jobs:
       - name: Package release assets
         run: |
           set -euo pipefail
-          APP_PATH="$RUNNER_TEMP/SymDesk.xcarchive/Products/Applications/SymDesk.app"
+          APP_PATH="$RUNNER_TEMP/Symaira.xcarchive/Products/Applications/Symaira.app"
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p dist/dmg-staging
           cp -R "$APP_PATH" dist/dmg-staging/
-          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "dist/SymDesk-${VERSION}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "dist/Symaira-${VERSION}.zip"
           ./scripts/create-symaira-dmg.sh \
             "$APP_PATH" \
-            "dist/Symaira-Desktop-${VERSION}-macos.dmg" \
-            "Symaira Desktop"
+            "dist/Symaira-${VERSION}-macos.dmg" \
+            "Symaira"
 
       - name: Sign, notarize, staple, and verify DMG
         env:
@@ -715,7 +715,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          DMG_PATH="dist/Symaira-Desktop-${VERSION}-macos.dmg"
+          DMG_PATH="dist/Symaira-${VERSION}-macos.dmg"
           API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
           echo -n "$NOTARY_API_KEY" | base64 --decode -o "$API_KEY_PATH"
           codesign --force --sign "$CODESIGN_IDENTITY" --timestamp "$DMG_PATH"
@@ -737,8 +737,8 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           files: |
-            dist/SymDesk-*.zip
-            dist/Symaira-Desktop-*.dmg
+            dist/Symaira-*.zip
+            dist/Symaira-*.dmg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -748,7 +748,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          NAME="Symaira-Desktop-${VERSION}-macos.dmg"
+          NAME="Symaira-${VERSION}-macos.dmg"
           PUBLISHED_DIR="$RUNNER_TEMP/published-dmg"
           rm -rf "$PUBLISHED_DIR"
           mkdir -p "$PUBLISHED_DIR"
@@ -767,7 +767,7 @@ jobs:
           cosign-release: v2.4.3
 
       - name: Add the app ZIP and DMG to the signed checksums.txt
-        # The in-app updater downloads SymDesk-<v>.zip and compares its SHA-256
+        # The in-app updater downloads Symaira-<v>.zip and compares its SHA-256
         # with the exact line in the release's checksums.txt before it extracts
         # anything. The release job signed the nine-archive file; this step
         # adds the two app lines from the bytes that were just published,
@@ -779,8 +779,8 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          ZIP_NAME="SymDesk-${VERSION}.zip"
-          DMG_NAME="Symaira-Desktop-${VERSION}-macos.dmg"
+          ZIP_NAME="Symaira-${VERSION}.zip"
+          DMG_NAME="Symaira-${VERSION}-macos.dmg"
           published="$(mktemp -d "$RUNNER_TEMP/published-app.XXXXXX")"
           gh release download "$GITHUB_REF_NAME" --pattern "$ZIP_NAME" --pattern "$DMG_NAME" --dir "$published"
           cmp "$published/$ZIP_NAME" "dist/$ZIP_NAME"
@@ -805,10 +805,10 @@ jobs:
       - name: Upload app artifacts to workflow
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: SymDesk-macos
+          name: Symaira-macos
           path: |
-            dist/SymDesk-*.zip
-            dist/Symaira-Desktop-*.dmg
+            dist/Symaira-*.zip
+            dist/Symaira-*.dmg
           if-no-files-found: error
 
       - name: Clean up signing material
@@ -867,7 +867,7 @@ jobs:
       - name: Download main app provisioning profile
         uses: Apple-Actions/download-provisioning-profiles@233aa54e59082c0e8a8cf8b0b02c72dea2422ef9 # v7.1.0
         with:
-          bundle-id: com.symaira.desktop.ios
+          bundle-id: com.symaira.ios
           profile-type: IOS_APP_STORE
           issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
           api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -876,7 +876,7 @@ jobs:
       - name: Download Share Extension provisioning profile
         uses: Apple-Actions/download-provisioning-profiles@233aa54e59082c0e8a8cf8b0b02c72dea2422ef9 # v7.1.0
         with:
-          bundle-id: com.symaira.desktop.ios.share
+          bundle-id: com.symaira.ios.share
           profile-type: IOS_APP_STORE
           issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
           api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -885,7 +885,7 @@ jobs:
       - name: Download Widget provisioning profile
         uses: Apple-Actions/download-provisioning-profiles@233aa54e59082c0e8a8cf8b0b02c72dea2422ef9 # v7.1.0
         with:
-          bundle-id: com.symaira.desktop.ios.widget
+          bundle-id: com.symaira.ios.widget
           profile-type: IOS_APP_STORE
           issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
           api-key-id: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -933,7 +933,7 @@ jobs:
       - name: Upload IPA, dSYMs, and archive as workflow artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: SymDesk-iOS-${{ github.run_number }}
+          name: Symaira-iOS-${{ github.run_number }}
           path: |
             ${{ env.IOS_IPA_PATH }}
             ${{ runner.temp }}/SymDeskMobile.xcarchive/dSYMs
@@ -969,9 +969,9 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          DMG_URL="https://github.com/danieljustus/symaira-desktop/releases/download/${GITHUB_REF_NAME}/Symaira-Desktop-${VERSION}-macos.dmg"
-          curl -fsSL -o "Symaira-Desktop-${VERSION}-macos.dmg" "$DMG_URL"
-          SHA256=$(shasum -a 256 "Symaira-Desktop-${VERSION}-macos.dmg" | awk '{print $1}')
+          DMG_URL="https://github.com/danieljustus/symaira-desktop/releases/download/${GITHUB_REF_NAME}/Symaira-${VERSION}-macos.dmg"
+          curl -fsSL -o "Symaira-${VERSION}-macos.dmg" "$DMG_URL"
+          SHA256=$(shasum -a 256 "Symaira-${VERSION}-macos.dmg" | awk '{print $1}')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "SHA256=$SHA256" >> "$GITHUB_ENV"
 
@@ -979,30 +979,30 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p homebrew-tap/Casks
-          cat > homebrew-tap/Casks/symdesk-app.rb <<EOF
-          cask "symdesk-app" do
+          cat > homebrew-tap/Casks/symaira-app.rb <<EOF
+          cask "symaira-app" do
             version "${VERSION}"
             sha256 "${SHA256}"
 
-            url "https://github.com/danieljustus/symaira-desktop/releases/download/v#{version}/Symaira-Desktop-#{version}-macos.dmg"
-            name "Symaira Desktop"
+            url "https://github.com/danieljustus/symaira-desktop/releases/download/v#{version}/Symaira-#{version}-macos.dmg"
+            name "Symaira"
             desc "Local-first markdown vault workspace"
             homepage "https://github.com/danieljustus/symaira-desktop"
 
             livecheck do
               url "https://github.com/danieljustus/symaira-desktop/releases/latest"
               strategy :header_match
-              regex(/Symaira-Desktop-(\d+(?:\.\d+)*)-macos\.dmg/i)
+              regex(/Symaira-(\d+(?:\.\d+)*)-macos\.dmg/i)
             end
 
             depends_on macos: :sequoia
 
-            app "SymDesk.app"
+            app "Symaira.app"
 
             zap trash: [
-              "~/Library/Application Support/SymDesk",
-              "~/Library/Preferences/com.symaira.desktop.plist",
-              "~/Library/Caches/com.symaira.desktop",
+              "~/Library/Application Support/Symaira",
+              "~/Library/Preferences/com.symaira.plist",
+              "~/Library/Caches/com.symaira",
             ]
           end
           EOF
@@ -1013,10 +1013,10 @@ jobs:
           cd homebrew-tap
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Casks/symdesk-app.rb
+          git add Casks/symaira-app.rb
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
-          git commit -m "Bump symdesk-app to v${VERSION}"
+          git commit -m "Bump symaira-app to v${VERSION}"
           git push

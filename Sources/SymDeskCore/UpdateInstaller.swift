@@ -281,10 +281,6 @@ public final class UpdateInstaller: ObservableObject {
 
     /// The bundle identifier of the app (`project.yml`, `PRODUCT_BUNDLE_IDENTIFIER`).
     nonisolated public static let appBundleIdentifier = "com.symaira"
-    /// One release of compatibility: a ZIP published under the old name still
-    /// installs when its checksum line and bundle ID match.
-    nonisolated public static let legacyAssetPrefix = "SymDesk-"
-
     @Published public private(set) var stage: InstallStage = .idle
 
     private init() {}
@@ -509,10 +505,8 @@ public final class UpdateInstaller: ObservableObject {
         }
         // Only a real Team ID shape is ever put into a code requirement.
         guard isTeamIdentifier(expectedTeamIdentifier) else { throw UpdateInstallError.teamIdentifierMismatch }
-        let primaryAssetName = "Symaira-\(expectedVersion).zip"
-        let legacyAssetName = Self.legacyAssetPrefix + expectedVersion + ".zip"
         let assetName = downloadURL.lastPathComponent
-        guard [primaryAssetName, legacyAssetName].contains(assetName) else {
+        guard assetName == "Symaira-\(expectedVersion).zip" else {
             throw UpdateInstallError.downloadFailed
         }
 

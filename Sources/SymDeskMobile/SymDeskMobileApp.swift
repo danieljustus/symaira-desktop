@@ -9,9 +9,9 @@ struct SymDeskMobileApp: App {
     @AppStorage("appearance") private var appearance: SymairaAppearance = .system
 
     init() {
-        // One-time copy from the old App Group container, before any view
-        // reads recents, pending actions or the share inbox.
-        _ = MobileAppGroupMigration.migrateIfNeeded()
+        // Explicit process-level launch step. connection() stays read-only so
+        // a denied legacy keychain copy cannot re-prompt on every render.
+        _ = MobileServerConfig.migrateTokenIfNeeded()
     }
 
     var body: some Scene {

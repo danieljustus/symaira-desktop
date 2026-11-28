@@ -6,15 +6,20 @@ import SymairaTheme
 /// it. The production reader uses `CFPreferences`, which on macOS reads the
 /// plist of the old bundle identifier even after this app has a new one.
 protocol LegacyDefaultsReading {
-    func keys(in domain: String) -> [String]
+    /// `nil` means the domain has no readable keys (on macOS this includes a
+    /// domain with no plist at all). That is a definitive nothing-to-copy;
+    /// the one-time marker is set either way.
+    func keys(in domain: String) -> [String]?
     func value(forKey key: String, domain: String) -> Any?
 }
 
 struct CFPreferencesReader: LegacyDefaultsReading {
-    func keys(in domain: String) -> [String] {
+    /// The user's own `~/Library/Preferences/<domain>.plist`. `AnyUser` reads
+    /// `/Library/Preferences` and sees none of the user's settings (C1).
+    func keys(in domain: String) -> [String]? {
         guard let keys = CFPreferencesCopyKeyList(
-            domain as CFString, kCFPreferencesAnyUser, kCFPreferencesAnyHost
-        ) as? [String] else { return [] }
+            domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost
+        ) as? [String] else { return nil }
         return keys
     }
 
@@ -54,6 +59,11 @@ enum AppIdentityMigration {
         var copied: [String] = []
         var keptExisting: [String] = []
         var skipped: [String] = []
+        /// No keys were available (including a missing domain). The marker is
+        /// written because there is definitively nothing to copy.
+        var domainUnavailable = false
+
+        var hasLegacyValues: Bool { !copied.isEmpty || !keptExisting.isEmpty }
 
         var noticeLines: [String] {
             var lines: [String] = []
@@ -77,6 +87,7 @@ enum AppIdentityMigration {
     @discardableResult
     static func migrateIfNeeded(
         into defaults: UserDefaults = .standard,
+        legacyDomain domain: String = AppIdentityMigration.legacyDomain,
         reader: some LegacyDefaultsReading = CFPreferencesReader(),
         now: Date = Date()
     ) -> Result {
@@ -85,9 +96,19 @@ enum AppIdentityMigration {
             result.alreadyMigrated = true
             return result
         }
-        let keys = reader.keys(in: legacyDomain).sorted()
+        // On macOS, CFPreferencesCopyKeyList returns nil for a domain with no
+        // plist at all (a fresh install). That is a definitive "nothing to
+        // copy", not a transient error: burn the marker so a later write by
+        // the old app cannot be copied into the already-running new one.
+        guard let availableKeys = reader.keys(in: domain) else {
+            result.domainUnavailable = true
+            result.skipped.append(domain)
+            defaults.set(now, forKey: markerKey)
+            return result
+        }
+        let keys = availableKeys.sorted()
         for key in keys where !excludedKeys.contains(key) {
-            guard let value = reader.value(forKey: key, domain: legacyDomain) else { continue }
+            guard let value = reader.value(forKey: key, domain: domain) else { continue }
             let target = newKey(for: key)
             if defaults.object(forKey: target) != nil {
                 result.keptExisting.append(target)
@@ -97,10 +118,11 @@ enum AppIdentityMigration {
             }
         }
         if keys.isEmpty {
-            result.skipped.append(legacyDomain)
+            result.skipped.append(domain)
         }
         let lines = result.noticeLines
         if !lines.isEmpty { defaults.set(lines, forKey: noticeKey) }
+        // The marker is only for a verified read; a failed read must retry.
         defaults.set(now, forKey: markerKey)
         return result
     }
@@ -116,7 +138,8 @@ enum AppIdentityMigration {
 }
 
 /// The notice left by the one-time defaults copy: what moved and what was
-/// already set. It is non-blocking and dismissed for good.
+/// already set. Non-blocking; a new fact on a later launch (such as a denied
+/// keychain prompt) reopens it after an earlier dismissal.
 @MainActor
 final class AppIdentityNoticeModel: ObservableObject {
     @Published private(set) var lines: [String]?
@@ -155,8 +178,11 @@ struct AppIdentityNoticeBanner: View {
 /// `CFPreferencesReader` so no test ever touches the real user's plist.
 struct InMemoryLegacyDefaultsReader: LegacyDefaultsReading {
     let domains: [String: [String: Any]]
+    /// Domains listed here behave like a failed `CFPreferencesCopyKeyList`.
+    var unreadable: Set<String> = []
 
-    func keys(in domain: String) -> [String] {
+    func keys(in domain: String) -> [String]? {
+        guard !unreadable.contains(domain) else { return nil }
         guard let map = domains[domain] else { return [] }
         return Array(map.keys)
     }

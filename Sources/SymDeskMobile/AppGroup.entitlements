@@ -4,10 +4,19 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.symaira.ios</string>
-		<!-- One release of dual membership: the new app and its extensions
-		     keep reading the old shared container until data is copied. -->
+		<!-- Daniel 2026-11-27: the existing group only. The new group is not
+		     provisioned in the team; keeping this one preserves the share
+		     inbox, recents and intents without a dual-container copy. -->
 		<string>group.com.symaira.desktop.ios</string>
+	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<!-- N4: the first group is the default for newly created items, so
+		     the new app's token must be written under the new identity. -->
+		<string>$(AppIdentifierPrefix)com.symaira.ios</string>
+		<!-- Kept for reading the token written by com.symaira.desktop.ios.
+		     Signed-device verification is pending. -->
+		<string>$(AppIdentifierPrefix)com.symaira.desktop.ios</string>
 	</array>
 </dict>
 </plist>

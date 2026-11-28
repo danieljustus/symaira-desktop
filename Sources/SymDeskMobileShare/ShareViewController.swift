@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// when the main app is not running.
 final class ShareViewController: SLComposeServiceViewController {
 
-    private static let appGroupID = MobileAppGroupMigration.newGroupID
+    private static let appGroupID = MobileAppGroup.groupID
 
     override func isContentValid() -> Bool {
         // The content is valid as soon as there is anything to share; the

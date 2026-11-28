@@ -21,7 +21,7 @@ enum MobileAppAction: String, Codable, Sendable {
 /// container decision for all of them.
 enum MobileAppActionStore {
     /// Shared App Group container. `var` so tests can isolate the suite.
-    nonisolated(unsafe) static var suiteName = MobileAppGroupMigration.newGroupID
+    nonisolated(unsafe) static var suiteName = MobileAppGroup.groupID
     static let didSetNotification = Notification.Name("symdesk.mobile.app-action-set")
     private static let key = "symdesk.mobile.pending-action.v1"
 

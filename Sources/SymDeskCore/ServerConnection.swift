@@ -44,24 +44,70 @@ public enum ServerConnectionConfig {
     // The renamed product uses `com.symaira.server`. The old item is copied
     // once by `ServerTokenMigration` (which keeps the old service for
     // rollback); the login keychain is still required on macOS.
-    private static let keychain = KeychainServerTokenStore()
+    public static let keychain = KeychainServerTokenStore()
+    /// The launch-time step is guarded here; `connection()` never touches it.
+    public static let migrationOnce = ServerTokenMigrationOnce()
 
-    public static var tokenMigrationResult: ServerTokenMigration.Result {
-        ServerTokenMigration.migrateIfNeeded(
-            legacyService: ServerTokenMigration.legacyMacService,
-            newService: ServerTokenMigration.newMacService,
-            store: keychain)
+    #if DEBUG
+    internal static func resetMigrationForTesting() {
+        migrationOnce.resetForTesting()
+    }
+    #endif
+
+    /// Set only when a token actually needs re-entry; cleared after a
+    /// successful copy (or when a new token was already present).
+    public static let reentryHintKey = "symaira.server.tokenReentryHint"
+
+    @discardableResult
+    public static func migrateTokenIfNeeded(
+        store: any ServerTokenStoring = keychain,
+        defaults: UserDefaults = .standard
+    ) -> ServerTokenMigration.Result {
+        migrationOnce.attemptOnce {
+            let result = ServerTokenMigration.migrateIfNeeded(
+                legacyService: ServerTokenMigration.legacyMacService,
+                newService: ServerTokenMigration.newMacService,
+                store: store, defaults: defaults)
+            if result.needsReentry {
+                defaults.set(ServerTokenMigration.reentryHint, forKey: reentryHintKey)
+            } else {
+                defaults.removeObject(forKey: reentryHintKey)
+            }
+            return result
+        } ?? {
+            var skipped = ServerTokenMigration.Result()
+            skipped.alreadyMigrated = true
+            return skipped
+        }()
+    }
+
+    public static func tokenReentryHint(in defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: reentryHintKey)
+    }
+
+    public static func hasConnection(
+        store: any ServerTokenStoring = keychain,
+        defaults: UserDefaults = .standard
+    ) -> Bool {
+        connection(store: store, defaults: defaults) != nil
     }
 
     public static var hasConnection: Bool {
-        connection() != nil
+        hasConnection(store: keychain, defaults: .standard)
     }
 
-    public static func connection() -> ServerConnection? {
-        _ = tokenMigrationResult
-        guard let rawURL = UserDefaults.standard.string(forKey: urlKey),
+    /// Read-only. The keychain copy is an explicit launch-time step in
+    /// `main.swift`; view bodies and helpers call this freely without ever
+    /// re-attempting a denied copy (N1).
+    public static func connection(
+        store: any ServerTokenStoring = keychain,
+        defaults: UserDefaults = .standard
+    ) -> ServerConnection? {
+        guard let rawURL = defaults.string(forKey: urlKey),
               let url = normalizedURL(rawURL),
-              let token = try? readToken(), !token.isEmpty else {
+              let token = try? store.readToken(
+                  service: ServerTokenMigration.newMacService,
+                  account: ServerTokenMigration.account), !token.isEmpty else {
             return nil
         }
         return ServerConnection(url: url, token: token)
@@ -98,21 +144,6 @@ public enum ServerConnectionConfig {
         components.path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard components.path.isEmpty else { return nil }
         return components.url
-    }
-
-    private static func readToken() throws -> String {
-        do {
-            guard let token = try keychain.readToken(
-                service: ServerTokenMigration.newMacService,
-                account: ServerTokenMigration.account
-            ) else {
-                throw ServerConnectionError.keychain(errSecItemNotFound)
-            }
-            return token
-        } catch let error as SymairaKeychainError {
-            if case .readFailed(let status) = error { throw ServerConnectionError.keychain(status) }
-            throw error
-        }
     }
 
     private static func writeToken(_ token: String) throws {

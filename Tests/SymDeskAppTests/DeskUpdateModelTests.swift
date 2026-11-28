@@ -274,7 +274,7 @@ final class DeskUpdateModelTests: XCTestCase {
         await model.install(release)
         XCTAssertTrue(box.requests.isEmpty, "nothing is downloaded or replaced")
         XCTAssertEqual(model.stage, .idle)
-        XCTAssertTrue(try XCTUnwrap(model.installError).contains("brew upgrade --cask symaira"))
+        XCTAssertTrue(try XCTUnwrap(model.installError).contains("brew upgrade --cask symaira-app`"))
     }
 
     func testInstallIsRefusedWithoutARunningTeamOrAnArchive() async throws {

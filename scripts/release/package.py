@@ -302,7 +302,14 @@ def render_formula(version: str, checksums: Path) -> str:
             "    if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?\n" + block("linux", "amd64") + "    end\n"
             "    if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?\n" + block("linux", "arm64") + "    end\n"
             "  end\n\n"
-            '  conflicts_with "danieljustus/tap/symroom", because: "both install the symroom binary"\n\n'
+            '  conflicts_with "danieljustus/tap/symroom", because: "both install the symroom binary"\n'
+            # Homebrew's `link_overwrite` DSL registers prefix-relative paths
+            # (/opt/homebrew/Library/Homebrew/formula.rb:5392-5410); during
+            # linking a conflicting file is backed up and the link retried when
+            # Formula#link_overwrite? accepts it (formula_installer.rb:1398-1406).
+            # The retired symbrain/symdesk formulae leave bin links behind.
+            '  link_overwrite "bin/symbrain"\n'
+            '  link_overwrite "bin/symdesk"\n\n'
             "  test do\n"
             '    assert_equal "symaira #{version}", shell_output("#{bin}/symaira version").lines.first.strip\n'
             '    assert_equal "symdesk #{version}", shell_output("#{bin}/symdesk version").lines.first.strip\n'

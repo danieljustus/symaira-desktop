@@ -212,6 +212,10 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("symbrowse_", formula)
         for name in sorted(out.glob("symaira_*")):
             self.assertIn(f'sha256 "{package.sha256(name)}"', formula)
+        # The retired formulae leave bin/symbrain and bin/symdesk links behind;
+        # Homebrew only overwrites a conflicting prefix path when it is listed.
+        self.assertIn('  link_overwrite "bin/symbrain"\n', formula)
+        self.assertIn('  link_overwrite "bin/symdesk"\n', formula)
 
     # --- app ZIP and DMG in the signed checksums.txt (A2.5 review I1) ---
 

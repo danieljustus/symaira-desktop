@@ -39,8 +39,7 @@ updates:
       - "/brain/fuzz"
       - "/brain/browse/fuzz"
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "daily"
     ignore:
       # The pinned CoreKit requires serde_json =1.0.151, so any newer version
       # fails to resolve. Remove after danieljustus/symaira-corekit#475.
@@ -115,13 +114,17 @@ updates:
       - "/brain/operate"
       - "/brain/scope"
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "daily"
     cooldown:
       exclude:
         - "*symaira-corekit*"
     groups:
+      symaira-corekit:
+        patterns:
+          - "*symaira-corekit*"
       swift-dependencies:
         patterns:
           - "*"
+        exclude-patterns:
+          - "*symaira-corekit*"
     open-pull-requests-limit: 5

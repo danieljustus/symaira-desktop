@@ -314,6 +314,7 @@ checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
  "num-traits",
+ "serde",
  "windows-link",
 ]
 
@@ -335,6 +336,12 @@ checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
 dependencies = [
  "cc",
 ]
+
+[[package]]
+name = "cmov"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "codepage-437"
@@ -486,6 +493,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctutils"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
+dependencies = [
+ "cmov",
+]
+
+[[package]]
 name = "curve25519-dalek"
 version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -548,6 +564,7 @@ dependencies = [
  "block-buffer",
  "const-oid",
  "crypto-common",
+ "ctutils",
 ]
 
 [[package]]
@@ -874,6 +891,15 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hmac"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
+dependencies = [
+ "digest",
+]
 
 [[package]]
 name = "html5ever"
@@ -2586,7 +2612,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "symaira-core-config"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.28.0#d314b43572613ae6adacdcb40f2b67e40bfee19f"
 dependencies = [
  "serde",
  "serde_json",
@@ -2597,12 +2623,12 @@ dependencies = [
 [[package]]
 name = "symaira-core-exit"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.28.0#d314b43572613ae6adacdcb40f2b67e40bfee19f"
 
 [[package]]
 name = "symaira-core-fs"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.28.0#d314b43572613ae6adacdcb40f2b67e40bfee19f"
 dependencies = [
  "fs2",
  "nix 0.30.1",
@@ -2613,7 +2639,7 @@ dependencies = [
 [[package]]
 name = "symaira-core-llm"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.28.0#d314b43572613ae6adacdcb40f2b67e40bfee19f"
 dependencies = [
  "reqwest",
  "serde",
@@ -2628,7 +2654,7 @@ dependencies = [
 [[package]]
 name = "symaira-core-secretref"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.28.0#d314b43572613ae6adacdcb40f2b67e40bfee19f"
 dependencies = [
  "rustix",
  "serde",
@@ -2638,7 +2664,7 @@ dependencies = [
 [[package]]
 name = "symaira-core-sqlite"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.28.0#d314b43572613ae6adacdcb40f2b67e40bfee19f"
 dependencies = [
  "rusqlite",
  "symaira-core-fs",
@@ -2648,10 +2674,70 @@ dependencies = [
 [[package]]
 name = "symaira-core-version"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.28.0#d314b43572613ae6adacdcb40f2b67e40bfee19f"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "symbrain-activity"
+version = "0.16.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "sha2",
+ "symbrain-core",
+ "symbrain-policy",
+]
+
+[[package]]
+name = "symbrain-core"
+version = "0.16.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml_edit",
+]
+
+[[package]]
+name = "symbrain-memory"
+version = "0.16.1"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "getrandom 0.4.3",
+ "hmac",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "percent-encoding",
+ "regex",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "symaira-core-llm",
+ "symbrain-activity",
+ "symbrain-core",
+ "tokio",
+ "unicode-normalization",
+ "zeroize",
+]
+
+[[package]]
+name = "symbrain-policy"
+version = "0.16.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "symbrain-core",
+ "tempfile",
+ "toml_edit",
 ]
 
 [[package]]
@@ -2752,6 +2838,7 @@ dependencies = [
  "serde",
  "serde_json",
  "symaira-core-sqlite",
+ "symbrain-memory",
  "symdesk-core",
  "symdesk-index",
  "symdesk-ingest",
@@ -2892,6 +2979,19 @@ checksum = "8e1d1b10ced5ca923a1fcb8d03e96b8d3268065d724548c0211415ff6ac6bac4"
 dependencies = [
  "core-foundation-sys",
  "libc",
+]
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.4.3",
+ "once_cell",
+ "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3052,11 +3152,24 @@ dependencies = [
 
 [[package]]
 name = "toml_datetime"
-version = "1.1.2+spec-1.1.0"
+version = "1.1.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b86d767906c6c42421dcba507eb9d203e779497710a47782a224bb871653053"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "toml_edit"
+version = "0.25.19+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd43688c4858d7264ae1cf9a9f874a67c3feb74a883b1cd7bebd6a4ea8307218"
+dependencies = [
+ "indexmap",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
 ]
 
 [[package]]
@@ -3070,9 +3183,9 @@ dependencies = [
 
 [[package]]
 name = "toml_writer"
-version = "1.1.3+spec-1.1.0"
+version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"
@@ -3700,6 +3813,9 @@ name = "winnow"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "winx"
@@ -3783,9 +3899,9 @@ dependencies = [
 
 [[package]]
 name = "zeroize"
-version = "1.9.0"
+version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
+checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 dependencies = [
  "zeroize_derive",
 ]

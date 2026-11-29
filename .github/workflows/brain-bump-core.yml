@@ -14,14 +14,14 @@
 # repository_dispatch event. Add this after the release is published:
 #
 #   notify-brain:
-#     name: Notify symaira-desktop
+#     name: Notify symaira
 #     runs-on: ubuntu-latest
 #     steps:
-#       - name: Dispatch bump to symaira-desktop
+#       - name: Dispatch bump to symaira
 #         uses: peter-evans/repository-dispatch@ff450c2680634550e8dbd8260003716373f28b2f # v3.0.2
 #         with:
 #           token: ${{ secrets.SYMBRAIN_DISPATCH_TOKEN }}
-#           repository: danieljustus/symaira-desktop
+#           repository: danieljustus/symaira
 #           event-type: core-release
 #           client-payload: |
 #             { "core": "<core-name>", "tag": "${{ github.ref_name }}" }
@@ -29,7 +29,7 @@
 # The only accepted core name is symvault.
 #
 # Required secret (SYMBRAIN_DISPATCH_TOKEN):
-#   - Fine-grained PAT scoped to danieljustus/symaira-desktop with
+#   - Fine-grained PAT scoped to danieljustus/symaira with
 #     Contents (read/write) and Pull Requests (read/write) permissions.
 #   - Add the secret to each core repo under Settings → Secrets → Actions.
 #   - On rotation, update the secret in the symaira-vault repository.
@@ -43,7 +43,7 @@
 #
 # --- Manual test ---
 #
-#   gh api repos/danieljustus/symaira-desktop/dispatches \
+#   gh api repos/danieljustus/symaira/dispatches \
 #     -f event_type=core-release \
 #     -f client_payload[core]=symvault \
 #     -f client_payload[tag]=v0.15.3

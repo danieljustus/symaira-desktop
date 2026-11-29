@@ -77,7 +77,7 @@ final class UpdateInstallerTests: InstallerTestCase {
         let (zip, sums) = try goodZip()
         let error = await installError {
             try await UpdateInstaller.performInstall(
-                downloadURL: URL(string: "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/SymDesk-0.13.3.zip")!,
+                downloadURL: URL(string: "https://github.com/danieljustus/symaira/releases/download/v0.14.0/SymDesk-0.13.3.zip")!,
                 installedAppURL: installedURL, expectedVersion: version, expectedTeamIdentifier: team,
                 stagingRoot: try folder("staging"), fileSystem: ScriptedFileSystem(installed: installedURL),
                 processRunner: FixtureRunner(), downloader: LocalDownloader(zip: zip, checksums: sums, root: root),
@@ -144,7 +144,7 @@ final class UpdateInstallerTests: InstallerTestCase {
     func testTheExactManifestLineAmongOtherLinesIsAccepted() async throws {
         let zip = try writeZip(TestZip.app())
         let digest = try UpdateInstaller.sha256Hex(of: zip)
-        let text = "\(String(repeating: "b", count: 64))  symaira-desktop_0.14.0_darwin_arm64.tar.gz\r\n\(digest)  \(assetName)\n"
+        let text = "\(String(repeating: "b", count: 64))  symaira_0.14.0_darwin_arm64.tar.gz\r\n\(digest)  \(assetName)\n"
         XCTAssertEqual(UpdateInstaller.expectedDigest(inChecksums: text, assetName: assetName), digest)
         XCTAssertNil(UpdateInstaller.expectedDigest(inChecksums: text, assetName: "SymDesk-0.14.1.zip"))
     }

@@ -1,4 +1,4 @@
-# CODEOWNERS — explicit ownership for danieljustus/symaira-desktop.
+# CODEOWNERS — explicit ownership for danieljustus/symaira.
 # Code-owner review is intentionally NOT required on any branch ruleset:
 # this repository has a single owner, so the rule stays off (issue #629).
 # Default ownership applies to everything not matched below.

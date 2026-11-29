@@ -25,16 +25,16 @@ final class DeskUpdatePolicyTests: XCTestCase {
         return folder
     }
 
-    static let zipURL = "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip"
+    static let zipURL = "https://github.com/danieljustus/symaira/releases/download/v0.14.0/Symaira-0.14.0.zip"
     static let dmgURL =
-        "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0-macos.dmg"
+        "https://github.com/danieljustus/symaira/releases/download/v0.14.0/Symaira-0.14.0-macos.dmg"
 
     /// The assets `release.yml` uploads for the app, next to the CLI archives.
     static func release(tag: String = "v0.14.0", assets: [Asset]? = nil) -> ReleaseInfo {
         ReleaseInfo(
-            tagName: tag, htmlURL: "https://github.com/danieljustus/symaira-desktop/releases/tag/\(tag)",
+            tagName: tag, htmlURL: "https://github.com/danieljustus/symaira/releases/tag/\(tag)",
             assets: assets ?? [
-                Asset(name: "symdesk_0.14.0_darwin_arm64.tar.gz", browserDownloadURL: "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/symdesk_0.14.0_darwin_arm64.tar.gz", size: 10),
+                Asset(name: "symdesk_0.14.0_darwin_arm64.tar.gz", browserDownloadURL: "https://github.com/danieljustus/symaira/releases/download/v0.14.0/symdesk_0.14.0_darwin_arm64.tar.gz", size: 10),
                 Asset(name: "Symaira-0.14.0.zip", browserDownloadURL: zipURL, size: 20),
                 Asset(name: "Symaira-0.14.0-macos.dmg", browserDownloadURL: dmgURL, size: 30),
             ])
@@ -98,14 +98,17 @@ final class DeskUpdatePolicyTests: XCTestCase {
         let good = URL(string: Self.zipURL)!
         XCTAssertTrue(DeskUpdatePolicy.isTrustedDownload(good, tag: tag))
         let bad = [
-            "http://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
-            "https://example.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
-            "https://github.com.evil.example/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
-            "https://github.com/someone/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "http://github.com/danieljustus/symaira/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://example.com/danieljustus/symaira/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://github.com.evil.example/danieljustus/symaira/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://github.com/someone/symaira/releases/download/v0.14.0/Symaira-0.14.0.zip",
             "https://github.com/danieljustus/symaira-brain/releases/download/v0.14.0/Symaira-0.14.0.zip",
-            "https://github.com/danieljustus/symaira-desktop/releases/download/v0.13.0/Symaira-0.14.0.zip",
-            "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip?token=x",
-            "https://github.com/danieljustus/symaira-desktop/archive/refs/tags/v0.14.0.zip",
+            "https://github.com/danieljustus/symaira/releases/download/v0.13.0/Symaira-0.14.0.zip",
+            // GitHub redirects humans from the old repository name, but the
+            // updater pins the canonical path of the renamed repository.
+            "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/Symaira-0.14.0.zip",
+            "https://github.com/danieljustus/symaira/releases/download/v0.14.0/Symaira-0.14.0.zip?token=x",
+            "https://github.com/danieljustus/symaira/archive/refs/tags/v0.14.0.zip",
             "file:///tmp/Symaira-0.14.0.zip",
         ]
         for text in bad {

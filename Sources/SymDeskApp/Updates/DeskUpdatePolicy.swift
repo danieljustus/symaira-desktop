@@ -23,7 +23,11 @@ import SymairaUpdateCheck
 /// them), so it is one link of that chain and not a replacement for the rest.
 enum DeskUpdatePolicy {
     static let owner = "danieljustus"
-    static let repo = "symaira-desktop"
+    /// The renamed repository. Pre-rename builds keep the old name in
+    /// their binary; GitHub redirects their requests here. Asset URLs
+    /// are pinned to this canonical path so a redirect cannot point at
+    /// another release.
+    static let repo = "symaira"
     /// `AppUpdateChecker` forms its keys as `<prefix>.autoCheckEnabled`.
     static let preferencePrefix = "com.symaira"
     static let skippedTagKey = "com.symaira.updateSkippedTag"
@@ -33,7 +37,7 @@ enum DeskUpdatePolicy {
     static let legacyCaskToken = "symdesk-app"
     /// What an update must be: `project.yml` `PRODUCT_BUNDLE_IDENTIFIER`.
     static let bundleIdentifier = UpdateInstaller.appBundleIdentifier
-    static let releasePageURL = URL(string: "https://github.com/danieljustus/symaira-desktop/releases")!
+    static let releasePageURL = URL(string: "https://github.com/danieljustus/symaira/releases")!
 
     // MARK: - Asset
 

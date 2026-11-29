@@ -1,6 +1,6 @@
 # Unpublished release candidate of the unified release (formerly Brain's
 # rust-release.yml). Builds the nine release archives exactly like release.yml
-# (symaira-desktop, symbrain with its bundled workers and symbrowse, each on the
+# (symaira, symbrain with its bundled workers and symbrowse, each on the
 # three native targets), verifies the combined set against the archive
 # contracts, smoke-tests the Brain archives on their native platform and renders
 # the Homebrew formulae and SBOMs. It never creates a tag, release or tap

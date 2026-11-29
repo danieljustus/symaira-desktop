@@ -14,14 +14,14 @@ private final class StubReleases: UpdateHTTPClient, @unchecked Sendable {
 
     init(tag: String = "v0.14.0", assets: [(String, String)]? = nil) {
         let list = assets ?? [
-            ("symdesk_0.14.0_darwin_arm64.tar.gz", "https://github.com/danieljustus/symaira-desktop/releases/download/v0.14.0/symdesk_0.14.0_darwin_arm64.tar.gz"),
+            ("symdesk_0.14.0_darwin_arm64.tar.gz", "https://github.com/danieljustus/symaira/releases/download/v0.14.0/symdesk_0.14.0_darwin_arm64.tar.gz"),
             ("Symaira-0.14.0.zip", DeskUpdatePolicyTests.zipURL),
             ("Symaira-0.14.0-macos.dmg", DeskUpdatePolicyTests.dmgURL),
         ]
         let items = list.map {
             #"{"name":"\#($0.0)","browser_download_url":"\#($0.1)","size":1}"#
         }.joined(separator: ",")
-        json = #"{"draft":false,"prerelease":false,"tag_name":"\#(tag)","html_url":"https://github.com/danieljustus/symaira-desktop/releases/tag/\#(tag)","assets":[\#(items)]}"#
+        json = #"{"draft":false,"prerelease":false,"tag_name":"\#(tag)","html_url":"https://github.com/danieljustus/symaira/releases/tag/\#(tag)","assets":[\#(items)]}"#
     }
 
     var requests: Int {
@@ -39,7 +39,7 @@ private final class StubReleases: UpdateHTTPClient, @unchecked Sendable {
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         bump()
         XCTAssertEqual(
-            request.url?.absoluteString, "https://api.github.com/repos/danieljustus/symaira-desktop/releases/latest")
+            request.url?.absoluteString, "https://api.github.com/repos/danieljustus/symaira/releases/latest")
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         return (Data(json.utf8), response)
     }
@@ -236,7 +236,7 @@ final class DeskUpdateModelTests: XCTestCase {
         let model = DeskUpdateModel(
             defaults: makeDefaults(),
             checker: UpdateChecker(
-                owner: "danieljustus", repo: "symaira-desktop", client: Down(), cacheDirectory: try makeFolder()),
+                owner: "danieljustus", repo: "symaira", client: Down(), cacheDirectory: try makeFolder()),
             currentVersion: { "0.13.3" }, environment: DeskUpdatePolicyTests.environment(),
             installer: { _ in XCTFail("the installer must not run") })
         await model.checkForUpdates()
@@ -666,7 +666,7 @@ final class DeskUpdateModelTests: XCTestCase {
 
     func testTheUpdateWiringUsesTheDesktopStreamAndPrefixAndTheDesktopInstaller() throws {
         XCTAssertEqual(DeskUpdatePolicy.owner, "danieljustus")
-        XCTAssertEqual(DeskUpdatePolicy.repo, "symaira-desktop")
+        XCTAssertEqual(DeskUpdatePolicy.repo, "symaira")
         XCTAssertEqual(DeskUpdatePolicy.preferencePrefix, "com.symaira")
         // The identifier an update must carry is the one the Mac target is built with.
         XCTAssertEqual(DeskUpdatePolicy.bundleIdentifier, "com.symaira")

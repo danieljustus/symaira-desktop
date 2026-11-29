@@ -2,8 +2,8 @@
 
 > **Accepted product direction — implementation pending:** Desktop remains the independent document and knowledge-work product. Browse/Operate belong to Brain as optional modules, not to Desktop. Direct optional web-worker and credential-service access remains available without a running Brain context/gateway. This accepted target does not change the current CLI or installation instructions below. See [PB-2026-09-09](docs/product-boundaries.md).
 
-[![CI](https://github.com/danieljustus/symaira-desktop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/danieljustus/symaira-desktop/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/danieljustus/symaira-desktop)](https://github.com/danieljustus/symaira-desktop/releases)
+[![CI](https://github.com/danieljustus/symaira/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/danieljustus/symaira/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/danieljustus/symaira)](https://github.com/danieljustus/symaira/releases)
 [![Rust](https://img.shields.io/badge/rust-1.98-orange.svg)](rust-toolchain.toml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
@@ -34,7 +34,7 @@ MCP tools, vault contract and `/api/v1` server contract are stabilizing but
 may still change between releases. The current release is a working MVP — see
 the status summary above for what works today. Per-release notes are in
 [release-notes.md](release-notes.md) and on the
-[GitHub Releases](https://github.com/danieljustus/symaira-desktop/releases)
+[GitHub Releases](https://github.com/danieljustus/symaira/releases)
 page; the near-term roadmap is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Why Symaira Desktop
@@ -55,15 +55,15 @@ page; the near-term roadmap is in [docs/PLAN.md](docs/PLAN.md).
 | Browser access | Web, within the documented implementation status above |
 
 Windows and Intel macOS are unsupported and receive no CI or release artifacts
-(see [#1364](https://github.com/danieljustus/symaira-desktop/issues/1364)).
-Windows-only source was removed in [#1366](https://github.com/danieljustus/symaira-desktop/issues/1366);
+(see [#1364](https://github.com/danieljustus/symaira/issues/1364)).
+Windows-only source was removed in [#1366](https://github.com/danieljustus/symaira/issues/1366);
 Go-recorded fixtures with Windows observations remain frozen as historical contract evidence.
 
 ## Installation
 
 ### CLI from GitHub Releases
 
-Download the archive for your platform from the [latest GitHub Release](https://github.com/danieljustus/symaira-desktop/releases/latest), extract it, and place `symdesk` on your `PATH`.
+Download the archive for your platform from the [latest GitHub Release](https://github.com/danieljustus/symaira/releases/latest), extract it, and place `symdesk` on your `PATH`.
 
 ### Verify a GitHub Release
 
@@ -74,8 +74,8 @@ long-lived signing key:
 
 ```sh
 VERSION=0.13.3
-ARCHIVE="symaira-desktop_${VERSION}_darwin_arm64.tar.gz"
-IDENTITY=https://github.com/danieljustus/symaira-desktop/.github/workflows/release.yml@refs/tags/v.*
+ARCHIVE="symaira_${VERSION}_darwin_arm64.tar.gz"
+IDENTITY='https://github.com/danieljustus/(symaira|symaira-desktop)/.github/workflows/release.yml@refs/tags/v.*'
 ISSUER=https://token.actions.githubusercontent.com
 
 cosign verify-blob "$ARCHIVE" \
@@ -91,6 +91,13 @@ cosign verify-blob checksums.txt \
 shasum -a 256 -c checksums.txt
 ```
 
+The identity expression deliberately accepts both `danieljustus/symaira`
+(artifacts signed after the repository rename) and
+`danieljustus/symaira-desktop` (artifacts signed before it). GitHub
+redirects old repository URLs, so previously published links keep
+working; the old identity stays only for verifying those older
+artifacts, not for a new signing identity.
+
 Repeat the archive verification command for the `.tar.gz` or `.zip` selected
 for your platform. The signature and certificate files are release assets;
 they are not included inside the archive.
@@ -98,7 +105,7 @@ they are not included inside the archive.
 ### CLI from source
 
 ```sh
-cargo install --locked --git https://github.com/danieljustus/symaira-desktop symdesk-cli --bin symdesk
+cargo install --locked --git https://github.com/danieljustus/symaira symdesk-cli --bin symdesk
 ```
 
 ### Native macOS app from source

@@ -207,7 +207,7 @@ class PackageTests(unittest.TestCase):
         out = self.unified_dir()
         sums = package.write_checksums(out)
         formula = package.render_formula("1.2.3", sums)
-        self.assertEqual(formula.count('url "https://github.com/danieljustus/symaira-desktop/releases/download/v1.2.3/symaira_1.2.3_'), 3)
+        self.assertEqual(formula.count('url "https://github.com/danieljustus/symaira/releases/download/v1.2.3/symaira_1.2.3_'), 3)
         self.assertNotIn("symbrain_", formula)
         self.assertNotIn("symbrowse_", formula)
         for name in sorted(out.glob("symaira_*")):

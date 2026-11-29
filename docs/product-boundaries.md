@@ -1,6 +1,6 @@
 # Symaira product and execution boundaries
 
-**Contract ID: PB-2026-09-09. Revision: 9 (Cockpit extended to Mac hardware, system state and system maintenance, 2026-11-20). Status: accepted architecture; section 10 is an accepted target whose implementation is staged and not yet released; Browse, Operate and Scope source/consumer cutover completed 2026-09-13; release-distribution migration remains pending.**
+**Contract ID: PB-2026-09-09. Revision: 11 (the unified primary product is named Symaira, command `symaira`, 2026-11-26). Status: accepted architecture; section 10 is an accepted target whose implementation is staged and not yet released; Browse, Operate and Scope source/consumer cutover completed 2026-09-13; release-distribution migration remains pending.**
 
 This decision governs product ownership, optional modules, credential UI, distribution and migration gates. Browse, Operate and Scope sources are now in Brain; `symaira-browse` is archived and Cockpit is tune-only. No signed Brain-built module release artifact, package-manager replacement or Vault-management-UI retirement is claimed by this revision. Existing tagged artifacts remain supported migration inputs until their explicit release cutovers.
 
@@ -14,7 +14,7 @@ The canonical workspace text is `docs/product-boundaries.md`. Repository-local c
 | **Symaira Brain** (`symbrain`) | Portable agent context, memory/entities, skills, harness profiles/inventory, exposure control, audit and the separate guard layer; human administration UI and CLI; optional Browse, Operate and Scope modules | Document ownership, an autonomous replacement for every harness, compulsory system-wide mediation or credential master-key storage |
 | **Symaira Cockpit** (`symcockpit`) | Mac hardware, system state and system maintenance: thermals, power, display, sensors/HUD and process/resource monitoring (formerly Tune); storage health and maintenance (SMART, speed test, space analysis, cleanup, duplicates, app uninstall); audio and MIDI devices including per-app volume; Bluetooth devices; human input enhancements; Finder integration (Quick Look, context actions); a human-only clipboard history | Long-term ownership of Operate, Scope or harness-configuration inventory; window control or synthetic input for agents; ports, containers and daemons; PDF output |
 | **Symaira Vault** (`symvault`) | Independently usable credential CLI/service, encryption/storage, unlock, authorization, grants, credential execution and recovery | A separate long-term general-purpose management app or a dependency on Brain to use credentials |
-| **Symaira EraseMe** | Privacy/data-broker removal workflows and their user interface | Generic agent context or machine management |
+| **Symaira EraseMe** (`symeraseme`) | Privacy/data-broker removal workflows and their user interface | Generic agent context or machine management |
 | **Symaira Fritz** (`symfritz`) | FRITZ!Box/network-device administration | Generic agent context or a mandatory Brain dependency |
 | **Symaira Media** (`symmedia`) | Self-hosted media platform any household can run: acquisition, library, streaming server, web administration, accounts and invitations, CLI/MCP; App Store client apps for iOS, iPadOS, macOS and tvOS; absorbs Symaira Watch (`symaira-watch`) | Documents, agent memory, credential master-key storage, hosted content, bundled indexer or source lists |
 
@@ -118,6 +118,10 @@ Revision 7 (2026-11-18, Daniel) adds voice input (push-to-talk dictation into th
 
 Revision 9 (2026-11-20, Daniel) extends Cockpit from tuning to Mac hardware, system state and system maintenance after its approved architecture plan (`symaira-cockpit/docs/plans/2026-11-20-cockpit-2/`, decisions D02 to D05 and D13; ADR 0002 there): storage, audio and MIDI, Bluetooth, human input enhancements, Finder integration and a human-only clipboard history. PDF compression goes to Desktop's PDF output; Automator and Cyberduck replacements are not adopted. Scope keeps ports, containers and daemons, Operate keeps window control. No other ownership changes; no release is implied.
 
+Revision 10 (2026-11-26, Daniel) adds the naming convention in section 11 and records `symeraseme` as the EraseMe command. No ownership changes; no rename of a shipped identifier is implied.
+
+Revision 11 (2026-11-26, Daniel) names the unified primary product of section 10 **Symaira** with the single command `symaira`, which absorbs `symbrain`. Unlike revision 10, this is a deliberate rename of shipped names and identifiers with migration: `symdesk`, `symbrain` and `symroom` stay for exactly one release as hidden aliases with a deprecation notice on stderr and are removed in the following release; bundle identifiers, configuration and data directories and environment variables move to the new name with a one-time migration and a documented way back. The repository `symaira-desktop` becomes `symaira`. No ownership changes.
+
 Revision 8 (2026-11-18, Daniel) replaces separately installable modules and companion apps with built-in capabilities, folds the Meet agent into the Desktop app and sets the staged unification of Desktop and Brain into one primary product as the target (section 10). The credential service keeps its repository, process and CLI. Where sections 1 to 8 conflict with section 10, section 10 applies; their gates and safety rules remain in force.
 
 ## 10. Revision 8: built-in capabilities and one primary product
@@ -130,17 +134,25 @@ A process boundary may remain where it serves permission identity, session lifec
 
 **Brain.** Browse, Operate and Scope ship in every release for the platforms that support them. The managed download and the per-module installation choice are retired once a release that bundles them is published and verified. `symbrowse`, `symoperate` and `symscope` remain the documented worker names for direct consumers and keep their own processes.
 
-**Unification.** The target is one primary product, Symaira Desktop: one macOS app, one iOS app, one repository and one release. The order is fixed:
+**Unification.** The target is one primary product, named Symaira by revision 11: one macOS app, one iOS app, one repository and one release. The order is fixed:
 
 1. Built-in delivery in Desktop and in Brain.
 2. The Brain sources move with their full history into the Desktop repository; one tag produces every artifact.
 3. Brain's administration interface becomes an area of the Desktop app, and the separate Brain apps are retired. The credential-management interface of section 3 lands in this app.
 4. The Rust cores are joined only where that removes a runtime seam: memory access from Desktop, one MCP entry point, one self-hosted server.
 
-The command names `symdesk` and `symbrain`, MCP tool names, configuration and data directories and the bundle identifiers `com.symaira.desktop` and `com.symaira.desktop.ios` are retained through every step.
+The command names `symdesk` and `symbrain`, MCP tool names, configuration and data directories and the bundle identifiers `com.symaira.desktop` and `com.symaira.desktop.ios` are retained through every step up to the unification release. Revision 11 supersedes this for that release: the command becomes `symaira`, the bundle identifiers become `com.symaira` and `com.symaira.ios` (share and widget extensions below them), and configuration and data directories move with a one-time migration. MCP tool names stay unchanged. The credential service names a caller verified only for the new identifier; builds signed as `com.symaira.desktop` are shown as not authenticated. Revision 11 replaces this retention for the final step: the product ships as Symaira with the command `symaira` under the migration rules of that revision; MCP tool names are retained unless the design of that step decides otherwise with re-sealed recordings.
 
 **Unchanged.** The credential service remains a separate repository, process and independently usable CLI; no master key, credential cryptography or store enters the unified product. Exposure policy still decides what each agent profile may see, now including document tools, and call-time enforcement stays a separate layer behind a module boundary. Documents remain authoritative; promoted context keeps its provenance, deletion and refresh behavior. Cockpit, EraseMe, Fritz, Media and CoreKit are unaffected.
 
 **Conditions.** An app that renders untrusted content may show a credential only after a per-operation approval by the credential service. No agent profile gains dictation, text insertion or a human administration privilege through the unification. Agent-facing areas of the interface appear only when a harness is detected or the user turns them on.
 
 **Gates.** No shipped artifact, install path or application is removed before its replacement is published and verified. Each step needs passing frozen-fixture checks, an upgrade of an existing installation without data loss and a documented way back to the previous release. Archiving a repository and changing a store record remain maintainer decisions.
+
+## 11. Naming
+
+Every Symaira product uses one scheme: product name `Symaira <Name>`, repository `symaira-<name>` and command `sym<stem>`. The stem is the lowercase product name. It is shortened only when the full name is impractical to type; a shortened stem is then used identically for the command, the MCP server name and the configuration and data directory names. The unified primary product is the one exception to the `Symaira <Name>` form: it carries the brand name alone, **Symaira**, with command, MCP server name and directory stem `symaira` (revision 11). `symdesk` is a retired stem kept only as a one-release alias. Products outside section 1 follow the same scheme; naming them does not add them to this contract.
+
+macOS apps, App Store records, the website and window titles show the full product name. On iOS, iPadOS and tvOS the home-screen name (`CFBundleDisplayName`) is the product word alone, for example `Vault` or `Media`, because the full name is truncated there; the icon carries the brand.
+
+Former product names such as SymDesk, SymBrain or SymTune no longer appear in user-visible text, menus or documentation. Section 8 still governs identifiers: bundle identifiers, Keychain namespaces, target and module names, data directories and shipped command names are not renamed as a cosmetic side effect, and a shipped command is never renamed only to fit this scheme.

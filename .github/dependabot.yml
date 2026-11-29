@@ -5,8 +5,7 @@ updates:
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "daily"
     ignore:
       # rusqlite =0.41.1 / libsqlite3-sys 0.39.1 must equal the CoreKit
       # `symaira-core-sqlite` pin: two rusqlite versions cannot link
@@ -69,9 +68,15 @@ updates:
       interval: "weekly"
       day: "monday"
     groups:
+      # Land the composite action that syncs Dependabot's CoreKit bumps.
+      symaira-corekit:
+        patterns:
+          - "danieljustus/symaira-corekit*"
       github-actions:
         patterns:
           - "*"
+        exclude-patterns:
+          - "danieljustus/symaira-corekit*"
     open-pull-requests-limit: 10
 
   # Swift packages plus SymDesk.xcodeproj ("/": project.pbxproj and
@@ -84,15 +89,21 @@ updates:
       - "/meet"
       - "/room/client"
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "daily"
     cooldown:
       exclude:
         - "*symaira-corekit*"
     groups:
+      # Dependabot can see Package.swift and the tracked Xcode project; the
+      # group keeps CoreKit separate from third-party Swift updates.
+      symaira-corekit:
+        patterns:
+          - "*symaira-corekit*"
       swift-dependencies:
         patterns:
           - "*"
+        exclude-patterns:
+          - "*symaira-corekit*"
     open-pull-requests-limit: 5
 
   # Brain's Swift module packages. SymBrainCore is built by the root

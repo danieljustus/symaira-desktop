@@ -31,7 +31,7 @@ struct DeskSettingsView: View {
             ForEach(tabs) { tab in
                 page(for: tab)
                     .tabItem {
-                        Label { Text(tab.title) } icon: { settingsTabIcon(tab.icon) }
+                        Label { Text(tab.title) } icon: { Image(symairaIcon: tab.icon, size: 16) }
                     }
                     .tag(tab)
             }
@@ -49,19 +49,6 @@ struct DeskSettingsView: View {
         case .companionTools: CompanionToolsSettingsPage()
         }
     }
-}
-
-/// Template icon for the native Settings toolbar.
-/// ponytail: `Image(symairaIcon:)` (CoreKit 0.23.0) hands NSToolbar a non-template
-/// NSImage that stays black in dark appearance (symaira-corekit#491). Drop this
-/// helper for `Image(symairaIcon:)` once the pin includes the fix.
-@MainActor
-private func settingsTabIcon(_ icon: SymairaIcon) -> Image {
-    let renderer = ImageRenderer(content: SymairaIconView(icon, size: 16).foregroundStyle(SymairaTokens.ink))
-    renderer.scale = 3
-    guard let image = renderer.nsImage else { return Image(symairaIcon: icon, size: 16) }
-    image.isTemplate = true
-    return Image(nsImage: image)
 }
 
 /// Appearance, vault basics, updates and the About block.

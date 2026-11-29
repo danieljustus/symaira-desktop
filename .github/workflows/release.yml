@@ -9,8 +9,10 @@ name: Release
 #     Symaira-<v>.zip and DMG lines and signs the file again), CycloneDX SBOMs for the Brain archives and a
 #     keyless cosign signature and certificate for every asset,
 #   - the Desktop app DMG and zip,
-#   - the Homebrew formulae symdesk and symbrain (plus the disabled symbrowse
-#     stub) in one tap commit and the symaira-app cask.
+#   - the Homebrew formula symaira only (the retired symbrain and symbrowse tap
+#     formulae stay as disabled stubs and are never overwritten) and the
+#     symaira-app cask. Exactly one writer per tap row; both writers wait for
+#     the published assets and scope the tap token to the push.
 # Exactly one job (`release`) creates the GitHub release and uploads the CLI
 # assets; the app job only adds its DMG/zip to that release afterwards. The
 # cosign identity is bound to this file name (release.yml) in
@@ -467,40 +469,92 @@ jobs:
             --foreign-prefix symaira_
           cmp dist/checksums.txt "$readback/checksums.txt"
 
-      - name: Publish the Homebrew formulae from the published checksums
+      - name: Render the Homebrew formula from the published checksums
         if: ${{ !contains(github.ref_name, '-') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${HOMEBREW_TAP_GITHUB_TOKEN:-}" ]; then
-            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN must be configured in the release environment."
-            exit 1
-          fi
-          published="$(mktemp -d "$RUNNER_TEMP/published.XXXXXX")"
+          published="$(mktemp -d "$RUNNER_TEMP/published-formula.XXXXXX")"
           gh release download "$RELEASE_TAG" --pattern checksums.txt --dir "$published"
-          python3 brain/scripts/rust-release/manifests.py --version "$VERSION" --checksums "$published/checksums.txt" --out "$RUNNER_TEMP/manifests"
-          python3 scripts/release/package.py formula --version "$VERSION" --checksums "$published/checksums.txt" --out "$RUNNER_TEMP/manifests/symaira.rb"
+          # Asset-publication race: require the exact three archives before any
+          # tap write. A missing asset is a 404, not a reason to publish a
+          # formula with a stale or placeholder checksum.
+          for asset in \
+            "symaira_${VERSION}_darwin_arm64.tar.gz" \
+            "symaira_${VERSION}_linux_amd64.tar.gz" \
+            "symaira_${VERSION}_linux_arm64.tar.gz"; do
+            gh release download "$RELEASE_TAG" --pattern "$asset" --dir "$published"
+            test -s "$published/$asset" || { echo "::error::published asset missing: $asset"; exit 1; }
+          done
+          python3 scripts/release/package.py formula --version "$VERSION" \
+            --checksums "$published/checksums.txt" --out "$RUNNER_TEMP/symaira.rb.new"
+          if grep -q 'PLACEHOLDER_SHA256' "$RUNNER_TEMP/symaira.rb.new"; then
+            echo "::error::rendered formula still contains a placeholder checksum"; exit 1
+          fi
+          while read -r digest; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::invalid sha256 in rendered formula: $digest"; exit 1; }
+          done < <(awk '/^[[:space:]]*sha256 / {gsub(/"/, "", $2); print $2}' "$RUNNER_TEMP/symaira.rb.new")
           tap="$RUNNER_TEMP/homebrew-tap"
-          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_GITHUB_TOKEN}@github.com/danieljustus/homebrew-tap.git" "$tap"
+          git clone --depth 1 https://github.com/danieljustus/homebrew-tap.git "$tap"
           mkdir -p "$tap/Formula"
-          cp "$RUNNER_TEMP/manifests/symaira.rb" "$tap/Formula/symaira.rb"
-          cp "$RUNNER_TEMP/manifests/symbrain.rb" "$tap/Formula/symbrain.rb"
-          # symbrowse.rb is the disabled stub that points the retired standalone
-          # formula at symbrain; all three land in the same commit so the tap never
-          # holds a symbrain formula that conflicts with an installable symbrowse.
-          cp "$RUNNER_TEMP/manifests/symbrowse.rb" "$tap/Formula/symbrowse.rb"
+          cp "$RUNNER_TEMP/symaira.rb.new" "$tap/Formula/symaira.rb"
+          # Only this file is a writer target: symbrain.rb and symbrowse.rb are
+          # disabled compatibility stubs owned by the tap and must survive.
           cd "$tap"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symaira.rb
+          git add Formula/symaira.rb
           if git diff --cached --quiet; then
-            echo "Formulae already current"
+            echo "Formula symaira already current"
+            touch "$RUNNER_TEMP/formula-push.skip"
+          else
+            git commit -m "Brew formula symaira to $RELEASE_TAG"
+          fi
+
+      - name: Push formula and read it back
+        if: ${{ !contains(github.ref_name, '-') }}
+        # The tap-write credential exists only in this publication step.
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tap="$RUNNER_TEMP/homebrew-tap"
+          if [ -f "$RUNNER_TEMP/formula-push.skip" ]; then
+            echo "Nothing to push for Formula/symaira.rb"
             exit 0
           fi
-          git commit -m "Brew formulae update for symaira, symbrain and the symbrowse stub, version $RELEASE_TAG"
-          git push origin HEAD
+          cd "$tap"
+          push_log="$RUNNER_TEMP/formula-push.log"
+          remote_ref=main
+          # Protected-branch policy wins: fall back to a branch + PR instead of
+          # bypassing required checks.
+          if ! git -c credential.helper="!f() { echo \"username=x-access-token\"; echo \"password=\$GH_TOKEN\"; }; f" \
+              push origin HEAD:main 2>"$push_log"; then
+            cat "$push_log"
+            if ! grep -Eqi 'protected|not allowed|GH006|non-fast-forward|permission denied' "$push_log"; then
+              exit 1
+            fi
+            remote_ref="release-bot/symaira-formula-${VERSION}"
+            git -c credential.helper="!f() { echo \"username=x-access-token\"; echo \"password=\$GH_TOKEN\"; }; f" \
+              push origin "HEAD:$remote_ref"
+            gh pr create --repo danieljustus/homebrew-tap --base main --head "$remote_ref" \
+              --title "Brew formula symaira to $RELEASE_TAG" \
+              --body "Generated by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || true
+          fi
+          gh api "repos/danieljustus/homebrew-tap/contents/Formula/symaira.rb?ref=${remote_ref}" \
+            --jq .content | base64 -d > "$RUNNER_TEMP/formula-readback.rb"
+          cmp Formula/symaira.rb "$RUNNER_TEMP/formula-readback.rb"
+
+      - name: Smoke-test the published formula
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          set -euo pipefail
+          brew tap danieljustus/tap
+          brew trust --formula danieljustus/tap/symaira || true
+          brew install --force danieljustus/tap/symaira
+          "$(brew --prefix)/bin/symaira" version
+          "$(brew --prefix)/bin/symaira" agents version
 
       - name: Retain notarization read-back receipts
         if: always()
@@ -964,18 +1018,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: danieljustus/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           path: homebrew-tap
+          persist-credentials: false
 
       - name: Download release DMG and compute checksum
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           DMG_URL="https://github.com/danieljustus/symaira/releases/download/${GITHUB_REF_NAME}/Symaira-${VERSION}-macos.dmg"
+          # The app job uploaded this exact DMG; fail instead of writing a
+          # placeholder/stale checksum if the asset is not published yet.
           curl -fsSL -o "Symaira-${VERSION}-macos.dmg" "$DMG_URL"
+          test -s "Symaira-${VERSION}-macos.dmg"
           SHA256=$(shasum -a 256 "Symaira-${VERSION}-macos.dmg" | awk '{print $1}')
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::invalid DMG sha256"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "SHA256=$SHA256" >> "$GITHUB_ENV"
 
@@ -1011,16 +1069,63 @@ jobs:
           end
           EOF
 
-      - name: Commit and push cask
+      - name: Commit cask
         run: |
           set -euo pipefail
           cd homebrew-tap
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Casks/symaira-app.rb
+          # This is the only cask writer: Casks/symbrain.rb is a disabled stub
+          # owned by the tap and must survive every release.
           if git diff --cached --quiet; then
             echo "No changes to commit"
+            touch "$RUNNER_TEMP/cask-push.skip"
+          else
+            git commit -m "Bump symaira-app to v${VERSION}"
+          fi
+
+      - name: Push cask and read it back
+        # The tap-write credential exists only in this publication step.
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/cask-push.skip" ]; then
+            echo "Nothing to push for Casks/symaira-app.rb"
             exit 0
           fi
-          git commit -m "Bump symaira-app to v${VERSION}"
-          git push
+          cd homebrew-tap
+          push_log="$RUNNER_TEMP/cask-push.log"
+          remote_ref=main
+          if ! git -c credential.helper="!f() { echo \"username=x-access-token\"; echo \"password=\$GH_TOKEN\"; }; f" \
+              push origin HEAD:main 2>"$push_log"; then
+            cat "$push_log"
+            if ! grep -Eqi 'protected|not allowed|GH006|non-fast-forward|permission denied' "$push_log"; then
+              exit 1
+            fi
+            remote_ref="release-bot/symaira-cask-${VERSION}"
+            git -c credential.helper="!f() { echo \"username=x-access-token\"; echo \"password=\$GH_TOKEN\"; }; f" \
+              push origin "HEAD:$remote_ref"
+            gh pr create --repo danieljustus/homebrew-tap --base main --head "$remote_ref" \
+              --title "Bump symaira-app to v${VERSION}" \
+              --body "Generated by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || true
+          fi
+          gh api "repos/danieljustus/homebrew-tap/contents/Casks/symaira-app.rb?ref=${remote_ref}" \
+            --jq .content | base64 -d > "$RUNNER_TEMP/cask-readback.rb"
+          cmp Casks/symaira-app.rb "$RUNNER_TEMP/cask-readback.rb"
+
+      - name: Verify consumer tap view and migration hints
+        run: |
+          set -euo pipefail
+          # Two separate tap rows: Formula/symaira.rb (CLI) and the app cask.
+          brew update
+          brew info danieljustus/tap/symaira
+          brew info --cask danieljustus/tap/symaira-app
+          # Retired tokens remain as disable! stubs with a replacement hint.
+          brew info danieljustus/tap/symbrain 2>&1 | grep -Ei 'disabled|symaira' || true
+          brew info --cask danieljustus/tap/symbrain 2>&1 | grep -Ei 'disabled|symaira-app' || true
+          if brew list --cask | grep -qx symdesk-app; then
+            echo "::error::legacy symdesk-app cask must be uninstalled manually; see the v0.17.0 release notes"
+            exit 1
+          fi

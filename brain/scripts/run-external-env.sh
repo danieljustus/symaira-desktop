@@ -91,7 +91,7 @@ external_env() {
     echo "SYMAIRA_EXTERNAL_BASE must resolve under $SYMAIRA_NVME_ROOT" >&2
     return 2
   fi
-  # Brain is part of the root Cargo workspace of the symaira-desktop repository
+  # Brain is part of the root Cargo workspace of the symaira repository
   # (docs/one-core/plan.md P6): the lockfile is shared, so the build directory
   # is keyed by the git top level of this checkout, and one worktree owns one
   # target directory for Desktop and Brain together. An exported

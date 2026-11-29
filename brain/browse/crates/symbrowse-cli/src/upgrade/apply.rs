@@ -195,7 +195,7 @@ fn select_asset<'a>(
         .assets
         .iter()
         .find(|asset| {
-            // The unified symaira-desktop release also carries the symbrain and symaira-desktop archives and
+            // The unified symaira release also carries the symbrain and symaira archives and
             // per-archive .sig/.pem/.sbom.json files for the same platform.
             let name = asset.name.to_lowercase();
             name.starts_with("symbrowse")
@@ -308,7 +308,7 @@ fn atomic_swap(new_path: &Path, target: &Path) -> Result<(), String> {
 }
 
 /// `updateapply.Applier.Apply` with `CheckInstallMethod` and no cosign. A
-/// `.tar.gz` asset (the unified symaira-desktop release layout) is verified against
+/// `.tar.gz` asset (the unified symaira release layout) is verified against
 /// checksums.txt as downloaded, then its `symbrowse` member is installed;
 /// the Go CLI swapped the asset in unextracted, which only worked for bare
 /// binaries.

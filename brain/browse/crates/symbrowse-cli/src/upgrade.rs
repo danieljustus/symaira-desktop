@@ -19,10 +19,11 @@ use symbrowse_core::{
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
 const OWNER: &str = "danieljustus";
-// symbrowse ships in the unified symaira-desktop release (one v* tag produces
+// symbrowse ships in the unified symaira release (one v* tag produces
 // Desktop and Brain); the standalone symaira-browse and the symaira-brain
-// repositories are archived.
-const REPOSITORY: &str = "symaira-desktop";
+// repositories are archived. The canonical API path is pinned so an updater
+// never trusts a redirect target.
+const REPOSITORY: &str = "symaira";
 const CACHE_TTL: Duration = Duration::hours(24);
 const REQUEST_TIMEOUT: StdDuration = StdDuration::from_secs(3);
 const MAX_RESPONSE_BYTES: usize = 1 << 20;
@@ -35,7 +36,7 @@ const MIN_TLS_VERSION: reqwest::tls::Version = if cfg!(target_os = "macos") {
     reqwest::tls::Version::TLS_1_3
 };
 const LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/danieljustus/symaira-desktop/releases/latest";
+    "https://api.github.com/repos/danieljustus/symaira/releases/latest";
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

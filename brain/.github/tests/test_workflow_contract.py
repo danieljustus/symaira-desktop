@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Policy tests for Brain's workflows in the repository root (stdlib only).
 
-Brain lives in brain/ of the symaira-desktop repository, but GitHub reads
+Brain lives in brain/ of the symaira repository, but GitHub reads
 workflows only from the git top level: `.github/workflows/brain-*.yml`. GitHub
 matches required checks by check name across all workflows, and a required
 check from a path-filtered workflow never reports on unrelated pull requests, so:

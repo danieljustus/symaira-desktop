@@ -1,6 +1,6 @@
 //! Extract the `symbrowse` binary from a release `.tar.gz`.
 //!
-//! The unified symaira-desktop release ships gzip-compressed ustar archives
+//! The unified symaira release ships gzip-compressed ustar archives
 //! (`scripts/rust-release/package.py`, rebuilt by `tar -czf` after darwin
 //! signing) with the binary at the archive root next to the docs. Only the
 //! member's bytes are returned; its name is never used as a path, so a hostile

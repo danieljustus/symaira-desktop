@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 fn native_upgrade_check_reads_fixture_cache_without_applying_or_networking() {
     let cache_root = tempfile::tempdir().expect("isolated XDG cache");
     let mut hash = Sha256::new();
-    hash.update(b"danieljustus\0symaira-desktop");
+    hash.update(b"danieljustus\0symaira");
     let digest = hash
         .finalize()
         .iter()
@@ -210,7 +210,7 @@ fn run_apply(
 
     let cache_root = root.path().join("cache");
     let mut hash = Sha256::new();
-    hash.update(b"danieljustus\0symaira-desktop");
+    hash.update(b"danieljustus\0symaira");
     let digest = hash
         .finalize()
         .iter()
@@ -238,7 +238,7 @@ fn run_apply(
             "timestamp": "2099-01-01T00:00:00Z",
             "release": {
                 "TagName": "v0.0.1", "Body": "fixture",
-                "HTMLURL": "https://github.com/danieljustus/symaira-desktop/releases/tag/v0.0.1",
+                "HTMLURL": "https://github.com/danieljustus/symaira/releases/tag/v0.0.1",
                 "Assets": assets
             }
         })

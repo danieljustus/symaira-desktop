@@ -391,7 +391,7 @@ enum DiscoverCardCatalog {
             description: "Store your vault in iCloud Drive and it syncs automatically across all your Macs. Symaira handles conflicts gracefully.",
             icon: .cloud,
             actionLabel: "Open Docs",
-            action: .openDocs(URL(string: "https://github.com/danieljustus/symaira-desktop") ?? URL(string: "https://apple.com")!)
+            action: .openDocs(URL(string: "https://github.com/danieljustus/symaira") ?? URL(string: "https://apple.com")!)
         ))
 
         // ── Composition / upgrade cards (reflect live doctor status) ──

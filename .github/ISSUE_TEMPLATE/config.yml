@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability privately
-    url: https://github.com/danieljustus/symaira-desktop/security/advisories/new
+    url: https://github.com/danieljustus/symaira/security/advisories/new
     about: Please use GitHub's private reporting flow for security issues.
   - name: Read the documentation
     url: https://symaira.com

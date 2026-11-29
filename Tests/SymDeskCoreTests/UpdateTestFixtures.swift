@@ -91,7 +91,7 @@ class InstallerTestCase: XCTestCase {
     let team = "ABCDE12345"
     var assetName: String { "Symaira-\(version).zip" }
     var downloadURL: URL {
-        URL(string: "https://github.com/danieljustus/symaira-desktop/releases/download/v\(version)/\(assetName)")!
+        URL(string: "https://github.com/danieljustus/symaira/releases/download/v\(version)/\(assetName)")!
     }
 
     override func setUpWithError() throws {

@@ -14,8 +14,12 @@ name: Release
 # Exactly one job (`release`) creates the GitHub release and uploads the CLI
 # assets; the app job only adds its DMG/zip to that release afterwards. The
 # cosign identity is bound to this file name (release.yml) in
-# danieljustus/symaira-desktop: the managed manifest of symbrain and
-# scripts/release/verify instructions rely on it, do not rename the file.
+# danieljustus/symaira (renamed from symaira-desktop in v0.17.0): the
+# managed manifest of symbrain and scripts/release/verify instructions
+# rely on it, do not rename the file. The OIDC identity follows
+# github.repository, so new artifacts are signed under the new path;
+# verifiers of pre-rename artifacts must additionally accept the old
+# identity (documented in README.md, "Verify a GitHub Release").
 # The Brain app DMG, the symbrain cask and Brain iOS TestFlight are retired and
 # not part of this workflow.
 
@@ -969,7 +973,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          DMG_URL="https://github.com/danieljustus/symaira-desktop/releases/download/${GITHUB_REF_NAME}/Symaira-${VERSION}-macos.dmg"
+          DMG_URL="https://github.com/danieljustus/symaira/releases/download/${GITHUB_REF_NAME}/Symaira-${VERSION}-macos.dmg"
           curl -fsSL -o "Symaira-${VERSION}-macos.dmg" "$DMG_URL"
           SHA256=$(shasum -a 256 "Symaira-${VERSION}-macos.dmg" | awk '{print $1}')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
@@ -984,13 +988,13 @@ jobs:
             version "${VERSION}"
             sha256 "${SHA256}"
 
-            url "https://github.com/danieljustus/symaira-desktop/releases/download/v#{version}/Symaira-#{version}-macos.dmg"
+            url "https://github.com/danieljustus/symaira/releases/download/v#{version}/Symaira-#{version}-macos.dmg"
             name "Symaira"
             desc "Local-first markdown vault workspace"
-            homepage "https://github.com/danieljustus/symaira-desktop"
+            homepage "https://github.com/danieljustus/symaira"
 
             livecheck do
-              url "https://github.com/danieljustus/symaira-desktop/releases/latest"
+              url "https://github.com/danieljustus/symaira/releases/latest"
               strategy :header_match
               regex(/Symaira-(\d+(?:\.\d+)*)-macos\.dmg/i)
             end

@@ -39,8 +39,8 @@ The IMAP mail configuration (`symdesk mail`, `symdesk events`) resolves the same
 ## Docker Compose
 
 ```sh
-git clone https://github.com/danieljustus/symaira-desktop.git
-cd symaira-desktop
+git clone https://github.com/danieljustus/symaira.git
+cd symaira
 export SYMDESK_SERVER_TOKEN="$(openssl rand -hex 32)"
 export SYMDESK_WORKER_TOKEN="$(openssl rand -hex 32)"
 docker compose up -d symdesk-server
@@ -78,12 +78,18 @@ Published Home Assistant and GHCR installs use matching release tags. For
 example, app version `0.8.0` pulls `ghcr.io/danieljustus/symaira-desktop:0.8.0`;
 the container workflow publishes that tag when release tag `v0.8.0` is pushed.
 
+The GHCR image name stays `ghcr.io/danieljustus/symaira-desktop` after
+the repository rename: it is a published artifact name, not a repository
+URL, and existing Compose/Home Assistant deployments pull it by that
+name. See `n4/decisions.md` in the rename evidence for the options and
+recommendation.
+
 ## Home Assistant OS
 
 The repository contains `repository.yaml` and the app definition under `home-assistant-addon/symdesk/`.
 
 1. In Home Assistant, open **Settings → Apps → App store**.
-2. Add `https://github.com/danieljustus/symaira-desktop` as a repository.
+2. Add `https://github.com/danieljustus/symaira` as a repository.
 3. Install **SymDesk Server**.
 4. Set a random `server_token` with at least 32 characters, and optionally a separate random `worker_token` (also 32+ characters) for remote OCR workers.
 5. Keep **Process OCR on this server** disabled on a weak Raspberry Pi; expose port 8787 only to the trusted LAN/VPN.

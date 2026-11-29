@@ -121,16 +121,42 @@ fallback in the unified binary.
 4. Aliases disappear in v0.18.0: update scripts to `symaira` and
    `symaira agents` before upgrading.
 
+## Upgrading a Homebrew-installed SymDesk app (manual step required)
+
+The app bundle id changes to `com.symaira` and the cask token changes from
+`symdesk-app` to `symaira-app`. Homebrew does **not** treat those as one cask:
+users with the old cask installed must migrate manually, or they will keep the
+old app and never see v0.17.0 through `brew upgrade`.
+
+```sh
+brew uninstall --cask symdesk-app
+brew install --cask danieljustus/tap/symaira-app
+```
+
+The alternative is a direct download of
+`Symaira-<version>-macos.dmg` from the v0.17.0 GitHub Release.
+
+The old in-app updater checks `https://github.com/danieljustus/symaira-desktop`
+with its baked-in constant and only accepts `Symaira-<version>.zip`; it will
+**not** offer v0.17.0 (the bundle id change would turn the in-place update into
+a different app). Use one of the two manual paths above instead. The CLI
+formula rename (`symdesk` → `symaira`) is covered by `formula_renames.json` and
+happens automatically with `brew upgrade`; only the cask needs manual action.
+
 ## Tap-side follow-up (not done in this repository)
 
 The Homebrew tap must rename its formula token from `symdesk` to `symaira` and
 add `formula_renames.json` mapping `symdesk → symaira` so existing installations
 upgrade instead of installing twice. The `symaira` formula installs a
-`bin/symbrain` alias symlink while the existing `symbrain.rb` formula installs
-a real `bin/symbrain` binary; the tap must declare `conflicts_with "symbrain"`
-(or stop installing the alias) so both formulae cannot install the same path.
-The tap repository is deliberately not edited here. The formula rendered by this repository already includes the old
-alias test lines.
+`bin/symbrain` alias symlink while the disabled `symbrain.rb` compatibility stub
+no longer installs a binary; the rendered formula declares
+`link_overwrite "bin/symbrain"` and `link_overwrite "bin/symdesk"` so leftover
+links from the old formulae do not block linking. The old `symbrain` and
+`symbrowse` tap Formula files must stay as `disable!` stubs — the desktop release
+writer only publishes `Formula/symaira.rb`. The cask rename needs
+`cask_renames.json` in the tap CI copy list. The tap repository is deliberately
+not edited here. The formula rendered by this repository already includes the
+old alias test lines.
 
 ## Verification
 

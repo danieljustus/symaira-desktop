@@ -217,11 +217,15 @@ jobs:
             --foreign-prefix symaira_
           python3 scripts/release/package.py verify-set --version "$VERSION" "$RUNNER_TEMP/dist"
 
-      - name: Render Homebrew formulae (not published)
+      - name: Render the Homebrew formula (not published)
         run: |
           set -euo pipefail
-          python3 brain/scripts/rust-release/manifests.py --version "$VERSION" --checksums "$RUNNER_TEMP/dist/checksums.txt" --out "$RUNNER_TEMP/manifests"
+          mkdir -p "$RUNNER_TEMP/manifests"
           python3 scripts/release/package.py formula --version "$VERSION" --checksums "$RUNNER_TEMP/dist/checksums.txt" --out "$RUNNER_TEMP/manifests/symaira.rb"
+          # brain/scripts/rust-release/manifests.py is a historical renderer.
+          # It still emits a symbrain.rb with the pre-rename URL and an
+          # installable body; no release workflow calls it after the tap
+          # writer took ownership of the retired stubs.
 
       - name: Install Syft
         uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3

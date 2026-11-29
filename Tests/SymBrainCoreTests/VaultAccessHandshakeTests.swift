@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Security
 import Synchronization
 import Testing
 import SymairaCLIRunner
@@ -552,7 +553,7 @@ struct VaultBinaryPinTests {
         #expect(VaultBinaryPin.pinnedCandidates.contains("/opt/homebrew/bin/symvault"))
         #expect(VaultBinaryPin.pinnedCandidates.allSatisfy { $0.hasPrefix("/") })
         #expect(VaultBinaryPin.teamIdentifier == "M4744F3TAA")
-        #expect(VaultBinaryPin.toolIdentifier == "symvault")
+        #expect(VaultBinaryPin.toolIdentifier == "com.symaira.symvault")
     }
 
     @Test func theRequirementIsCheckedOnTheResolvedRealPath() {
@@ -693,5 +694,62 @@ struct VaultBinaryPinTests {
     @Test func noCandidateAtAllIsMissing() {
         let pin = Self.pin(candidates: ["/a", "/b"], existing: [])
         #expect(pin.resolve() == .missing)
+    }
+}
+
+// MARK: - The real HK5 artefact (static check only, no execution)
+
+/// Verifies the *production* code requirement against the real signed CLI.
+/// `SecStaticCodeCreateWithPath` + `SecStaticCodeCheckValidity` only inspect
+/// bytes on disk: the artefact is never launched and no macOS dialog is opened.
+/// CI machines without the evidence volume skip with an explicit reason.
+struct VaultHK5RequirementTests {
+    private static let artefactPath = "/Volumes/1TB_NVMe_SN850X/Dev/evidence/symaira/umbau-2026-11/v1/hk5/run-20261129/Symaira Vault.app/Contents/MacOS/symvault"
+
+    @Test func productionRequirementCarriesTheDeveloperIDMarkers() {
+        let text = VaultCodeRequirement.text(
+            identifier: VaultBinaryPin.toolIdentifier,
+            team: VaultBinaryPin.teamIdentifier
+        )
+        #expect(text.contains("identifier \"com.symaira.symvault\""))
+        #expect(text.contains("anchor apple generic"))
+        #expect(text.contains("certificate 1[field.1.2.840.113635.100.6.2.6] exists"))
+        #expect(text.contains("certificate leaf[field.1.2.840.113635.100.6.1.13] exists"))
+        #expect(text.contains("certificate leaf[subject.OU] = \"M4744F3TAA\""))
+    }
+
+    @Test(.disabled(
+        if: !FileManager.default.fileExists(atPath: VaultHK5RequirementTests.artefactPath),
+        "HK5 signed artefact absent at \(VaultHK5RequirementTests.artefactPath); static signature check skipped"
+    )) func hk5SignedCLISatisfiesTheProductionRequirement() throws {
+        guard let requirement = VaultCodeRequirement.make(
+            identifier: VaultBinaryPin.toolIdentifier,
+            team: VaultBinaryPin.teamIdentifier
+        ) else {
+            Issue.record("production requirement did not parse")
+            return
+        }
+        var staticCode: SecStaticCode?
+        let created = SecStaticCodeCreateWithPath(
+            URL(fileURLWithPath: Self.artefactPath) as CFURL, [], &staticCode
+        )
+        #expect(created == errSecSuccess)
+        guard let staticCode else { return }
+
+        let validated = SecStaticCodeCheckValidity(
+            staticCode,
+            SecCSFlags(rawValue: kSecCSCheckAllArchitectures),
+            requirement
+        )
+        #expect(validated == errSecSuccess)
+
+        var signingInfo: CFDictionary?
+        let infoStatus = SecCodeCopySigningInformation(
+            staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &signingInfo
+        )
+        #expect(infoStatus == errSecSuccess)
+        let info = signingInfo as? [String: Any]
+        #expect(info?[kSecCodeInfoIdentifier as String] as? String == VaultBinaryPin.toolIdentifier)
+        #expect(info?[kSecCodeInfoTeamIdentifier as String] as? String == VaultBinaryPin.teamIdentifier)
     }
 }

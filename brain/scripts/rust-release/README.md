@@ -34,7 +34,7 @@ gh workflow run release-candidate.yml --ref main   # unpublished candidate
 | `package.py checksums` | `checksums.txt` in `sha256sum` format over every `.tar.gz` of the directory (the unified release uses `scripts/release/package.py checksums`, which writes the combined file). |
 | `package.py verify` | Release contract: exactly the six Brain archives (both products on all three platforms; `--foreign-prefix symaira_` lets the nine-archive release directory pass: those archives are only checked against `checksums.txt`), exact members and modes (the symbrain archive including its bundled workers per platform), documentation identical to the tree, matching checksums. |
 | `smoke.py` | Native smoke test of one archive (`--product`): no Go fallback, `version`, `help` and native flag validation; for the symbrain archive also `version` of every bundled worker. |
-| `manifests.py` | Historical renderer for `Formula/symbrain.rb` and a disabled `symbrowse.rb` stub. No longer called by `.github/workflows/release.yml`: the tap owns retired `disable!` stubs and must not have them overwritten. Kept for historical readback/tests; do not use it for a new release. |
+| `manifests.py` | Historical renderer for `Formula/symbrain.rb` and a disabled `symbrowse.rb` stub. No release workflow calls it (`release.yml` and `release-candidate.yml` both render only `Formula/symaira.rb`): the tap owns retired `disable!` stubs and must not have them overwritten. Kept for historical readback/tests; do not use it for a new release. |
 
 ## Verifying a release
 
@@ -50,8 +50,12 @@ codesign --verify --strict --check-notarization -R '=anchor apple generic and ce
 ```
 
 `symbrowse` archives are verified the same way (cosign `.sig`/`.pem` next to
-every archive and SBOM, `checksums.txt`). Rolling back means installing the
-previous Rust release; after a release, the pinned `symbrowse` entry in
+every archive and SBOM, `checksums.txt`).
+
+The identity in the example above matches v0.17.0 and later. To verify a
+pre-rename v0.16.x artifact, use the old repository path in the identity:
+`https://github.com/danieljustus/symaira-desktop/.github/workflows/release.yml@refs/tags/v<version>`.
+Rolling back means installing the previous Rust release; after a release, the pinned `symbrowse` entry in
 `brain/rust/symbrain-managed/assets/manifest.json` is repinned from the published
 checksums.
 

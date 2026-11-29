@@ -4,10 +4,14 @@
 // list only** — no user override, no `PATH` entry, no app-bundle or
 // executable-directory guess — and checks the code requirement on the
 // **resolved real path** with Team `M4744F3TAA` and the one executable
-// identifier §4.2.9 records. Today that path is the Homebrew binary; once HK1
-// exists it is the CLI inside the `Symaira Vault.app` wrapper. A rejection
-// disables the value features without retrying and without falling through to
-// the next candidate: the first binary that exists is the one that must pass.
+// identifier §4.2.9 records. HK0 step 10 fixed that identifier once for the
+// CLI's own bundle-path check, this requirement and the helper's XPC peer
+// check: the HK1-signed CLI reports `com.symaira.symvault`, so that is the only
+// accepted value. There is no fallback to the old Developer-ID CLI identifier
+// `symvault` (installed by symvault <= 0.25.0): Symaira v0.17.0 ships together
+// with symvault >= 0.26.0 installed from the cask. A rejection disables the
+// value features without retrying and without falling through to the next
+// candidate: the first binary that exists is the one that must pass.
 //
 // Discovery and verification are injected so the states are unit-testable
 // without a signed binary. The defaults use SymairaToolKit's `BinaryLocator`
@@ -92,11 +96,14 @@ public struct VaultPinProbe: Sendable, Equatable {
 public struct VaultBinaryPin: Sendable {
     /// The Symaira Team ID (§4.2.9 D5).
     public static let teamIdentifier = "M4744F3TAA"
-    /// The one executable identifier §4.2.9 records. HK0 step 10 decides the
+    /// The one executable identifier §4.2.9 records. HK0 step 10 decided the
     /// string once for the CLI's own bundle-path check, this requirement and
     /// the helper's XPC peer check; no component accepts an alternative.
-    /// Today's Developer-ID-signed CLI reports `symvault`.
-    public static let toolIdentifier = "symvault"
+    /// The HK1-signed CLI in `Symaira Vault.app` reports
+    /// `com.symaira.symvault`; the old `symvault` identifier is rejected (fail
+    /// closed). Symaira v0.17.0 ships with symvault >= 0.26.0 installed by the
+    /// cask.
+    public static let toolIdentifier = "com.symaira.symvault"
     /// The CLI inside the HK1 wrapper bundle.
     public static let wrapperBinaryPath = "/Applications/Symaira Vault.app/Contents/MacOS/symvault"
     /// The pinned candidates, in order: the wrapper first (HK1), then the two

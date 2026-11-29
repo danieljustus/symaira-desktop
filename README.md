@@ -73,7 +73,7 @@ alongside the archive and checksum manifest, then verify them without a
 long-lived signing key:
 
 ```sh
-VERSION=0.13.3
+VERSION=0.17.0
 ARCHIVE="symaira_${VERSION}_darwin_arm64.tar.gz"
 IDENTITY='https://github.com/danieljustus/(symaira|symaira-desktop)/.github/workflows/release.yml@refs/tags/v.*'
 ISSUER=https://token.actions.githubusercontent.com

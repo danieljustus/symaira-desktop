@@ -46,9 +46,16 @@ public struct VaultCodeIdentity: Sendable, Equatable {
 
 /// The one code requirement §4.2.9 defines, used by the static check and by the
 /// running-child check so both cannot drift apart.
+///
+/// The two `certificate` clauses are the Developer ID markers in the HK5
+/// artefact's designated requirement (vault decision D, HK0 step 10). They are
+/// not decorative: they narrow the accepted signer to a Developer ID-signed
+/// build, and are checked by `SecStaticCode`/`SecCode` alike.
 public enum VaultCodeRequirement {
     public static func text(identifier: String, team: String) -> String {
         "identifier \"\(identifier)\" and anchor apple generic"
+            + " and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+            + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
             + " and certificate leaf[subject.OU] = \"\(team)\""
     }
 

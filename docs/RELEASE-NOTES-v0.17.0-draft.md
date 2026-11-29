@@ -121,16 +121,43 @@ fallback in the unified binary.
 4. Aliases disappear in v0.18.0: update scripts to `symaira` and
    `symaira agents` before upgrading.
 
-## Upgrading a Homebrew-installed SymDesk app (manual step required)
+## Upgrading a Homebrew-installed SymDesk app
 
-The app bundle id changes to `com.symaira` and the cask token changes from
-`symdesk-app` to `symaira-app`. Homebrew does **not** treat those as one cask:
-users with the old cask installed must migrate manually, or they will keep the
-old app and never see v0.17.0 through `brew upgrade`.
+The tap ships both `formula_renames.json` (`symdesk → symaira`) and
+`cask_renames.json` (`symdesk-app → symaira-app`). Homebrew, not the app, acts
+on those maps. Source read only from
+`$(brew --repo)/Library/Homebrew` (Homebrew 7.0.17-35):
+
+- **Formula.** `Tap#formula_renames` reads the map (`tap.rb:1302-1318`) into
+  `Formula#oldnames` (`formula.rb:923-927`). `Migrator.migrate_if_needed`
+  (`migrator.rb:133-150`) runs during `brew upgrade` (`upgrade.rb:93`),
+  `brew install` and `brew update` (`cmd/update_report/reporter.rb:372`). It
+  moves the old `Cellar/symdesk` keg to `Cellar/symaira` — the old keg must be
+  from the same tap user (`migrator.rb:167`) — then the normal upgrade installs
+  v0.17.0.
+- **Cask.** `Cask::Loader` resolves the old token (`cask/cask_loader.rb:658-694`).
+  `Cask::Migrator.old_tokens_needing_migration` / `migrate_if_needed`
+  (`cask/migrator.rb:26-53`) move the Caskroom record (`move_old_cask`,
+  `:141-197`); if `symaira-app` is already installed, the old cask's own
+  artifacts are uninstalled instead (`uninstall_old_cask`, `:94-139`). The
+  trigger is `brew update` (`cmd/update_report/reporter_hub.rb:108`) or an
+  explicit `brew migrate` (`cmd/migrate.rb:38`) — **not** a side effect of
+  `brew upgrade`.
+
+**Expected, not yet tested on a real install.** No `brew upgrade`, `brew
+migrate` or fresh install was performed in this worktree (tap and consumer
+state are read only here). Rehearse once on a scratch Homebrew prefix before
+the notes are frozen; if the migrator behaves differently, keep the manual
+fallback below as the documented path.
+
+Manual fallback, still supported (e.g. old keg from another tap user, or a
+migration that was skipped):
 
 ```sh
 brew uninstall --cask symdesk-app
 brew install --cask danieljustus/tap/symaira-app
+brew uninstall --force symdesk
+brew install danieljustus/tap/symaira
 ```
 
 The alternative is a direct download of
@@ -139,24 +166,53 @@ The alternative is a direct download of
 The old in-app updater checks `https://github.com/danieljustus/symaira-desktop`
 with its baked-in constant and only accepts `Symaira-<version>.zip`; it will
 **not** offer v0.17.0 (the bundle id change would turn the in-place update into
-a different app). Use one of the two manual paths above instead. The CLI
-formula rename (`symdesk` → `symaira`) is covered by `formula_renames.json` and
-happens automatically with `brew upgrade`; only the cask needs manual action.
+a different app). Use one of the two manual paths above instead.
+
+### App data and credentials
+
+On first launch, the renamed app copies its app data before the first SwiftUI
+scene (`Sources/SymDeskApp/main.swift:15-53`): the `com.symaira.desktop`
+defaults domain into `com.symaira`, the Brain settings domain
+`com.symaira.brain` into the new keys, dictation preferences, and the stored
+server token from `com.symaira.desktop.server` to `com.symaira.server`.
+Existing new-domain values are kept; a one-time banner reports what was
+copied, kept or still needs manual re-entry. A new bundle id cannot inherit
+permissions, bookmarks, login items or Shortcuts — the banner points at those
+explicitly. The document vault itself is unchanged.
+
+Credential features (vault-backed values, admin operations) need **symvault
+>= 0.26.0 installed via the cask** (or the notarized `Symaira
+Vault.app` ZIP until that cask is published), not the older `symvault` formula:
+the app pins the HK1 CLI identifier `com.symaira.symvault`, while symvault
+0.25.0 and older report `symvault` and are rejected. There is no fallback to
+the old identifier; Symaira v0.17.0 ships together with symvault v0.26.0.
+
+## Release order for the coordinator
+
+1. The release workflow writes `Formula/symaira.rb` and
+   `Casks/symaira-app.rb` to tap `main` (no PR fallback for the smoke test to
+   pass) after the `v0.17.0` tag and public assets exist.
+2. The coordinator then merges the tap PR with `formula_renames.json`,
+   `cask_renames.json` and the retired-token stubs. That PR must not contain
+   writer-owned files with placeholder checksums, and it must land *after*
+   step 1.
+3. Verification only after both: `brew update`, the workflow's writer-owned
+   consumer view (formula/cask version), the post-merge stub/rename-map check,
+   and one real-upgrade rehearsal on a scratch prefix.
 
 ## Tap-side follow-up (not done in this repository)
 
-The Homebrew tap must rename its formula token from `symdesk` to `symaira` and
-add `formula_renames.json` mapping `symdesk → symaira` so existing installations
-upgrade instead of installing twice. The `symaira` formula installs a
-`bin/symbrain` alias symlink while the disabled `symbrain.rb` compatibility stub
-no longer installs a binary; the rendered formula declares
+The tap owns the rename maps and the retired `symbrain`/`symbrowse` stubs; the
+desktop release writer only writes `Formula/symaira.rb` and
+`Casks/symaira-app.rb`. The tap CI copy list must include
+`cask_renames.json` next to `formula_renames.json`. Check the stub disable
+state after step 2 above: an earlier review flagged a future `disable!` date
+(which only deprecates) on the tap branch; a future-dated stub is not a
+blocked install. `Formula/symbrowse.rb` is `deprecate!`, not `disable!`, so
+call it deprecated until the tap changes it. The rendered formula declares
 `link_overwrite "bin/symbrain"` and `link_overwrite "bin/symdesk"` so leftover
-links from the old formulae do not block linking. The old `symbrain` and
-`symbrowse` tap Formula files must stay as `disable!` stubs — the desktop release
-writer only publishes `Formula/symaira.rb`. The cask rename needs
-`cask_renames.json` in the tap CI copy list. The tap repository is deliberately
-not edited here. The formula rendered by this repository already includes the
-old alias test lines.
+links from the old formulae do not block linking. The tap repository is
+deliberately not edited here.
 
 ## Verification
 

@@ -80,9 +80,8 @@ the container workflow publishes that tag when release tag `v0.8.0` is pushed.
 
 The GHCR image name stays `ghcr.io/danieljustus/symaira-desktop` after
 the repository rename: it is a published artifact name, not a repository
-URL, and existing Compose/Home Assistant deployments pull it by that
-name. See `n4/decisions.md` in the rename evidence for the options and
-recommendation.
+URL. Existing Compose/Home Assistant deployments keep pulling it by that
+name; the alternatives were weighed when the rename was decided.
 
 ## Home Assistant OS
 

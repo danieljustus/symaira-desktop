@@ -21,8 +21,9 @@ use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 const OWNER: &str = "danieljustus";
 // symbrowse ships in the unified symaira release (one v* tag produces
 // Desktop and Brain); the standalone symaira-browse and the symaira-brain
-// repositories are archived. The canonical API path is pinned so an updater
-// never trusts a redirect target.
+// repositories are archived. The canonical API path is pinned; redirects are
+// accepted only when the final host is GitHub, so the renamed repository still
+// resolves for older clients.
 const REPOSITORY: &str = "symaira";
 const CACHE_TTL: Duration = Duration::hours(24);
 const REQUEST_TIMEOUT: StdDuration = StdDuration::from_secs(3);

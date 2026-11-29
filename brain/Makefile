@@ -5,7 +5,7 @@ BINARY := symbrain
 # Only release tags (v<semver>) count: other tags in a shared repository must not
 # become the build version.
 VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo "dev")
-# Dated nightly for cargo-fuzz (same date as brain-browse-hardening.yml NIGHTLY).
+# Dated nightly for cargo-fuzz (same date as brain-browse-hardening.yml NIGHTLY); never floating `nightly`.
 FUZZ_TOOLCHAIN ?= nightly-2026-10-29
 # The repository is Rust-only. The historical Go behavior is replayed from
 # committed, sha256-sealed fixtures (scripts/oracle-freeze); no target needs a

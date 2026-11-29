@@ -91,7 +91,9 @@ require_fixed "$WORKFLOW" 'symscope=$work/symscope' "signed symscope repackaged 
 require_fixed "$WORKFLOW" 'python3 scripts/release/package.py checksums dist' "one combined checksums.txt"
 require_fixed "$WORKFLOW" 'package.py verify-set --version "$VERSION" dist' "combined release set verification"
 require_fixed "$WORKFLOW" 'set_version.py --check' "tag equals every version site"
-require_fixed "$WORKFLOW" 'git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symaira.rb' "all formulae in one tap commit"
+# W2: the tap owns disabled symbrain/symbrowse stubs; the release writer must
+# publish only Formula/symaira.rb so the stubs are never overwritten.
+require_fixed "$WORKFLOW" 'git add Formula/symaira.rb' "only the symaira formula in its tap commit"
 require_fixed_count "$WORKFLOW" "HOMEBREW_TAP_GITHUB_TOKEN" 2 "one tap token name used consistently"
 for forbidden in "HOMEBREW_TAP_TOKEN" "Symaira-Brain" "symaira-brain" "Casks/symbrain.rb"; do
   if grep -Fq -- "$forbidden" "$WORKFLOW"; then

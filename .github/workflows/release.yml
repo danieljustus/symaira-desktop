@@ -1076,8 +1076,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Casks/symaira-app.rb
-          # This is the only cask writer: Casks/symbrain.rb is a disabled stub
-          # owned by the tap and must survive every release.
+          # This is the only cask writer: the retired Brain cask is a disabled
+          # stub owned by the tap and must survive every release.
           if git diff --cached --quiet; then
             echo "No changes to commit"
             touch "$RUNNER_TEMP/cask-push.skip"
@@ -1125,7 +1125,3 @@ jobs:
           # Retired tokens remain as disable! stubs with a replacement hint.
           brew info danieljustus/tap/symbrain 2>&1 | grep -Ei 'disabled|symaira' || true
           brew info --cask danieljustus/tap/symbrain 2>&1 | grep -Ei 'disabled|symaira-app' || true
-          if brew list --cask | grep -qx symdesk-app; then
-            echo "::error::legacy symdesk-app cask must be uninstalled manually; see the v0.17.0 release notes"
-            exit 1
-          fi

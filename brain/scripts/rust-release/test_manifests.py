@@ -168,12 +168,17 @@ class Manifests(unittest.TestCase):
             check = subprocess.run(["ruby", "-c", str(self.tmp / "out" / name)], capture_output=True, text=True)
             self.assertEqual(check.returncode, 0, f"{name}: {check.stderr}")
 
-    def test_release_workflow_publishes_and_commits_all_three_formulae_together(self):
+    def test_release_workflow_writes_only_the_symaira_formula(self):
+        # Since the single-formula tap writer (F-2), the release owns exactly one
+        # formula row, symaira.rb. The retired symbrain and symbrowse formulae
+        # stay as disabled stubs owned by the tap and must never be overwritten.
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
-        for name in ("symaira.rb", "symbrain.rb", "symbrowse.rb"):
-            self.assertIn(f'cp "$RUNNER_TEMP/manifests/{name}" "$tap/Formula/{name}"', workflow)
-        self.assertIn("git add Formula/symbrain.rb Formula/symbrowse.rb Formula/symaira.rb\n", workflow)
-        self.assertEqual(workflow.count("git push origin HEAD"), 1)  # one tap commit, no second pusher
+        self.assertIn('cp "$RUNNER_TEMP/symaira.rb.new" "$tap/Formula/symaira.rb"', workflow)
+        self.assertEqual(workflow.count("git add Formula/symaira.rb\n"), 1)
+        for retired in ("symbrain.rb", "symbrowse.rb"):
+            self.assertNotIn(f"Formula/{retired}", workflow)
+        # Two tap writers in total (formula, cask), one push each.
+        self.assertEqual(workflow.count("push origin HEAD:main"), 2)
 
     def test_only_the_release_workflow_writes_tap_formulae(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):

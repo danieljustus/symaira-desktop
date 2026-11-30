@@ -20,6 +20,26 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tempfile::TempDir;
 
+/// Spawns `command`, retrying a transient `ETXTBSY`. On Linux a test running in
+/// parallel can fork while this test's freshly copied gateway binary is still
+/// open for writing; until that child execs, exec of the copy fails with
+/// "Text file busy" (seen in CI as `ExecutableFileBusy`). Any other error, or a
+/// persistent busy state, still fails the test.
+fn spawn_retrying_busy(command: &mut Command) -> std::process::Child {
+    let mut attempts = 0;
+    loop {
+        match command.spawn() {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 50 =>
+            {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result.unwrap(),
+        }
+    }
+}
+
 /// `{tools}`, `{log}` and `{name}` are substituted per fake worker.
 const FAKE_WORKER: &str = r#"#!/usr/bin/python3
 import json
@@ -166,7 +186,8 @@ impl Setup {
     /// call's `arguments` (a JSON object) given explicitly.
     fn run_call(&self, binary: &Path, profile: &Path, path_env: &str, arguments: &str) -> Output {
         let root = self.root.path();
-        let mut child = Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .env_clear()
             .envs(coverage::profile_environment())
             .args(["mcp", "--profile-file", &profile.to_string_lossy()])
@@ -180,9 +201,8 @@ impl Setup {
             .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::piped());
+        let mut child = spawn_retrying_busy(&mut command);
         let call = format!(
             r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"desk_status","arguments":{arguments}}}}}"#
         );

@@ -213,10 +213,12 @@ rust-check: rust-replay-checks
 	cd $(REPO_ROOT) && $(EXTERNAL_RUN) cargo deny --manifest-path brain/fuzz/Cargo.toml --locked --all-features check
 
 ## rust-fuzz-build: Compile every MCP fuzz target with nightly libFuzzer
+# --fuzz-dir: brain/rust/* are members of the repository-root workspace, so
+# cargo-fuzz would otherwise pick the root fuzz/ project (Desktop targets).
 rust-fuzz-build:
 	$(EXTERNAL_RUN) cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml >/dev/null
-	$(EXTERNAL_RUN) cargo +$(FUZZ_TOOLCHAIN) fuzz build frame-decoder
-	$(EXTERNAL_RUN) cargo +$(FUZZ_TOOLCHAIN) fuzz build jsonrpc-envelope
+	$(EXTERNAL_RUN) cargo +$(FUZZ_TOOLCHAIN) fuzz build --fuzz-dir fuzz frame-decoder
+	$(EXTERNAL_RUN) cargo +$(FUZZ_TOOLCHAIN) fuzz build --fuzz-dir fuzz jsonrpc-envelope
 
 ## rust-fuzz-smoke: Exercise both MCP fuzz targets without mutating tracked seeds
 rust-fuzz-smoke: rust-fuzz-build
@@ -226,8 +228,8 @@ rust-fuzz-smoke: rust-fuzz-build
 	mkdir -p "$$tmp/frame" "$$tmp/envelope"; \
 	cp fuzz/corpus/frame_decoder/* "$$tmp/frame/"; \
 	cp fuzz/corpus/jsonrpc_envelope/* "$$tmp/envelope/"; \
-	$(EXTERNAL_RUN) cargo +$(FUZZ_TOOLCHAIN) fuzz run frame-decoder "$$tmp/frame" -- -runs=10000 -max_len=1048577 -rss_limit_mb=2048; \
-	$(EXTERNAL_RUN) cargo +$(FUZZ_TOOLCHAIN) fuzz run jsonrpc-envelope "$$tmp/envelope" -- -runs=10000 -max_len=1048577 -rss_limit_mb=2048
+	$(EXTERNAL_RUN) cargo +$(FUZZ_TOOLCHAIN) fuzz run --fuzz-dir fuzz frame-decoder "$$tmp/frame" -- -runs=10000 -max_len=1048577 -rss_limit_mb=2048; \
+	$(EXTERNAL_RUN) cargo +$(FUZZ_TOOLCHAIN) fuzz run --fuzz-dir fuzz jsonrpc-envelope "$$tmp/envelope" -- -runs=10000 -max_len=1048577 -rss_limit_mb=2048
 
 ## rust-fetch-static-slice: Run the Browse static-document slice (RUST-008, FETCH-006/007/008)
 #

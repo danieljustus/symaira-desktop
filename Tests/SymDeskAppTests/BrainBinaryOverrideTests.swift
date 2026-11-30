@@ -41,7 +41,7 @@ final class BrainBinaryOverrideTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "brain-override-tests-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("brain-override")
         suites.append(name)
         return UserDefaults(suiteName: name)!
     }

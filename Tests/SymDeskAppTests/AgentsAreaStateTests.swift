@@ -19,7 +19,7 @@ final class AgentsAreaStateTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "agents-area-state-tests-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("agents-area-state")
         suites.append(name)
         return UserDefaults(suiteName: name)!
     }

@@ -10,7 +10,7 @@ public struct VaultAssets {
 
     /// The configured assets folder name (relative to the vault root).
     /// Rejects absolute paths and traversal so the folder stays inside the vault.
-    public static func folderName(defaults: UserDefaults = .standard) -> String {
+    public static func folderName(defaults: any PreferenceKeyValueStoring = UserDefaults.standard) -> String {
         guard let raw = defaults.string(forKey: folderDefaultsKey)?
             .trimmingCharacters(in: .whitespaces), !raw.isEmpty else {
             return defaultFolderName
@@ -51,7 +51,7 @@ public struct VaultAssets {
         preferredName: String? = nil,
         fileExtension ext: String,
         vaultRoot: String,
-        defaults: UserDefaults = .standard,
+        defaults: any PreferenceKeyValueStoring = UserDefaults.standard,
         now: Date = Date()
     ) throws -> String {
         let folder = folderName(defaults: defaults)

@@ -89,9 +89,9 @@ public final class VaultRegistry {
     /// UserDefaults key for the JSON-encoded registry.
     public static let registryDefaultsKey = "symdesk.vaultRegistry.v1"
 
-    private let defaults: UserDefaults
+    private let defaults: any PreferenceKeyValueStoring
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: any PreferenceKeyValueStoring = UserDefaults.standard) {
         self.defaults = defaults
     }
 

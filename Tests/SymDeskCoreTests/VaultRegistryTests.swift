@@ -219,13 +219,7 @@ final class VaultRegistryTests: XCTestCase {
                        "nil entry fields must not clobber existing values")
     }
 
-    private func makeDefaults() -> UserDefaults {
-        let suiteName = "symdesk-vault-registry-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        addTeardownBlock { [suiteName] in
-            UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
-        }
-        return defaults
+    private func makeDefaults() -> InMemoryPreferenceStore {
+        InMemoryPreferenceStore()
     }
 }

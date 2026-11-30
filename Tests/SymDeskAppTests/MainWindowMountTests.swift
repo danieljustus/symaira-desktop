@@ -21,7 +21,7 @@ final class MainWindowMountTests: XCTestCase {
     }
 
     private func makeState(mode: String?, detected: Bool) async -> AgentsAreaState {
-        let name = "main-window-mount-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("main-window")
         suites.append(name)
         let defaults = UserDefaults(suiteName: name)!
         if let mode { defaults.set(mode, forKey: AgentsPreferenceKey.areaMode) }
@@ -33,7 +33,7 @@ final class MainWindowMountTests: XCTestCase {
     }
 
     private func makeCredentialsState(installed: Bool, mode: String? = nil) -> CredentialsAreaState {
-        let name = "main-window-mount-credentials-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("main-window-credentials")
         suites.append(name)
         let defaults = UserDefaults(suiteName: name)!
         if let mode { defaults.set(mode, forKey: CredentialsPreferenceKey.areaMode) }

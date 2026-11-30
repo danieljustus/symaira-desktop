@@ -1,3 +1,5 @@
+import AppKit
+import Foundation
 import SwiftUI
 import SymDeskCore
 
@@ -12,6 +14,12 @@ if arguments.contains("--version") {
     exit(0)
 }
 
+// The hosted test app must not run launch-time migrations: they write markers
+// into the real `.standard` domain when XCTest injects the test bundle. The
+// migrations themselves are covered by tests with injected stores. The flag
+// exists only in the test action of the SymDesk scheme.
+let hostedTests = ProcessInfo.processInfo.environment["SYMAIRA_TEST_MODE"] == "1"
+if !hostedTests {
 // One-time copy of the old Desktop defaults domain into `com.symaira`.
 // This MUST run before the Brain and Meet hops: those previously wrote into
 // the still-empty new domain, and the identity copy then treated their stale
@@ -51,5 +59,23 @@ FirstLaunchNotice.markLaunched(summary: FirstLaunchNotice.MigrationSummary(
     tokenDenied: tokenMigration.denied,
     tokenUpgradeEvidence: tokenMigration.hadUpgradeEvidence,
     tokenReentryHint: ServerTokenMigration.reentryHint))
+}
 
-SymDeskApp.main()
+// XCTest injects its bundle into the host app. A headless delegate keeps the
+// run loop alive without constructing the production scene, which would
+// persist window frames, status-item visibility and @AppStorage values into
+// the real `.standard` domain (issue #1422). Production still calls the real
+// app entry point unchanged.
+private final class HeadlessTestAppDelegate: NSObject, NSApplicationDelegate {}
+private var headlessTestDelegate: NSObject?
+
+if hostedTests {
+    let delegate = HeadlessTestAppDelegate()
+    headlessTestDelegate = delegate
+    let application = NSApplication.shared
+    application.delegate = delegate
+    application.setActivationPolicy(.prohibited)
+    application.run()
+} else {
+    SymDeskApp.main()
+}

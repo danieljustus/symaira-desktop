@@ -22,7 +22,7 @@ final class AgentsProbePolicyTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "probe-policy-tests-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("probe-policy")
         suites.append(name)
         return UserDefaults(suiteName: name)!
     }

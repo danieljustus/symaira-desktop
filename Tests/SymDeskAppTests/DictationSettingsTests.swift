@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class DictationSettingsTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
-        let name = "dictation-settings-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("dictation-settings")
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }

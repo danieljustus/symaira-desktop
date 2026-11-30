@@ -20,7 +20,7 @@ final class AgentsVisibilityTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "agents-visibility-tests-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("agents-visibility")
         suites.append(name)
         return UserDefaults(suiteName: name)!
     }

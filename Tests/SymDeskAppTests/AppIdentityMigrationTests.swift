@@ -3,29 +3,22 @@ import XCTest
 @testable import SymDesk
 
 /// One-time defaults migration: fresh, old-only, both-exist, idempotent.
-/// Every suite uses a unique throwaway domain; teardown removes its plist
-/// shell from the real Preferences directory and asserts it is gone.
+/// Every suite uses a unique absolute-path domain; cfprefsd writes its plist
+/// under that owned temporary directory, never in the real Preferences folder.
 @MainActor
 final class AppIdentityMigrationTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName = ""
-    /// Throwaway CFPreferences domains used by a test; removed in teardown.
-    private var preferenceDomains: [String] = []
 
     override func setUp() {
         super.setUp()
-        preferenceDomains = []
-        suiteName = "symaira.identity.tests.\(UUID().uuidString)"
+        suiteName = IsolatedDefaults.domain("identity")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
-        TestPreferenceCleanup.removePlist(domain: suiteName)
-        for domain in preferenceDomains {
-            TestPreferenceCleanup.removePlist(domain: domain)
-        }
         super.tearDown()
     }
 
@@ -95,8 +88,7 @@ final class AppIdentityMigrationTests: XCTestCase {
     // MARK: - C1: the production reader must read the current user's domain
 
     func testCFPreferencesReaderReadsTheCurrentUsersThrowawayDomain() throws {
-        let domain = "symaira.identity.cfprobe.\(UUID().uuidString)"
-        preferenceDomains.append(domain)
+        let domain = IsolatedDefaults.domain("identity-cfprobe")
         let key = "symdesk.server.url.v1"
         let value = "https://cfprobe.example.test"
         CFPreferencesSetValue(key as CFString, value as CFPropertyList, domain as CFString,
@@ -110,15 +102,14 @@ final class AppIdentityMigrationTests: XCTestCase {
 
         let reader = CFPreferencesReader()
         let keys = try XCTUnwrap(reader.keys(in: domain),
-                                 "CFPreferencesCopyKeyList must read ~/Library/Preferences for the current user")
+                                 "CFPreferencesCopyKeyList must read the current user's isolated CFPreferences domain")
         XCTAssertTrue(keys.contains(key))
         XCTAssertEqual(reader.value(forKey: key, domain: domain) as? String, value)
     }
 
     func testRealCFPreferencesReaderCopiesAThrowawayUserDomainEndToEnd() {
-        let domain = "symaira.identity.e2e.\(UUID().uuidString)"
-        let suite = "symaira.identity.e2e.defaults.\(UUID().uuidString)"
-        preferenceDomains += [domain, suite]
+        let domain = IsolatedDefaults.domain("identity-e2e")
+        let suite = IsolatedDefaults.domain("identity-e2e-defaults")
         let defaults = UserDefaults(suiteName: suite)!
         let legacyKeys = [
             "symdesk.server.url.v1": "https://user-prefs.example.test",

@@ -130,7 +130,7 @@ public struct VaultConfig {
             // vault clears any server connection. A server entry never resets
             // the server config here — the server connection owns that mode.
             ServerConnectionConfig.reset()
-            applyLocalKeys(entry, defaults: .standard)
+            applyLocalKeys(entry, defaults: UserDefaults.standard)
         }
         let registry = VaultRegistry()
         return registry.recordOpened(entry.id) ?? entry
@@ -139,7 +139,7 @@ public struct VaultConfig {
     /// Writes the legacy single-vault keys from a local registry entry.
     /// Internal so tests can exercise the key mapping without touching the
     /// real UserDefaults or the Keychain.
-    static func applyLocalKeys(_ entry: VaultEntry, defaults: UserDefaults) {
+    static func applyLocalKeys(_ entry: VaultEntry, defaults: any PreferenceKeyValueStoring) {
         if let bookmark = entry.bookmarkData {
             defaults.set(bookmark, forKey: Key.vaultBookmark)
         }

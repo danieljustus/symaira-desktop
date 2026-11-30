@@ -61,7 +61,7 @@ public enum ServerConnectionConfig {
     @discardableResult
     public static func migrateTokenIfNeeded(
         store: any ServerTokenStoring = keychain,
-        defaults: UserDefaults = .standard
+        defaults: any PreferenceKeyValueStoring = UserDefaults.standard
     ) -> ServerTokenMigration.Result {
         migrationOnce.attemptOnce {
             let result = ServerTokenMigration.migrateIfNeeded(
@@ -81,19 +81,19 @@ public enum ServerConnectionConfig {
         }()
     }
 
-    public static func tokenReentryHint(in defaults: UserDefaults = .standard) -> String? {
+    public static func tokenReentryHint(in defaults: any PreferenceKeyValueStoring = UserDefaults.standard) -> String? {
         defaults.string(forKey: reentryHintKey)
     }
 
     public static func hasConnection(
         store: any ServerTokenStoring = keychain,
-        defaults: UserDefaults = .standard
+        defaults: any PreferenceKeyValueStoring = UserDefaults.standard
     ) -> Bool {
         connection(store: store, defaults: defaults) != nil
     }
 
     public static var hasConnection: Bool {
-        hasConnection(store: keychain, defaults: .standard)
+        hasConnection(store: keychain, defaults: UserDefaults.standard)
     }
 
     /// Read-only. The keychain copy is an explicit launch-time step in
@@ -101,7 +101,7 @@ public enum ServerConnectionConfig {
     /// re-attempting a denied copy (N1).
     public static func connection(
         store: any ServerTokenStoring = keychain,
-        defaults: UserDefaults = .standard
+        defaults: any PreferenceKeyValueStoring = UserDefaults.standard
     ) -> ServerConnection? {
         guard let rawURL = defaults.string(forKey: urlKey),
               let url = normalizedURL(rawURL),

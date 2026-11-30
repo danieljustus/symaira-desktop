@@ -22,7 +22,7 @@ final class BrainConnectionTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "brain-connection-tests-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("brain-connection")
         suites.append(name)
         return UserDefaults(suiteName: name)!
     }

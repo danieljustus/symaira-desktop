@@ -41,7 +41,7 @@ final class ProbeProcessTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "probe-process-tests-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("probe-process")
         suites.append(name)
         return UserDefaults(suiteName: name)!
     }

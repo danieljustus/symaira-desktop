@@ -132,7 +132,7 @@ final class DictationServiceTests: XCTestCase {
     }
 
     private func makeDefaults(enabled: Bool) -> UserDefaults {
-        let name = "dictation-service-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("dictation-service")
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         defaults.set(enabled, forKey: "dictation.enabled")

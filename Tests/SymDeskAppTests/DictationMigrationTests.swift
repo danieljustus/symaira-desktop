@@ -15,7 +15,7 @@ final class DictationMigrationTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "dictation-migration-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("dictation-migration")
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }

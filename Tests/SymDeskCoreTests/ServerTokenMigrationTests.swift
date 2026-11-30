@@ -5,20 +5,11 @@ import XCTest
 /// Keychain token migration uses the in-memory seam only. The real keychain
 /// is never read or written by these tests.
 final class ServerTokenMigrationTests: XCTestCase {
-    private var defaults: UserDefaults!
-    private var suiteName = ""
+    private var defaults = InMemoryPreferenceStore()
 
     override func setUp() {
         super.setUp()
-        suiteName = "symaira.keychain.tests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
-        defaults.removePersistentDomain(forName: suiteName)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
-        TestPreferenceCleanup.removePlist(domain: suiteName)
-        super.tearDown()
+        defaults = InMemoryPreferenceStore()
     }
 
     private func item(_ service: String) -> InMemoryServerTokenStore.Item {

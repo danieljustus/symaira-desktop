@@ -145,6 +145,7 @@ targets:
     platform: macOS
     sources:
       - Tests/SymDeskCoreTests
+      - Tests/TestSupport
     dependencies:
       - target: SymDeskCore
       - package: symaira-corekit
@@ -170,6 +171,7 @@ targets:
     platform: macOS
     sources:
       - Tests/SymBrainCoreTests
+      - Tests/TestSupport
     dependencies:
       - target: SymBrainCore
       - package: symaira-corekit
@@ -191,6 +193,7 @@ targets:
     platform: macOS
     sources:
       - Tests/SymDeskAppTests
+      - Tests/TestSupport
     dependencies:
       - target: SymDesk
       # The host app (SymDesk) already contains both static libraries; link:
@@ -239,6 +242,7 @@ targets:
       - Sources/SymDeskMobile
       # Shared, dependency-free migration seam (also compiled into SymDeskCore).
       - Sources/SymDeskCore/ServerTokenMigration.swift
+      - Sources/SymDeskCore/PreferenceKeyValueStore.swift
       - path: assets/app-icon/AppIcon.icon
         type: file
         buildPhase: resources
@@ -348,6 +352,13 @@ schemes:
         - SymDeskCoreTests
         - SymDeskAppTests
         - SymBrainCoreTests
+      # The hosted app builds production SwiftUI state at test launch. Point
+      # Foundation/CFPreferences at a per-run owned home so those writes never
+      # land in the real user domain (issue #1422).
+      environmentVariables:
+        HOME: "$(SYMAIRA_TEST_HOME)"
+        CFFIXED_USER_HOME: "$(SYMAIRA_TEST_HOME)"
+        SYMAIRA_TEST_MODE: "1"
 
   SymDeskCore:
     build:

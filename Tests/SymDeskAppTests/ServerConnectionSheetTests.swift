@@ -12,14 +12,13 @@ final class ServerConnectionSheetTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "symaira.sheet.tests.\(UUID().uuidString)"
+        suiteName = IsolatedDefaults.domain("sheet")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
-        TestPreferenceCleanup.removePlist(domain: suiteName)
         super.tearDown()
     }
 

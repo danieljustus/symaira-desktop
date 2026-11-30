@@ -11,14 +11,13 @@ final class FirstLaunchNoticeTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "symaira.first-launch.tests.\(UUID().uuidString)"
+        suiteName = IsolatedDefaults.domain("first-launch")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
-        TestPreferenceCleanup.removePlist(domain: suiteName)
         super.tearDown()
     }
 

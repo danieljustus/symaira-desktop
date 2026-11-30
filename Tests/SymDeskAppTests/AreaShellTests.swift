@@ -22,7 +22,7 @@ final class AreaShellTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "area-shell-tests-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("area-shell")
         suites.append(name)
         return UserDefaults(suiteName: name)!
     }

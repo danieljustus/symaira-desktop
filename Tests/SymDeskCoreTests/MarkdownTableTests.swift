@@ -178,7 +178,7 @@ final class VaultAssetsTests: XCTestCase {
     }
 
     func testFolderNameRejectsTraversal() {
-        let defaults = UserDefaults(suiteName: "vault-assets-tests-\(UUID().uuidString)")!
+        let defaults = InMemoryPreferenceStore()
         defaults.set("../outside", forKey: VaultAssets.folderDefaultsKey)
         XCTAssertEqual(VaultAssets.folderName(defaults: defaults), "assets")
         defaults.set("media/img", forKey: VaultAssets.folderDefaultsKey)

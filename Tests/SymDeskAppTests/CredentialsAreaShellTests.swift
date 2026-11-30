@@ -18,7 +18,7 @@ final class CredentialsAreaShellTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "credentials-area-tests-\(UUID().uuidString)"
+        let name = IsolatedDefaults.domain("credentials-area")
         suites.append(name)
         return UserDefaults(suiteName: name)!
     }

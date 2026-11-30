@@ -106,7 +106,7 @@ public enum ServerTokenMigration {
         legacyService: String,
         newService: String,
         store: some ServerTokenStoring,
-        defaults: UserDefaults = .standard,
+        defaults: any PreferenceKeyValueStoring = UserDefaults.standard,
         now: Date = Date()
     ) -> Result {
         var result = Result()

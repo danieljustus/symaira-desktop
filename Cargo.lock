@@ -3090,7 +3090,7 @@ dependencies = [
 [[package]]
 name = "symaira-core-mcp"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.28.2#8244ab337ca651047c3caa69f12e8429d6a40933"
 dependencies = [
  "schemars",
  "serde",

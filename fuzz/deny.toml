@@ -1,0 +1,146 @@
+# cargo-deny policy for the standalone fuzz workspace.
+#
+# This mirrors the root `deny.toml` policy: the same global allow list, the
+# same package-scoped license exceptions, and the same bans/sources settings.
+# No license is allowed here that the root policy does not already allow. Only
+# the four pinned versions that drifted in fuzz/Cargo.lock are updated to the
+# versions actually resolved there (aws-lc-rs, aws-lc-sys, webpki-roots and
+# webpki-root-certs). The root's chrono advisory ignore is deliberately not
+# carried over: chrono is not in this graph, and an unmatched ignore would
+# only add noise. Run with:
+#   cargo deny --manifest-path fuzz/Cargo.toml --config fuzz/deny.toml check
+
+[graph]
+all-features = true
+
+[advisories]
+unmaintained = "workspace"
+
+[licenses]
+confidence-threshold = 0.8
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "MIT",
+  "Unicode-3.0",
+]
+
+# Reviewed native watcher dependencies; keep exceptions package-scoped.
+[[licenses.exceptions]]
+name = "notify"
+version = "=8.2.2"
+allow = ["CC0-1.0"]
+
+[[licenses.exceptions]]
+name = "inotify"
+version = "=0.11.5"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+name = "inotify-sys"
+version = "=0.1.8"
+allow = ["ISC"]
+
+# Reviewed ISC code in the pinned Rustls crypto providers (LICENSE files in
+# these crate releases). Keep this scoped to the exact resolved packages;
+# Apache-2.0/MIT/BSD-3-Clause alternatives are already allowed above.
+[[licenses.exceptions]]
+name = "aws-lc-rs"
+version = "=1.19.0"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+name = "aws-lc-sys"
+version = "=0.47.0"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+name = "ring"
+version = "=0.17.14"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+name = "rustls-webpki"
+version = "=0.103.16"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+name = "untrusted"
+version = "=0.9.0"
+allow = ["ISC"]
+
+# Mozilla CA certificate data is redistributed under CDLA-Permissive-2.0;
+# these pinned root bundles retain the upstream license notice.
+[[licenses.exceptions]]
+name = "webpki-roots"
+version = "=1.0.11"
+allow = ["CDLA-Permissive-2.0"]
+
+[[licenses.exceptions]]
+name = "webpki-root-certs"
+version = "=1.0.11"
+allow = ["CDLA-Permissive-2.0"]
+
+# Pinned HTML extraction dependencies: ISC notices and Mozilla's MPL-2.0
+# file-level license remain upstream; no global copyleft allowance.
+[[licenses.exceptions]]
+name = "scraper"
+version = "=0.29.0"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+name = "ego-tree"
+version = "=0.11.1"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+name = "cssparser"
+version = "=0.38.0"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "cssparser-macros"
+version = "=0.7.1"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "dtoa-short"
+version = "=0.3.5"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "selectors"
+version = "=0.41.0"
+allow = ["MPL-2.0"]
+
+# libfuzzer-sys bundles LLVM's libFuzzer (NCSA). It is only linked into the
+# cargo-fuzz workspaces (brain/fuzz, fuzz), which are never built into a shipped
+# binary; they are checked separately with --manifest-path.
+[[licenses.exceptions]]
+name = "libfuzzer-sys"
+allow = ["NCSA"]
+
+# ZIP/PDF deflate backend, retaining the zlib notice in these exact releases.
+[[licenses.exceptions]]
+name = "zlib-rs"
+version = "=0.6.8"
+allow = ["Zlib"]
+
+# serde_json's hasher backend, retaining the zlib notice in this exact release.
+[[licenses.exceptions]]
+name = "foldhash"
+version = "=0.2.0"
+allow = ["Zlib"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/danieljustus/symaira-corekit"]
+required-git-spec = "tag"

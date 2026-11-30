@@ -5,6 +5,7 @@ import Synchronization
 import Testing
 import SymairaCLIRunner
 @testable import SymBrainCore
+@testable import SymairaToolKit
 
 /// D1 (design r9 §7.4): the handshake, the binary pin and the execution binding.
 ///
@@ -556,6 +557,63 @@ struct VaultBinaryPinTests {
         #expect(VaultBinaryPin.toolIdentifier == "com.symaira.symvault")
     }
 
+    /// symvault <= 0.25.0 (the old Homebrew formula) reports the bare
+    /// `symvault` identifier. Even a probe that claims the requirement passed
+    /// must not let that binary through: the pin is the only identity gate.
+    @Test func theOldHomebrewIdentifierIsRejectedWithoutFallingThrough() {
+        let pin = Self.pin(
+            candidates: ["/opt/homebrew/bin/symvault", "/usr/local/bin/symvault"],
+            existing: ["/opt/homebrew/bin/symvault", "/usr/local/bin/symvault"],
+            probe: { _ in
+                VaultPinProbe(
+                    requirementSatisfied: true,
+                    teamIdentifier: VaultBinaryPin.teamIdentifier,
+                    identifier: "symvault",
+                    cdhash: VaultAccessHandshakeTests.fixtureCDHash
+                )
+            }
+        )
+        guard case .rejected(let requested, let real, let reason) = pin.resolve() else {
+            Issue.record("the old Homebrew identifier must be rejected, not accepted")
+            return
+        }
+        #expect(requested == "/opt/homebrew/bin/symvault")
+        #expect(real == "real:/opt/homebrew/bin/symvault")
+        #expect(reason == .wrongIdentifier(actual: "symvault"))
+    }
+
+    /// The Developer ID marker OIDs are part of the production requirement, so
+    /// a binary without them reports `requirementSatisfied: false` even when
+    /// its team and identifier strings happen to match. Refuse it before the
+    /// identifier comparison and never look at the next pinned path.
+    @Test func aBinaryMissingTheDeveloperIDMarkersIsRejected() {
+        let requirement = VaultCodeRequirement.text(
+            identifier: VaultBinaryPin.toolIdentifier,
+            team: VaultBinaryPin.teamIdentifier
+        )
+        #expect(requirement.contains("certificate 1[field.1.2.840.113635.100.6.2.6] exists"))
+        #expect(requirement.contains("certificate leaf[field.1.2.840.113635.100.6.1.13] exists"))
+
+        let pin = Self.pin(
+            candidates: ["/Applications/Symaira Vault.app/Contents/MacOS/symvault", "/opt/homebrew/bin/symvault"],
+            existing: ["/Applications/Symaira Vault.app/Contents/MacOS/symvault", "/opt/homebrew/bin/symvault"],
+            probe: { _ in
+                VaultPinProbe(
+                    requirementSatisfied: false,
+                    teamIdentifier: VaultBinaryPin.teamIdentifier,
+                    identifier: VaultBinaryPin.toolIdentifier,
+                    cdhash: VaultAccessHandshakeTests.fixtureCDHash
+                )
+            }
+        )
+        guard case .rejected(let requested, _, let reason) = pin.resolve() else {
+            Issue.record("a binary without the Developer ID markers must be rejected")
+            return
+        }
+        #expect(requested == "/Applications/Symaira Vault.app/Contents/MacOS/symvault")
+        #expect(reason == .requirementUnsatisfied)
+    }
+
     @Test func theRequirementIsCheckedOnTheResolvedRealPath() {
         let pin = Self.pin(
             candidates: ["/opt/homebrew/bin/symvault"],
@@ -694,6 +752,85 @@ struct VaultBinaryPinTests {
     @Test func noCandidateAtAllIsMissing() {
         let pin = Self.pin(candidates: ["/a", "/b"], existing: [])
         #expect(pin.resolve() == .missing)
+    }
+
+    /// A temp stand-in for `/Applications/Symaira Vault.app/Contents/MacOS`.
+    /// The production pin passes that directory to `BinaryLocator` as an
+    /// extra directory; this fixture exercises the same code path without ever
+    /// reading the real /Applications tree or codesigning a foreign binary.
+    private struct WrapperDirectoryFixture {
+        let root: URL
+        let directory: URL
+        let binary: URL
+
+        init(groupAndWorldWritable: Bool = false) throws {
+            let fm = FileManager.default
+            let root = fm.temporaryDirectory.appendingPathComponent(
+                "vault-wrapper-\(UUID().uuidString)", isDirectory: true
+            )
+            let directory = root
+                .appendingPathComponent("Symaira Vault.app", isDirectory: true)
+                .appendingPathComponent("Contents", isDirectory: true)
+                .appendingPathComponent("MacOS", isDirectory: true)
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            if groupAndWorldWritable {
+                try fm.setAttributes([.posixPermissions: 0o777], ofItemAtPath: directory.path)
+            }
+            let binary = directory.appendingPathComponent("symvault")
+            try Data("#!/bin/sh\nexit 0\n".utf8).write(to: binary)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+            self.root = root
+            self.directory = directory
+            self.binary = binary
+        }
+
+        func cleanup() { try? FileManager.default.removeItem(at: root) }
+    }
+
+    /// D-F4-M4: `VaultBinaryPin.defaultSignatureChainValid` hands the wrapper's
+    /// MacOS directory to `BinaryLocator` as an extra directory. A secure
+    /// directory must pass the strict provenance check with the injected
+    /// verifier, so the wrapper is not silently unresolvable on a real install.
+    @Test func wrapperMacOSDirectoryPassesBinaryLocatorStrictCheck() throws {
+        let fixture = try WrapperDirectoryFixture()
+        defer { fixture.cleanup() }
+        let calls = Mutex<[String]>([])
+        let locator = BinaryLocator(
+            bundle: nil,
+            userOverride: nil,
+            searchPATH: "",
+            extraDirectories: [fixture.directory.path],
+            signatureVerifier: { url in
+                calls.withLock { $0.append(url.path) }
+                return true
+            }
+        )
+        let located = locator.locate("symvault", allowUnverified: false)
+        #expect(located?.url.path == fixture.binary.path)
+        #expect(located?.source == .extraDirectory)
+        #expect(located?.verified == true)
+        #expect(calls.withLock { $0 } == [fixture.binary.path])
+    }
+
+    /// Negative control: the directory rule really is applied before the
+    /// signature verifier runs, so an insecure wrapper directory is refused.
+    @Test func aWritableWrapperDirectoryFailsBinaryLocatorStrictCheck() throws {
+        let fixture = try WrapperDirectoryFixture(groupAndWorldWritable: true)
+        defer { fixture.cleanup() }
+        let calls = Mutex<[String]>([])
+        let locator = BinaryLocator(
+            bundle: nil,
+            userOverride: nil,
+            searchPATH: "",
+            extraDirectories: [fixture.directory.path],
+            signatureVerifier: { url in
+                calls.withLock { $0.append(url.path) }
+                return true
+            }
+        )
+        let located = locator.locate("symvault", allowUnverified: false)
+        #expect(located == nil)
+        #expect(calls.withLock { $0 }.isEmpty)
     }
 }
 

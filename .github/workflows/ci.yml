@@ -226,7 +226,29 @@ jobs:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
     needs: [decide]
     runs-on: ${{ fromJSON(matrix.os == 'macos-latest' && needs.decide.outputs.runs_on || toJSON(matrix.os)) }}
+    # Same disk budget as the `rust` job: the Desktop + Brain workspace overflowed
+    # the hosted ubuntu-24.04 disk with incremental caches and full debug info.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
+      - name: Free hosted runner disk space
+        if: runner.os == 'Linux' && runner.environment != 'self-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # The Brain history and harness scans open the home path component by
+      # component with O_NOFOLLOW and refuse a symlink on the way. macOS's
+      # default TMPDIR lies below the /var -> /private/var symlink, so tests in
+      # tempdirs there read as "unavailable". Brain CI uses the runner temp dir
+      # for the same reason (brain/scripts/run-external-env.sh).
+      - name: Use the runner's temp dir as TMPDIR
+        shell: bash
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           clean: ${{ runner.environment != 'self-hosted' }}

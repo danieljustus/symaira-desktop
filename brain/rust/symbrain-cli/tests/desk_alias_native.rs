@@ -535,20 +535,33 @@ fn call_timeout_from_the_profile_reaches_the_worker_broker() {
         "[profile]\nname = \"timeout\"\n\n[servers.desk]\nenabled = true\ncall_timeout = 1\ntools_allow = [\"desk_status\"]\n",
     );
     let path_env = setup.path("bin").to_string_lossy().into_owned();
+    // A fast call through the same gateway and worker measures the process
+    // start-up, which a loaded CI host stretches to several seconds; only the
+    // time beyond it belongs to the call.
+    let started = Instant::now();
+    let control = setup.run_call(&setup.gateway(), &profile, &path_env, "{}");
+    let baseline = started.elapsed();
+    assert!(
+        call_reply(&control).contains("called desk_status"),
+        "the control call reaches the worker: {}",
+        call_reply(&control)
+    );
     let started = Instant::now();
     let output = setup.run_call(&setup.gateway(), &profile, &path_env, r#"{"sleep":true}"#);
     let elapsed = started.elapsed();
 
     assert!(output.status.success(), "{:?}", output.stderr);
     // The broker reports a timed-out call as a tool error (`isError: true`).
+    // Without the profile's 1 s the worker would answer after 6 s, well inside
+    // the broker's 30 s default, so this reply alone shows the timeout applied.
     let reply = call_reply(&output);
     assert!(
         reply.contains("broker: tools/call: timeout") && !reply.contains("called desk_status"),
         "the slow call must fail as a timeout: {reply}"
     );
     assert!(
-        elapsed < Duration::from_secs(5),
-        "a 1 s call_timeout took {elapsed:?} against a 6 s worker"
+        elapsed < baseline + Duration::from_secs(5),
+        "a 1 s call_timeout took {elapsed:?} against a 6 s worker (start-up {baseline:?})"
     );
 }
 

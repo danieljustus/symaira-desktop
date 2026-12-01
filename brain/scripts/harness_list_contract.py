@@ -12,7 +12,10 @@ import re
 from contract_json import value_end
 
 _NOTE = b"  note\tread-only: symbrain install/uninstall do not support Hermes\n"
-_BLOCK = re.compile(rb"(?m)^hermes\tHermes\n((?:  [^\n]*\n|    error: [^\n]*\n)+)\n")
+# Every entry line starts with two spaces; "    error: ..." lines are a subset,
+# so a separate alternative for them only made the repetition ambiguous
+# (exponential backtracking on an unterminated block, CodeQL py/redos).
+_BLOCK = re.compile(rb"(?m)^hermes\tHermes\n((?:  [^\n]*\n)+)\n")
 _LINE = re.compile(
     rb"  (?:global|profile [^\t\n]+)\t[^\t\n]*config\.yaml\t"
     rb"(?:missing|parsed|unparsed|invalid)\tservers=[^\n]*\n"

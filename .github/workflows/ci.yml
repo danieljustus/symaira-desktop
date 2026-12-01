@@ -106,7 +106,21 @@ jobs:
     # Ubuntu 24.04 on purpose: the hostile PDF recording binds its qpdf and
     # Poppler versions (also the local gate image).
     runs-on: ubuntu-24.04
+    # The Desktop + Brain workspace builds four target trees in this job (check
+    # and test, each-feature, llvm-cov, release) and overflowed the hosted
+    # runner's disk with incremental caches and full debug info. Line tables
+    # keep file:line in panics and backtraces.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
+      - name: Free hosted runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Historical evidence gates compare immutable prior revisions.
@@ -142,6 +156,10 @@ jobs:
 
       - name: Fuzz frontmatter and room event smoke corpora
         run: make rust-fuzz-smoke
+
+      - name: Report remaining runner disk space
+        if: always()
+        run: df -h /
 
   frozen-contract:
     # Issue #1153 / RUST-019: the Rust contract suite protects the port without

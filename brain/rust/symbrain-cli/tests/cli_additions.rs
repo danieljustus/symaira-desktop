@@ -6,6 +6,8 @@ mod additions;
 
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -77,7 +79,8 @@ fn recorded_commands() -> BTreeSet<String> {
 }
 
 fn isolated(program: &Path, home: &Path, path_dir: &Path, args: &[&str]) -> Output {
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .env_clear()
         .envs(coverage::profile_environment())
         .env("HOME", home)
@@ -88,9 +91,8 @@ fn isolated(program: &Path, home: &Path, path_dir: &Path, args: &[&str]) -> Outp
         .env("XDG_STATE_HOME", home.join("state"))
         .env("PATH", path_dir)
         .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .expect("run symbrain")
+        .stdin(Stdio::null());
+    spawn_retrying_busy::output(&mut command)
 }
 
 fn run(args: &[&str]) -> (i32, String, String) {

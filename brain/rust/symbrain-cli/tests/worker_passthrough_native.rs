@@ -9,6 +9,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
+
 const FAKE_WORKER: &str = "#!/bin/sh\n\
 printf '%s\\n' \"$@\" > \"$FAKE_WORKER_LOG\"\n\
 printf 'stdin:'\n\
@@ -159,20 +162,20 @@ fn worker_next_to_the_symbrain_executable_wins_over_an_empty_path() {
     let empty = root.path().join("empty-bin");
     fs::create_dir_all(&empty).unwrap();
     fs::create_dir_all(root.path().join("home")).unwrap();
-    let status = Command::new(&relocated)
-        .args(["browse", "hello"])
-        .env_clear()
-        // Keep the coverage profile destination; a cleared environment drops it.
-        .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|path| ("LLVM_PROFILE_FILE", path)))
-        .env("HOME", root.path().join("home"))
-        .env("PATH", &empty)
-        .env("FAKE_WORKER_LOG", root.path().join("args.log"))
-        .env("FAKE_WORKER_EXIT", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .unwrap();
+    let status = spawn_retrying_busy::status(
+        Command::new(&relocated)
+            .args(["browse", "hello"])
+            .env_clear()
+            // Keep the coverage profile destination; a cleared environment drops it.
+            .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|path| ("LLVM_PROFILE_FILE", path)))
+            .env("HOME", root.path().join("home"))
+            .env("PATH", &empty)
+            .env("FAKE_WORKER_LOG", root.path().join("args.log"))
+            .env("FAKE_WORKER_EXIT", "0")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
     assert_eq!(status.code(), Some(0));
     assert_eq!(
         fs::read_to_string(root.path().join("args.log")).unwrap(),

@@ -7,6 +7,9 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
+#[path = "../../../../rust/test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
+
 #[test]
 fn native_upgrade_check_reads_fixture_cache_without_applying_or_networking() {
     let cache_root = tempfile::tempdir().expect("isolated XDG cache");
@@ -246,13 +249,13 @@ fn run_apply(
     )
     .unwrap();
 
-    let output = Command::new(&binary)
-        .args(["upgrade", "--json"])
-        .env_clear()
-        .env("HOME", root.path())
-        .env("XDG_CACHE_HOME", &cache_root)
-        .output()
-        .expect("run copied CLI");
+    let output = spawn_retrying_busy::output(
+        Command::new(&binary)
+            .args(["upgrade", "--json"])
+            .env_clear()
+            .env("HOME", root.path())
+            .env("XDG_CACHE_HOME", &cache_root),
+    );
     drop(server); // the server thread exits once both routes were requested or the process ends
     (output, before, root)
 }

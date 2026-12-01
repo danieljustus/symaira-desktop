@@ -4,6 +4,8 @@
 
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -44,7 +46,8 @@ impl Home {
     }
 
     fn setup(&self, binary: &Path, args: &[&str]) -> Output {
-        Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(args)
             .env_clear()
             // Keep the coverage profile destination; a cleared environment drops it.
@@ -55,9 +58,8 @@ impl Home {
             .env("XDG_DATA_HOME", self.root.path().join("data"))
             .env("XDG_CACHE_HOME", self.root.path().join("cache"))
             .env("PATH", "/usr/bin:/bin")
-            .current_dir(self.root.path())
-            .output()
-            .unwrap()
+            .current_dir(self.root.path());
+        spawn_retrying_busy::output(&mut command)
     }
 }
 

@@ -6,6 +6,8 @@
 
 #[path = "../../test-support/coverage.rs"]
 mod coverage;
+#[path = "../../test-support/spawn_retrying_busy.rs"]
+mod spawn_retrying_busy;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -67,7 +69,8 @@ impl Fixture {
     }
 
     fn run(&self, binary: &Path, args: &[&str]) -> Output {
-        Command::new(self.isolated(binary))
+        let mut command = Command::new(self.isolated(binary));
+        command
             .args(args)
             .env_clear()
             .envs(coverage::profile_environment())
@@ -78,9 +81,8 @@ impl Fixture {
             .env("PATH", self.path_dir())
             .env("LANG", "C.UTF-8")
             .env("TZ", "UTC")
-            .current_dir(self.root.path().join("project"))
-            .output()
-            .unwrap()
+            .current_dir(self.root.path().join("project"));
+        spawn_retrying_busy::output(&mut command)
     }
 
     fn doctor_json(&self, binary: &Path) -> Value {

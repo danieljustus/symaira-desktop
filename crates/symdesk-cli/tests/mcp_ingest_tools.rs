@@ -60,9 +60,17 @@ impl Fixture {
     fn new(label: &str) -> Self {
         let sandbox = Sandbox::new(label);
         let vault = sandbox.root.join("vault");
-        // The PDF tools shell out to qpdf: give the sandbox exactly the directory
-        // that holds it (an empty PATH is the sandbox default).
-        let dirs: Vec<PathBuf> = find_on_host_path("qpdf").into_iter().collect();
+        // The tools shell out: qpdf for the PDF operations, tesseract for the OCR
+        // an `ingest: true` merge runs. Give the sandbox exactly their directories
+        // (an empty PATH is the sandbox default).
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for tool in ["qpdf", "tesseract"] {
+            if let Some(dir) = find_on_host_path(tool)
+                && !dirs.contains(&dir)
+            {
+                dirs.push(dir);
+            }
+        }
         let path = std::env::join_paths(dirs)
             .expect("join PATH")
             .to_string_lossy()
@@ -190,6 +198,12 @@ fn page_count(fixture: &Fixture, file: &Path) -> usize {
 /// Whether qpdf is installed on the host running the tests.
 fn pdf_tools_installed() -> bool {
     find_on_host_path("qpdf").is_some()
+}
+
+/// Whether tesseract is installed on the host running the tests: the OCR an
+/// `ingest: true` merge runs after it wrote the PDF.
+fn ocr_installed() -> bool {
+    find_on_host_path("tesseract").is_some()
 }
 
 fn vault_notes(fixture: &Fixture) -> Vec<(String, String)> {
@@ -754,6 +768,17 @@ fn without_pdf_tools(session: &mut Session, name: &str, arguments: Value) {
     assert!(message.contains("not found in PATH"), "{name}: {message}");
 }
 
+/// An `ingest: true` merge runs the OCR as well, and that needs tesseract. Without
+/// it on the host the call answers a tool error naming the missing tool; that is
+/// asserted instead.
+fn without_ocr_tool(session: &mut Session, name: &str, arguments: Value) {
+    let message = failed(session, name, arguments);
+    assert!(
+        message.contains("tesseract not found on PATH"),
+        "{name}: {message}"
+    );
+}
+
 #[test]
 fn split_pdf_splits_a_pdf_after_the_given_page() {
     let fixture = Fixture::new("ingest-split-pdf");
@@ -999,7 +1024,8 @@ fn legacy_and_symdesk_pdf_names_that_disagree_are_a_tool_error() {
     finish_clean(session);
 }
 
-/// `ingest: true` ingests the generated PDF into the vault, as Go did.
+/// `ingest: true` ingests the generated PDF into the vault, as Go did. That runs the
+/// OCR too, so it needs tesseract on the host as well as qpdf.
 #[test]
 fn legacy_pdf_ingest_flag_ingests_the_generated_pdf() {
     let fixture = Fixture::new("ingest-legacy-pdf-ingest");
@@ -1007,12 +1033,18 @@ fn legacy_pdf_ingest_flag_ingests_the_generated_pdf() {
     let b = vault_pdf(&fixture, "b.pdf", 1);
     let merged = fixture.vault.join("merged.pdf");
     let mut session = fixture.write();
-    if pdf_tools_installed() {
-        let outcome = ok(
-            &mut session,
-            "merge_pdf",
-            json!({"input_paths": [text(&a), text(&b)], "output_path": text(&merged), "ingest": true}),
+    let arguments =
+        json!({"input_paths": [text(&a), text(&b)], "output_path": text(&merged), "ingest": true});
+    if !pdf_tools_installed() {
+        without_pdf_tools(&mut session, "merge_pdf", arguments);
+    } else if !ocr_installed() {
+        without_ocr_tool(&mut session, "merge_pdf", arguments);
+        assert!(
+            vault_notes(&fixture).is_empty(),
+            "a failed OCR left a note behind"
         );
+    } else {
+        let outcome = ok(&mut session, "merge_pdf", arguments);
         let ingested = outcome["ingested_paths"]
             .as_array()
             .expect("ingested_paths");
@@ -1021,12 +1053,6 @@ fn legacy_pdf_ingest_flag_ingests_the_generated_pdf() {
         assert!(
             fixture.vault.join(note).is_file(),
             "the note exists: {note}"
-        );
-    } else {
-        without_pdf_tools(
-            &mut session,
-            "merge_pdf",
-            json!({"input_paths": [text(&a), text(&b)], "output_path": text(&merged), "ingest": true}),
         );
     }
     finish_clean(session);

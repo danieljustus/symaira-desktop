@@ -629,6 +629,29 @@ fn frozen_go_observations_replay_natively() {
         assert!(fixtures.len() > 100, "fixture set went missing");
     }
     fixtures.retain(|fixture| fixture["name"].as_str().unwrap().contains(&only));
+    // Some observations dial the default HTTP port on loopback and expect it
+    // closed. A host that serves port 80 (a local container engine on a
+    // self-hosted runner) answers instead, so those cases cannot replay there.
+    fixtures.retain(|fixture| {
+        let text = fixture.to_string();
+        let occupied = [
+            ("dial tcp 127.0.0.1:80:", "127.0.0.1:80"),
+            ("dial tcp [::1]:80:", "[::1]:80"),
+        ]
+        .into_iter()
+        .any(|(needle, addr)| {
+            text.contains(needle)
+                && TcpStream::connect_timeout(&addr.parse().unwrap(), Duration::from_secs(1))
+                    .is_ok()
+        });
+        if occupied {
+            eprintln!(
+                "skipping {}: loopback port 80 is in use on this host",
+                fixture["name"].as_str().unwrap()
+            );
+        }
+        !occupied
+    });
     let scratch = tempfile::tempdir().unwrap();
     let queue = Mutex::new(fixtures.iter().collect::<Vec<_>>());
     let problems = Mutex::new(Vec::new());

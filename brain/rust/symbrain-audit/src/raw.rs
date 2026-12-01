@@ -234,7 +234,9 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         assert!(fifo_result.is_err());
 
-        let socket = dir.path().join("audit.sock");
+        // A one-letter name keeps the bind path below the 104-byte sun_path
+        // limit under long self-hosted runner temp roots (82 bytes + tempdir).
+        let socket = dir.path().join("s");
         let _listener = UnixListener::bind(&socket).expect("socket");
         let started = Instant::now();
         let socket_result = RawJsonlAppender::new(&socket).append(br#"{{"socket":true}}"#);

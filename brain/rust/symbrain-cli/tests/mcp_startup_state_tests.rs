@@ -74,13 +74,18 @@ impl Env {
             command.env(key, value);
         }
         let mut child = command.spawn().unwrap();
-        child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(INPUT.as_bytes())
-            .unwrap();
-        drop(child.stdin.take());
+        // A startup failure under test exits before it reads stdin; under load the
+        // write then reaches a closed pipe and fails with EPIPE. Both are the case
+        // this test asserts on, so only another error is a failure.
+        let mut stdin = child.stdin.take().expect("stdin");
+        if let Err(error) = stdin.write_all(INPUT.as_bytes()) {
+            assert_eq!(
+                error.kind(),
+                std::io::ErrorKind::BrokenPipe,
+                "sending the MCP requests: {error}"
+            );
+        }
+        drop(stdin);
         child.wait_with_output().unwrap()
     }
 

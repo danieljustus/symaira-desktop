@@ -16,6 +16,9 @@ use std::{
 
 use symdesk_ingest::ocr::{Context, KIND_PNG, Runner};
 
+#[path = "../../test-support/escape_group.rs"]
+mod escape_group;
+
 fn scratch(label: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -152,17 +155,14 @@ fn a_timed_out_ocr_takes_its_helpers_with_it() {
 
 /// A helper that leaves the group and keeps the output pipes open is not waited for
 /// past the grace of the readers: the call still returns near its bound. The helper
-/// is a shell in job-control mode (`set -m`), which puts its background `sleep` into
-/// a process group of its own (a plain `sh`, no perl or `setsid` binary needed, so
-/// the test never skips).
+/// is a shell that puts its `sleep` into a process group of its own
+/// (`crates/test-support/escape_group.rs`: bash's job control, else `setsid`), so
+/// the test never skips.
 #[test]
 fn a_helper_that_leaves_the_group_does_not_hold_the_call() {
     let root = scratch("escape");
-    let escaped = format!(
-        "sh -c 'set -m; sleep 60 & echo $! > \"{}/escaped.pid\"; wait'",
-        root.display()
-    );
-    let tesseract = fake_tesseract(&root, &escaped);
+    let escaped = escape_group::install(&root, 60, "escaped.pid");
+    let tesseract = fake_tesseract(&root, &format!("'{}'", escaped.display()));
     let runner = Runner::new(
         tesseract.to_str().expect("utf-8 path"),
         "/nonexistent/symdesk-pdftoppm",
@@ -179,15 +179,16 @@ fn a_helper_that_leaves_the_group_does_not_hold_the_call() {
     // The `sleep` left the child's group, so the group kill did not reach it: it is
     // still there, in a group of its own, and this test removes it.
     let (wrapper, escaped_sleep) = (pid_of(&root, "wrapper.pid"), pid_of(&root, "escaped.pid"));
-    let in_own_group = group_of(escaped_sleep) == Some(escaped_sleep);
+    let escaped_group = group_of(escaped_sleep);
     clean_up_group(escaped_sleep);
     clean_up_group(wrapper);
     let _ = fs::remove_dir_all(&root);
 
     assert!(result.is_err(), "the OCR of a timed-out child fails");
     assert!(
-        in_own_group,
-        "the helper's sleep was expected to survive outside the child's group"
+        matches!(escaped_group, Some(group) if group != wrapper),
+        "the helper's sleep was expected to survive outside the child's group: \
+         group {escaped_group:?} of pid {escaped_sleep}, child group {wrapper}"
     );
     assert!(
         elapsed < Duration::from_secs(8),

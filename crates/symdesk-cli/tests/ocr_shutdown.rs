@@ -18,6 +18,8 @@
 #![cfg(unix)]
 #![deny(unsafe_code)]
 
+#[path = "../../test-support/escape_group.rs"]
+mod escape_group;
 #[path = "../../test-support/process_env.rs"]
 mod process_env;
 
@@ -122,8 +124,15 @@ struct GroupCleanup(Option<u32>);
 impl Drop for GroupCleanup {
     fn drop(&mut self) {
         if let Some(group) = self.0 {
+            // The group first (a fake child leads it), then the pid alone: a helper
+            // that left the group (`escape_group`) is its own leader, or sits in the
+            // group `setsid` created.
             let _ = Command::new("kill")
                 .args(["-KILL", "--", &format!("-{group}")])
+                .stderr(Stdio::null())
+                .status();
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &group.to_string()])
                 .stderr(Stdio::null())
                 .status();
         }
@@ -550,10 +559,11 @@ fn mail_fetch_sigterm_stops_the_ocr_children() {
 }
 
 /// A second signal during the wait for the OCR children ends the process at once.
-/// The fake OCR child starts a helper that leaves the group (`set -m`) and keeps the
-/// output pipes open, so after the group kill the run still waits for the pipes
-/// (2 seconds). TERM starts the stop; INT, sent as soon as the wrapper is gone, must
-/// end it by SIGINT well before that wait is over.
+/// The fake OCR child starts a helper that leaves the group
+/// (`crates/test-support/escape_group.rs`) and keeps the output pipes open, so after
+/// the group kill the run still waits for the pipes (2 seconds). TERM starts the
+/// stop; INT, sent as soon as the wrapper is gone, must end it by SIGINT well before
+/// that wait is over.
 #[test]
 fn a_second_signal_ends_the_wait_at_once() {
     let sandbox = Sandbox::new("shutdown-second");
@@ -562,6 +572,7 @@ fn a_second_signal_ends_the_wait_at_once() {
     fs::create_dir_all(&bin).expect("tool directory");
     let path = bin.join("tesseract");
     let dir = probe.dir.display();
+    let escape = escape_group::install(&probe.dir, SLEEP_SECONDS, "sleep.pid");
     let script = format!(
         "#!/bin/sh\n\
          if [ \"$1\" = \"--list-langs\" ]; then\n\
@@ -569,8 +580,9 @@ fn a_second_signal_ends_the_wait_at_once() {
            exit 0\n\
          fi\n\
          echo $$ > '{dir}/wrapper.pid'\n\
-         sh -c 'set -m; sleep {SLEEP_SECONDS} & echo $! > \"{dir}/sleep.pid\"; wait' &\n\
-         wait\n"
+         '{}' &\n\
+         wait\n",
+        escape.display()
     );
     fs::write(&path, script).expect("fake tesseract");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");

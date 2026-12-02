@@ -5,6 +5,13 @@ Notable changes to this repository. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-02
+
+First unified release: Symaira Desktop and Symaira Brain ship from this repository under one `v0.17.0` tag
+(Homebrew formula `symaira`, cask `symaira-app`; the `symdesk`, `symbrain` and `symroom` commands stay as links).
+The app accepts only a Symaira Vault binary signed as `com.symaira.symvault`, so it needs Symaira Vault 0.26.0 or
+later.
+
 ### Added
 
 - `symdesk serve --memory` (also `SYMDESK_SERVE_MEMORY` and the Home Assistant option `memory_enabled`; default off,

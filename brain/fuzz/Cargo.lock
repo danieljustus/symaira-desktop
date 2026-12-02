@@ -364,7 +364,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "symbrain-core"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "chrono",
  "serde",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-mcp"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "serde",
  "serde_json",

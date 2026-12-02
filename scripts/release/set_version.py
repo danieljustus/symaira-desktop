@@ -67,6 +67,11 @@ SITES: tuple[Site, ...] = (
     _site("brain/browse/crates/symbrowse-cli/Cargo.toml", rf'(symaira-cutover = \{{ path = "[^"]+", version = "=)({VALUE})(" \}})', 1, "symbrowse-cli exact pin on symaira-cutover"),
     _site("brain/fuzz/Cargo.toml", rf'(^symbrain-mcp = \{{ version = ")({VALUE})(", path = "\.\./rust/symbrain-mcp" \}})', 1, "brain/fuzz pin"),
     _site("brain/README.md", rf"(\*\*Status:\*\* `v)({VALUE})(` released)", 1, "Brain README status line"),
+    # The Browse hardening gate (`rust_hardening_inventory.py --check`) records
+    # the path crate's version; a bump that skips it fails that gate on main.
+    _site("brain/browse/security/rust-hardening-inventory.json",
+          rf'("name": "symaira-cutover",\n\s+"source": "workspace",\n\s+"version": ")({VALUE})(")', 1,
+          "Browse hardening inventory entry for symaira-cutover"),
 )
 # The 19 internal path-dependency pins of the Brain crates are matched by one
 # rule instead of one literal per crate.

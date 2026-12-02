@@ -1378,7 +1378,7 @@
         "license": "Apache-2.0",
         "name": "symaira-cutover",
         "source": "workspace",
-        "version": "0.16.1",
+        "version": "0.17.0",
         "workspace_member": false
       },
       {

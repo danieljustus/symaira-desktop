@@ -103,7 +103,12 @@ class SetVersionTests(unittest.TestCase):
             set_version.apply(self.root, "9.8.7", write=False)
 
     def test_groups_can_be_checked_and_compared_separately(self):
-        # the real tree is mid-transition: Desktop 0.13.x, Brain 0.16.x
+        # Since v0.17.0 both groups read one version; move Desktop's sites in the
+        # scratch tree so the group-scoped checks still see two values.
+        for site in set_version.SITES:
+            if set_version.group_of(f"{site.path} :: {site.note}") == "desktop":
+                path = self.root / site.path
+                path.write_text(set_version.rewrite(path.read_text(), site.regex(), "0.16.9")[0])
         desktop = set_version.apply(self.root, "0.0.0", write=False)["project.yml :: Desktop app targets (SymDesk, SymDeskMobile, extensions)"][0]
         brain = set_version.apply(self.root, "0.0.0", write=False)["Cargo.toml :: Brain [workspace.package] version (root workspace)"][0]
         self.assertEqual(quiet_main(["--root", str(self.root), "--check", "--group", "desktop", desktop]), 0)

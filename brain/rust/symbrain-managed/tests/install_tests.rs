@@ -297,13 +297,26 @@ fn installed_version_timeout_is_bounded_and_reaps_descendants() {
     let pid = std::fs::read_to_string(&marker).unwrap_or_else(|marker_error| {
         panic!("missing descendant marker: {marker_error}; probe={error}; fixture={binary:?}")
     });
-    let alive = Command::new("/bin/kill")
-        .arg("-0")
-        .arg(pid.trim())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
+    // SIGKILL to the probe group lands asynchronously, and the orphaned
+    // `sleep` stays a zombie until its new parent reaps it. `kill -0` succeeds
+    // in both windows, which failed main run 46745921348 on a loaded hosted
+    // runner. Poll for a bounded time until the descendant is gone or a zombie.
+    let running = || {
+        Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", pid.trim()])
+            .stderr(Stdio::null())
+            .output()
+            .is_ok_and(|out| {
+                let stat = String::from_utf8_lossy(&out.stdout);
+                out.status.success() && !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+            })
+    };
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut alive = running();
+    while alive && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        alive = running();
+    }
     assert!(
         !alive,
         "version-probe descendant survived timeout: pid={pid:?}; probe={error}; elapsed={:?}; fixture={binary:?}",

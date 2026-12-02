@@ -63,6 +63,18 @@ struct DocCase {
 }
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
+/// Serializes the write-then-exec of the fake hermes, as in compose_memory.rs.
+/// Two test threads doing it at once race on Linux: a fork in one thread
+/// briefly inherits the other thread's still-open script descriptor and the
+/// exec fails with ETXTBSY (main run 46799026419). Nothing is retried and no
+/// assertion is relaxed.
+static REPLAY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn replay_lock() -> std::sync::MutexGuard<'static, ()> {
+    REPLAY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 fn fixture() -> Fixture {
     serde_json::from_str(include_str!("../../../testdata/port/ai/ai-compose.json"))
@@ -77,6 +89,7 @@ struct Observed {
 }
 
 fn replay(case: &Case, script: &str) -> Observed {
+    let _replay = replay_lock();
     let root = std::env::temp_dir().join(format!(
         "symdesk-ai-compose-{}-{}",
         std::process::id(),
@@ -215,6 +228,7 @@ fn hermes_deadline_kills_the_child_and_names_the_go_bound() {
             "  sleep) sleep 30 ;;\n  ok) printf 'the answer' ;;"
         )
     );
+    let _replay = replay_lock();
     let root = std::env::temp_dir().join(format!("symdesk-ai-timeout-{}", std::process::id()));
     let bin = root.join("bin");
     fs::create_dir_all(&bin).unwrap();

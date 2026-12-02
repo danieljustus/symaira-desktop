@@ -10,7 +10,7 @@ exclude = ["brain/browse", "brain/fuzz", "fuzz", "brain/rust/test-support"]
 [workspace.package]
 # Only crates that write `version.workspace = true` (the Brain crates) inherit
 # this; every Desktop crate keeps its literal version.
-version = "0.16.1"
+version = "0.17.0"
 edition = "2024"
 rust-version = "1.98"
 license = "Apache-2.0"
@@ -84,25 +84,25 @@ tempfile = "3.27.0"
 # Exact pin: the version the Brain oracle checks (skills-config-toml) were sealed against.
 toml_edit = "=0.25.19"
 ureq = { version = "=3.4.1", default-features = false, features = ["rustls"] }
-symbrain-activity = { version = "0.16.1", path = "brain/rust/symbrain-activity" }
-symbrain-memory = { version = "0.16.1", path = "brain/rust/symbrain-memory" }
-symbrain-audit = { version = "0.16.1", path = "brain/rust/symbrain-audit" }
-symbrain-broker = { version = "0.16.1", path = "brain/rust/symbrain-broker" }
-symbrain-catalog = { version = "0.16.1", path = "brain/rust/symbrain-catalog" }
-symbrain-core = { version = "0.16.1", path = "brain/rust/symbrain-core" }
-symbrain-mcp = { version = "0.16.1", path = "brain/rust/symbrain-mcp" }
-symbrain-managed = { version = "0.16.1", path = "brain/rust/symbrain-managed" }
-symbrain-patterns = { version = "0.16.1", path = "brain/rust/symbrain-patterns" }
-symbrain-policy = { version = "0.16.1", path = "brain/rust/symbrain-policy" }
-symbrain-gateway = { version = "0.16.1", path = "brain/rust/symbrain-gateway" }
-symbrain-harness = { version = "0.16.1", path = "brain/rust/symbrain-harness" }
-symbrain-instructions = { version = "0.16.1", path = "brain/rust/symbrain-instructions" }
-symbrain-adapter = { version = "0.16.1", path = "brain/rust/symbrain-adapter" }
-symbrain-skills = { version = "0.16.1", path = "brain/rust/symbrain-skills" }
-symbrain-usage = { version = "0.16.1", path = "brain/rust/symbrain-usage" }
-symbrain-guard-core = { version = "0.16.1", path = "brain/rust/symbrain-guard-core" }
-symguard-cli = { version = "0.16.1", path = "brain/rust/symguard-cli" }
-symaira-cutover = { version = "0.16.1", path = "brain/rust/symaira-cutover" }
+symbrain-activity = { version = "0.17.0", path = "brain/rust/symbrain-activity" }
+symbrain-memory = { version = "0.17.0", path = "brain/rust/symbrain-memory" }
+symbrain-audit = { version = "0.17.0", path = "brain/rust/symbrain-audit" }
+symbrain-broker = { version = "0.17.0", path = "brain/rust/symbrain-broker" }
+symbrain-catalog = { version = "0.17.0", path = "brain/rust/symbrain-catalog" }
+symbrain-core = { version = "0.17.0", path = "brain/rust/symbrain-core" }
+symbrain-mcp = { version = "0.17.0", path = "brain/rust/symbrain-mcp" }
+symbrain-managed = { version = "0.17.0", path = "brain/rust/symbrain-managed" }
+symbrain-patterns = { version = "0.17.0", path = "brain/rust/symbrain-patterns" }
+symbrain-policy = { version = "0.17.0", path = "brain/rust/symbrain-policy" }
+symbrain-gateway = { version = "0.17.0", path = "brain/rust/symbrain-gateway" }
+symbrain-harness = { version = "0.17.0", path = "brain/rust/symbrain-harness" }
+symbrain-instructions = { version = "0.17.0", path = "brain/rust/symbrain-instructions" }
+symbrain-adapter = { version = "0.17.0", path = "brain/rust/symbrain-adapter" }
+symbrain-skills = { version = "0.17.0", path = "brain/rust/symbrain-skills" }
+symbrain-usage = { version = "0.17.0", path = "brain/rust/symbrain-usage" }
+symbrain-guard-core = { version = "0.17.0", path = "brain/rust/symbrain-guard-core" }
+symguard-cli = { version = "0.17.0", path = "brain/rust/symguard-cli" }
+symaira-cutover = { version = "0.17.0", path = "brain/rust/symaira-cutover" }
 
 # The layered Mermaid layout is quadratic-heavy; unoptimized it is ~100x
 # slower than release, which makes the debug test gate (draw_hostile_layout,

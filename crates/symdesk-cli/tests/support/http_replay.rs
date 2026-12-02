@@ -393,9 +393,27 @@ struct Server {
     capture: Mutex<BTreeMap<String, String>>,
 }
 
+/// Ports already handed to a server of this process. The probe listener is
+/// dropped before the server binds, so two replay threads could get the same
+/// port: one server then fails to bind while its start check connects to the
+/// other thread's server and reports success. That made a whole case read
+/// "Connection refused" once the sibling stopped (main run 46823447536,
+/// `routes POST /api/v1/share`, no `.symdesk/server/` in its vault). A port is
+/// never handed out twice; a run needs a few hundred of ~16k ephemeral ports.
+static HANDED_OUT: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind probe port");
-    listener.local_addr().unwrap().port()
+    loop {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind probe port");
+        let port = listener.local_addr().unwrap().port();
+        if HANDED_OUT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(port)
+        {
+            return port;
+        }
+    }
 }
 
 fn describe_exit(code: Option<i32>) -> String {
@@ -464,7 +482,22 @@ fn read_chunked(reader: &mut impl BufRead) -> Vec<u8> {
 }
 
 impl Server {
+    /// A server that exits during start (for example because another process
+    /// bound its probe port first) is retried on a fresh port; every other
+    /// failure is returned unchanged.
     fn start(&mut self) -> Result<(), String> {
+        let mut attempt = 1;
+        loop {
+            match self.start_once() {
+                Err(error) if attempt < 3 && error.starts_with("server exited during start") => {
+                    attempt += 1;
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+
+    fn start_once(&mut self) -> Result<(), String> {
         self.port = free_port();
         let (args, env) = self.serve_command()?;
         let mut command = Command::new(&self.binary);
@@ -489,6 +522,11 @@ impl Server {
             )
             .is_ok()
             {
+                // The listener that answered must be this child: a server that
+                // already exited cannot have answered.
+                if let Ok(Some(status)) = child.try_wait() {
+                    return Err(format!("server exited during start: {status}"));
+                }
                 self.child = Some(child);
                 return Ok(());
             }

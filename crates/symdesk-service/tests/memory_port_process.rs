@@ -16,6 +16,17 @@ use symdesk_service::{
     memory_port::{MemoryPort, ProcessPort, Provenance},
 };
 
+/// Serializes write-then-exec of the fake tool, as in compose_memory.rs and
+/// ai_compose.rs: a fork in the other test thread can inherit this thread's
+/// still-open script descriptor, and Linux then refuses the exec with ETXTBSY
+/// (main run 46893715977). Nothing is retried and no assertion is relaxed.
+static EXEC: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn exec_lock() -> std::sync::MutexGuard<'static, ()> {
+    EXEC.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A fake `symmemory` that logs its argv and answers the two calls under test.
 fn fake_tool(name: &str) -> (Resolver, PathBuf) {
     let nanos = SystemTime::now()
@@ -60,6 +71,7 @@ fn argv(log: &Path) -> String {
 
 #[test]
 fn process_port_sends_the_frozen_argv_and_ignores_provenance() {
+    let _exec = exec_lock();
     let (resolver, log) = fake_tool("set");
     let entities = vec!["Meeting m-200".to_owned()];
     let frozen = {
@@ -95,6 +107,7 @@ fn process_port_sends_the_frozen_argv_and_ignores_provenance() {
 
 #[test]
 fn process_port_listing_is_the_frozen_adapter() {
+    let _exec = exec_lock();
     let (resolver, _log) = fake_tool("list");
     let port = ProcessPort::new(resolver.clone());
     let resolve = |name: &str| resolver.resolve(name);

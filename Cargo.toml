@@ -18,7 +18,7 @@ repository = "https://github.com/danieljustus/symaira"
 
 [workspace.dependencies]
 base64 = "=0.23.1"
-symaira-core-version = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.28.2", version = "=0.0.0" }
+symaira-core-version = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.29.0", version = "=0.0.0" }
 symaira-core-exit = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.28.2", version = "=0.0.0" }
 symaira-core-sqlite = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.28.2", version = "=0.0.0" }
 symaira-core-config = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.28.2", version = "=0.0.0" }

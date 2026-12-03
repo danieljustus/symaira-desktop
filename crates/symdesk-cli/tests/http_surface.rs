@@ -25,6 +25,31 @@ fn rust_server_replays_the_go_http_surface() {
     );
 }
 
+/// The replay's start check accepts a listener only when it belongs to the
+/// server it spawned. This process's own listener must be recognised, and the
+/// same port must not be credited to another process.
+#[test]
+fn start_check_credits_a_listener_only_to_its_owner() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let Some(own) = http_replay::child_listens(std::process::id(), port) else {
+        return; // this platform cannot tell; the replay keeps the plain check
+    };
+    assert!(own, "this process's listener on {port} was not recognised");
+    let mut other = std::process::Command::new("sleep")
+        .arg("5")
+        .spawn()
+        .expect("spawn sleep");
+    let foreign = http_replay::child_listens(other.id(), port);
+    let _ = other.kill();
+    let _ = other.wait();
+    assert_eq!(
+        foreign,
+        Some(false),
+        "port {port} credited to a process without it"
+    );
+}
+
 /// SEC-002 negative control: the leak scanner the replay relies on must flag a
 /// credential planted on the wire, in a body, a header and a log line, and must
 /// stay silent for clean traffic. Without this a scanner that never fires would

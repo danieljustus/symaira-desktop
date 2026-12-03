@@ -326,13 +326,19 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     timeout-minutes: 15
-    runs-on: macos-26
+    runs-on: xcode-27
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' ! -iname '*beta*' | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
       - name: Detect Scope package changes
         id: scope
@@ -424,13 +430,19 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     timeout-minutes: 15
-    runs-on: macos-26
+    runs-on: xcode-27
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' ! -iname '*beta*' | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
       - name: Detect Operate package changes
         id: operate
@@ -586,7 +598,7 @@ jobs:
     name: Brain Core (Desktop)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.gui != 'false' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: .
@@ -596,6 +608,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' ! -iname '*beta*' | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
       - name: Verify Xcode 26 toolchain
         run: |

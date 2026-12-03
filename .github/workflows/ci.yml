@@ -737,7 +737,9 @@ jobs:
           # Latest tag (strip leading 'v'). During release preparation the
           # next version is intentionally ahead of the latest published tag:
           # release/<version> PRs and their resulting main commit validate
-          # against that explicit preparation version instead.
+          # against that explicit preparation version instead. Other PRs into
+          # main carry main's pending source version, so they take the same
+          # pending-version rule as main itself.
           TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null | sed 's/^v//')
           EXPECTED_VERSION="$TAG"
           # First release of the unified Desktop+Brain series (above Desktop
@@ -747,7 +749,7 @@ jobs:
           if [[ "${GITHUB_HEAD_REF:-}" =~ ^release/v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             EXPECTED_VERSION="${BASH_REMATCH[1]}"
             echo "Release preparation branch version: ${EXPECTED_VERSION}"
-          elif [[ "${GITHUB_REF:-}" == "refs/heads/main" ]]; then
+          elif [[ "${GITHUB_REF:-}" == "refs/heads/main" || "${GITHUB_BASE_REF:-}" == "main" ]]; then
             SOURCE_VERSION=$(grep -A80 '^  SymDesk:' project.yml | grep MARKETING_VERSION | head -1 | sed 's/.*"\(.*\)".*/\1/')
             if [[ "$TAG" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ && "$SOURCE_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
               IFS=. read -r tag_major tag_minor tag_patch <<< "$TAG"
@@ -805,10 +807,11 @@ jobs:
   app:
     # Native macOS acceptance remains on main, weekly, and manual suites.
     if: github.event_name != 'pull_request'
-    # Xcode test hosts and iOS simulators stay on the hosted image: the
-    # MacBook runner's LaunchAgent session cannot host the app test runner
-    # and has no iPhone simulator installed.
-    runs-on: macos-26
+    # Xcode test hosts and iOS simulators stay on the hosted xcode-27 image,
+    # the only one with the newest stable Xcode: the MacBook runner's
+    # LaunchAgent session cannot host the app test runner and has no iPhone
+    # simulator installed.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -818,6 +821,11 @@ jobs:
         # Stale worktree registrations survive in the kept checkout.
         run: git worktree prune
 
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' ! -iname '*beta*' | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
       - name: Verify Xcode 26 toolchain
         run: |
@@ -870,8 +878,8 @@ jobs:
     # Native iOS acceptance remains on main, weekly, and manual suites.
     if: github.event_name != 'pull_request'
     name: iOS app
-    # The MacBook runner has no iPhone simulator; keep the hosted image.
-    runs-on: macos-26
+    # The MacBook runner has no iPhone simulator; keep the hosted xcode-27 image.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -881,6 +889,11 @@ jobs:
         # Stale worktree registrations survive in the kept checkout.
         run: git worktree prune
 
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' ! -iname '*beta*' | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
       - name: Verify Xcode 26 toolchain
         run: |

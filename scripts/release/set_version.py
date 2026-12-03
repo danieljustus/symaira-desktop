@@ -85,6 +85,9 @@ LOCKS = (
     "brain/browse/Cargo.lock",
     "brain/fuzz/Cargo.lock",
     "brain/browse/fuzz/Cargo.lock",
+    # Desktop's fuzz workspace pulls Brain's crates in through symdesk-protocol;
+    # the v0.17.0 bump left them at 0.16.1 here.
+    "fuzz/Cargo.lock",
 )
 BRAIN_CRATES_GLOB = "brain/rust/*/Cargo.toml"
 LOCK_PACKAGE = re.compile(r'(\[\[package\]\]\nname = ")([^"]+)("\nversion = ")([^"]+)(")(\n(?:(?!\[\[package\]\])[^\n]*\n?)*)')
@@ -177,7 +180,8 @@ def apply(root: Path, version: str, write: bool) -> dict[str, list[str]]:
 
 def group_of(label: str) -> str:
     # The root Cargo.toml/Cargo.lock sites are the Brain crates' version, not Desktop's.
-    return "brain" if label.startswith(("brain/", "Cargo.toml ::", "Cargo.lock ::")) else "desktop"
+    brain_sites = ("brain/", "Cargo.toml ::", "Cargo.lock ::", "fuzz/Cargo.lock ::")
+    return "brain" if label.startswith(brain_sites) else "desktop"
 
 
 def stale_sites(root: Path, version: str, group: str = "all") -> list[str]:

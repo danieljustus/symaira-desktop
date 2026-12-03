@@ -393,9 +393,88 @@ struct Server {
     capture: Mutex<BTreeMap<String, String>>,
 }
 
+/// Ports already handed to a server of this process. The probe listener is
+/// dropped before the server binds, so two replay threads could get the same
+/// port: one server then fails to bind while its start check connects to the
+/// other thread's server and reports success. That made a whole case read
+/// "Connection refused" once the sibling stopped (main run 46823447536,
+/// `routes POST /api/v1/share`, no `.symdesk/server/` in its vault). A port is
+/// never handed out twice; a run needs a few hundred of ~16k ephemeral ports.
+static HANDED_OUT: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind probe port");
-    listener.local_addr().unwrap().port()
+    loop {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind probe port");
+        let port = listener.local_addr().unwrap().port();
+        if HANDED_OUT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(port)
+        {
+            return port;
+        }
+    }
+}
+
+/// Whether the listener on `127.0.0.1:port` belongs to process `pid`.
+///
+/// A start check that only connects cannot tell this server from whatever
+/// else took the released probe port: a fake provider of another replay
+/// thread, or, under nextest, a listener in another test process.
+/// `HANDED_OUT` only covers the servers of this process. When that happens
+/// the child fails to bind and exits, but the connect has already "succeeded",
+/// and the whole case reads "Connection refused" once the foreign listener
+/// closes (main run 47003887885, `routes GET /api/v1/status`; PR run
+/// 46927108171, `files put limits`). `None` means the platform cannot tell,
+/// and the caller keeps the plain connect check.
+pub fn child_listens(pid: u32, port: u16) -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        // Inodes of LISTEN sockets (state 0A) on the port, then the child's
+        // descriptors that point at one of them.
+        let mut inodes = BTreeSet::new();
+        for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+            let Ok(text) = fs::read_to_string(table) else {
+                continue;
+            };
+            for line in text.lines().skip(1) {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                let (Some(local), Some(state), Some(inode)) =
+                    (fields.get(1), fields.get(3), fields.get(9))
+                else {
+                    continue;
+                };
+                let listens_on_port = local
+                    .rsplit_once(':')
+                    .and_then(|(_, hex)| u16::from_str_radix(hex, 16).ok())
+                    == Some(port);
+                if listens_on_port && *state == "0A" {
+                    inodes.insert(format!("socket:[{inode}]"));
+                }
+            }
+        }
+        let descriptors = fs::read_dir(format!("/proc/{pid}/fd")).ok()?;
+        Some(descriptors.flatten().any(|entry| {
+            fs::read_link(entry.path())
+                .is_ok_and(|target| inodes.contains(&target.to_string_lossy().into_owned()))
+        }))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // lsof ships with macOS; exit 1 with no output means "no such socket".
+        let output = Command::new("/usr/sbin/lsof")
+            .args(["-nP", "-a", "-t", "-sTCP:LISTEN"])
+            .arg(format!("-p{pid}"))
+            .arg(format!("-iTCP:{port}"))
+            .output()
+            .ok()?;
+        Some(!output.stdout.is_empty())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (pid, port);
+        None
+    }
 }
 
 fn describe_exit(code: Option<i32>) -> String {
@@ -464,7 +543,22 @@ fn read_chunked(reader: &mut impl BufRead) -> Vec<u8> {
 }
 
 impl Server {
+    /// A server that exits during start (for example because another process
+    /// bound its probe port first) is retried on a fresh port; every other
+    /// failure is returned unchanged.
     fn start(&mut self) -> Result<(), String> {
+        let mut attempt = 1;
+        loop {
+            match self.start_once() {
+                Err(error) if attempt < 3 && error.starts_with("server exited during start") => {
+                    attempt += 1;
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+
+    fn start_once(&mut self) -> Result<(), String> {
         self.port = free_port();
         let (args, env) = self.serve_command()?;
         let mut command = Command::new(&self.binary);
@@ -489,8 +583,15 @@ impl Server {
             )
             .is_ok()
             {
-                self.child = Some(child);
-                return Ok(());
+                if let Ok(Some(status)) = child.try_wait() {
+                    return Err(format!("server exited during start: {status}"));
+                }
+                // Only this child's own listener counts. A foreign one makes
+                // the child fail to bind and exit, which the retry handles.
+                if child_listens(child.id(), self.port) != Some(false) {
+                    self.child = Some(child);
+                    return Ok(());
+                }
             }
             if let Ok(Some(status)) = child.try_wait() {
                 return Err(format!("server exited during start: {status}"));

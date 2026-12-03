@@ -1,3 +1,6 @@
 self-hosted-runner:
   labels:
     - macbook-symaira
+    # GitHub-hosted image with the newest stable Xcode (macos-15/macos-26 only
+    # carry Xcode 26.x). actionlint 1.7.12 predates this label.
+    - xcode-27

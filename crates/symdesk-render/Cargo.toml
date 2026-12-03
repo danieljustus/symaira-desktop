@@ -24,7 +24,7 @@ png = { version = "=0.18.1", default-features = false }
 tiff = { version = "=0.11.3", default-features = false, features = ["deflate", "lzw", "fax"] }
 fax = { version = "=0.3.0", default-features = false }
 regex.workspace = true
-image-webp = { version = "=0.2.4", default-features = false }
+image-webp = { version = "=0.2.5", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"

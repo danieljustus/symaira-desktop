@@ -1829,9 +1829,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -2682,7 +2682,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-activity"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "chrono",
  "serde",
@@ -2693,7 +2693,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-core"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "chrono",
  "serde",
@@ -2704,7 +2704,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-memory"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2731,7 +2731,7 @@ dependencies = [
 
 [[package]]
 name = "symbrain-policy"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "serde",
  "serde_json",

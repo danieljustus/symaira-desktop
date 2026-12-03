@@ -210,7 +210,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.13"
+          python-version: "3.x"
 
       - name: Determine version
         run: |
@@ -308,7 +308,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.13"
+          python-version: "3.x"
 
       - name: Determine version
         run: |
@@ -608,10 +608,11 @@ jobs:
   release-macos-app:
     name: Signed and notarized Symaira app
     if: startsWith(github.ref, 'refs/tags/v')
-    # Same image as the CI app job: Xcode 26.6 on macOS 26. On macos-15 the
-    # Xcode 26.0 actool crashes compiling the Icon Composer AppIcon.icon
+    # Same image as the CI app job: the xcode-27 runner with the newest stable
+    # Xcode. macos-15/macos-26 only carry Xcode 26.x, and macos-15's Xcode 26.0
+    # actool crashes compiling the Icon Composer AppIcon.icon
     # (AssetCatalogAgent loses CoreMedia symbols), which failed v0.13.0.
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: release
     needs: release
     # Forward the formula writer's ref: GITHUB_ENV is job-local and this app
@@ -627,18 +628,22 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' ! -iname '*beta*' | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
+
       - name: Verify Xcode toolchain
         run: |
           set -euo pipefail
           XCODE_VERSION="$(xcodebuild -version)"
           echo "$XCODE_VERSION"
-          case "$XCODE_VERSION" in
-            Xcode\ 26.*) ;;
-            *)
-              echo "::error::Expected Xcode 26.x, got: $XCODE_VERSION"
-              exit 1
-              ;;
-          esac
+          MAJOR="$(echo "$XCODE_VERSION" | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p')"
+          if [ -z "$MAJOR" ] || [ "$MAJOR" -lt 26 ]; then
+            echo "::error::Expected Xcode 26 or newer, got: $XCODE_VERSION"
+            exit 1
+          fi
 
       - name: Import Developer ID certificate
         env:
@@ -914,10 +919,11 @@ jobs:
 
   release-ios-testflight:
     name: Signed iOS TestFlight build
-    # Same image as the CI app job: Xcode 26.6 on macOS 26. On macos-15 the
-    # Xcode 26.0 actool crashes compiling the Icon Composer AppIcon.icon
+    # Same image as the CI app job: the xcode-27 runner with the newest stable
+    # Xcode. macos-15/macos-26 only carry Xcode 26.x, and macos-15's Xcode 26.0
+    # actool crashes compiling the Icon Composer AppIcon.icon
     # (AssetCatalogAgent loses CoreMedia symbols), which failed v0.13.0.
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: ios-testflight
     # TestFlight has separate Apple-portal and real-device gates. Stable
     # desktop tags must not implicitly opt into that independently gated lane.
@@ -930,18 +936,22 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' ! -iname '*beta*' | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
+
       - name: Verify Xcode toolchain
         run: |
           set -euo pipefail
           XCODE_VERSION="$(xcodebuild -version)"
           echo "$XCODE_VERSION"
-          case "$XCODE_VERSION" in
-            Xcode\ 26.*) ;;
-            *)
-              echo "::error::Expected Xcode 26.x, got: $XCODE_VERSION"
-              exit 1
-              ;;
-          esac
+          MAJOR="$(echo "$XCODE_VERSION" | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p')"
+          if [ -z "$MAJOR" ] || [ "$MAJOR" -lt 26 ]; then
+            echo "::error::Expected Xcode 26 or newer, got: $XCODE_VERSION"
+            exit 1
+          fi
 
       - name: Install xcodegen
         run: brew install xcodegen

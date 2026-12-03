@@ -229,7 +229,7 @@ mod tests {
         let mut stderr = Vec::new();
         let code = run(&[OsString::from("frobnicate")], &mut stdout, &mut stderr);
         assert_eq!(code, Some(exit::USAGE));
-        assert!(stdout.is_empty());
+        assert_eq!(stdout, [] as [u8; 0]);
         assert_eq!(
             String::from_utf8(stderr).expect("utf8"),
             "symbrain guard: unknown command \"frobnicate\"\n\nsymguard — local-first security gateway (absorbed into symbrain)\n\nUsage:\n  symbrain guard <command> [flags]\n\nCommands:\n  version   Print version and build info\n  doctor    Check system health and configuration\n  decide    Read a JSON decision request from stdin, write the decision to stdout\n  grants    List and revoke standing grants\n  scan      Discover MCP servers across supported AI clients\n  help      Show this help message\n\nRun 'symbrain guard <command> --help' for details on a specific command.\n"
@@ -251,7 +251,7 @@ mod tests {
                 String::from_utf8(stdout).expect("utf8"),
                 format!("{GUARD_USAGE}\n")
             );
-            assert!(stderr.is_empty());
+            assert_eq!(stderr, [] as [u8; 0]);
         }
     }
 }

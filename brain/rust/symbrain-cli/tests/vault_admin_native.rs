@@ -49,7 +49,7 @@ struct Expected {
 
 fn unhex(hex: &str) -> Vec<u8> {
     let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
-    assert!(remainder.is_empty());
+    assert_eq!(remainder, [] as [u8; 0]);
     pairs
         .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
@@ -302,5 +302,5 @@ fn vault_validation_stays_native() {
         ),
         2
     );
-    assert!(out.is_empty());
+    assert_eq!(out, [] as [u8; 0]);
 }

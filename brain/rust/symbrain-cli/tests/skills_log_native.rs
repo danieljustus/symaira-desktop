@@ -119,7 +119,7 @@ fn unavailable_log_path_is_reported_natively_with_go_text() {
 
     let output = command(&root, &["skills", "log"]).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         format!(
@@ -251,7 +251,7 @@ fn unreadable_log_is_reported_natively_with_go_text() {
         return;
     }
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         format!(

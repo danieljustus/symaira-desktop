@@ -17,8 +17,7 @@ pub(super) struct Dirs {
 pub(super) fn home_dir() -> PathBuf {
     std::env::var_os("HOME")
         .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_default()
+        .map_or_default(PathBuf::from)
 }
 
 /// `configkit.DefaultPath("symskills")`: only an absolute XDG root applies.

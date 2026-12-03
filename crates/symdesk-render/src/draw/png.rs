@@ -464,8 +464,8 @@ impl Rasterizer {
         if self.floating {
             let mut acc = 0.0f32;
             let mut ma = 0u32;
-            for i in lo..hi {
-                acc += self.buf_f32[i];
+            for (i, cell) in (lo..).zip(&mut self.buf_f32[lo..hi]) {
+                acc += *cell;
                 let mut a = acc;
                 if a < 0.0 {
                     a = -a;
@@ -475,7 +475,7 @@ impl Rasterizer {
                 }
                 ma = (ALMOST_65536 * a) as u32;
                 blend(i, ma);
-                self.buf_f32[i] = 0.0;
+                *cell = 0.0;
             }
             for i in hi..n {
                 if ma == 0 {
@@ -486,8 +486,8 @@ impl Rasterizer {
         } else {
             let mut acc = 0i32;
             let mut ma = 0u32;
-            for i in lo..hi {
-                acc = acc.wrapping_add(self.buf_u32[i] as i32);
+            for (i, cell) in (lo..).zip(&mut self.buf_u32[lo..hi]) {
+                acc = acc.wrapping_add(*cell as i32);
                 let mut a = if acc < 0 { acc.wrapping_neg() } else { acc };
                 a >>= 2 * PHI - 16;
                 if a > 0xffff {
@@ -495,7 +495,7 @@ impl Rasterizer {
                 }
                 ma = a as u32;
                 blend(i, ma);
-                self.buf_u32[i] = 0;
+                *cell = 0;
             }
             for i in hi..n {
                 if ma == 0 {

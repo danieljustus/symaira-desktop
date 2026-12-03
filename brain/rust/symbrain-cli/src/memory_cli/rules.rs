@@ -58,14 +58,11 @@ pub(super) fn run_rules(
             } else {
                 let _ = writeln!(stdout, "ID\tSCOPE\tCREATED\tCONTENT");
                 for rule in &rules {
-                    let created = rule
-                        .created_at
-                        .map(|time| {
-                            time.with_timezone(&chrono::Utc)
-                                .format("%Y-%m-%dT%H:%M:%SZ")
-                                .to_string()
-                        })
-                        .unwrap_or_default();
+                    let created = rule.created_at.map_or_default(|time| {
+                        time.with_timezone(&chrono::Utc)
+                            .format("%Y-%m-%dT%H:%M:%SZ")
+                            .to_string()
+                    });
                     super::read::write_row(
                         stdout,
                         &[

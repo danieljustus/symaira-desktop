@@ -198,7 +198,7 @@ fn library_rejections_and_normal_order_are_stable() {
         skill(&root);
     }
     let (entries, issues) = symbrain_skills::library::list_library(temp.path());
-    assert!(issues.is_empty());
+    assert_eq!(issues, [] as [symbrain_skills::Issue; 0]);
     assert!(entries[0].path.ends_with('a'));
     let root = temp.path().join("a");
     fs::write(

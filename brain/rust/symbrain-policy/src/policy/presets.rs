@@ -199,9 +199,7 @@ pub fn universe_for(alias: &str) -> Option<&'static [&'static str]> {
 /// Returns an empty vector for `skills`, which has no bounded preset universe.
 #[must_use]
 pub fn known_tools(alias: &str) -> Vec<String> {
-    universe_for(alias)
-        .map(|tools| tools.iter().map(|&s| s.to_string()).collect())
-        .unwrap_or_default()
+    universe_for(alias).map_or_default(|tools| tools.iter().map(|&s| s.to_string()).collect())
 }
 
 /// Returns the static preset slice for `alias` and `mode` if recognized.

@@ -328,11 +328,11 @@ mod tests {
     fn missing_database_and_unknown_session() {
         let dir = TestDir::new("opencode-none");
         let missing = dir.path().join("x.db").to_string_lossy().into_owned();
-        assert!(
+        assert_eq!(
             OpenCode::new(&missing)
                 .discover_sessions(crate::sync_state::zero_time())
-                .unwrap()
-                .is_empty()
+                .unwrap(),
+            [] as [crate::importer::SessionRef; 0]
         );
         let path = fixture(&dir);
         let session = SessionRef {

@@ -72,11 +72,11 @@ fn parse_and_read_errors_are_worded_like_go() {
         .unwrap_err();
     assert!(err.starts_with("failed to read file:"), "{err}");
     let null_doc = dir.write("null.json", "null");
-    assert!(
+    assert_eq!(
         ChatGptImporter::new()
             .import_export(&export_ref(&null_doc))
-            .unwrap()
-            .is_empty()
+            .unwrap(),
+        [] as [crate::importer::memorytool::ToolFact; 0]
     );
 }
 
@@ -115,11 +115,11 @@ fn discovery_finds_regular_exports_and_skips_the_rest() {
     let single = ChatGptImporter::new().discover_exports(&paths[0]).unwrap();
     assert_eq!(single.len(), 1);
     let txt = dir.path().join("sub/notes.txt");
-    assert!(
+    assert_eq!(
         ChatGptImporter::new()
             .discover_exports(&txt.to_string_lossy())
-            .unwrap()
-            .is_empty()
+            .unwrap(),
+        [] as [crate::importer::memorytool::ExportRef; 0]
     );
     assert!(
         ChatGptImporter::new()
@@ -178,10 +178,10 @@ fn symlinks_and_special_files_are_never_followed() {
     );
     // A symlinked search root yields nothing.
     let via_link = root.path().join("escaped");
-    assert!(
+    assert_eq!(
         importer
             .discover_exports(&via_link.to_string_lossy())
-            .unwrap()
-            .is_empty()
+            .unwrap(),
+        [] as [crate::importer::memorytool::ExportRef; 0]
     );
 }

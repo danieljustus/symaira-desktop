@@ -38,7 +38,7 @@ mod opencode_history_tests {
                 &crate::Cancellation::default(),
             );
             assert_eq!(h.status, "unavailable", "{mode}");
-            assert!(h.daily.is_empty());
+            assert_eq!(h.daily, [] as [crate::history::HistoryBucket; 0]);
         }
     }
     #[test]

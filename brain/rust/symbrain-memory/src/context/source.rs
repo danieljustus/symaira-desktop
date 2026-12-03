@@ -199,8 +199,7 @@ impl ContextSource for StoreSource<'_> {
                 created_at: hit
                     .memory
                     .created_at
-                    .map(|t| t.with_timezone(&Utc))
-                    .unwrap_or_default(),
+                    .map_or_default(|t| t.with_timezone(&Utc)),
                 score: hit.score,
             })
             .collect())

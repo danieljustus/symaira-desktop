@@ -253,8 +253,7 @@ fn go_reason(error: &std::io::Error) -> String {
             let mut chars = base.chars();
             chars
                 .next()
-                .map(|first| first.to_lowercase().collect::<String>() + chars.as_str())
-                .unwrap_or_default()
+                .map_or_default(|first| first.to_lowercase().collect::<String>() + chars.as_str())
         }
     }
 }
@@ -267,8 +266,7 @@ fn jwt_secret(cfg: &config::Config) -> Result<Vec<u8>, String> {
         .map_err(|error| format!("JWT secret symvault:// resolution failed: {error}"))?;
     if secret.is_empty() {
         secret = std::env::var_os("JWT_SECRET_KEY")
-            .map(|value| flags::go_string(&flags::bytes(&value)))
-            .unwrap_or_default();
+            .map_or_default(|value| flags::go_string(&flags::bytes(&value)));
     }
     let path = secret_path(cfg);
     if secret.is_empty()

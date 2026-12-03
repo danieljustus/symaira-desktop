@@ -73,7 +73,7 @@ fn user_targets_table_matches_go_bytes_for_empty_sandbox() {
     }
     let output = run(&root, &["skills", "targets"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(output.stdout, expected.as_bytes());
 }
 
@@ -82,7 +82,7 @@ fn user_targets_json_is_compact_and_has_go_schema() {
     let root = TempDir::new().unwrap();
     let output = run(&root, &["skills", "targets", "--json"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(output.stdout.last(), Some(&b'\n'));
     assert!(
         !output.stdout[..output.stdout.len() - 1].contains(&b'\n'),
@@ -119,7 +119,7 @@ fn managed_and_unmanaged_skill_roots_are_classified_natively() {
 
     let output = run(&root, &["skills", "targets", "--json"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let row = opencode_row(&output);
     assert_eq!(row["skill_root_exists"], true);
     assert_eq!(row["skill_root_readable"], true);
@@ -225,7 +225,7 @@ fn scope_flag_is_native_and_symskills_config_is_ignored() {
         configured.stderr
     );
     assert_eq!(configured.stdout, default_table);
-    assert!(configured.stderr.is_empty());
+    assert_eq!(configured.stderr, [] as [u8; 0]);
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn config_file_targets_variant_is_ignored_like_go() {
     let output = run(&root, &["skills", "targets"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     assert_eq!(output.stdout, default_output.stdout);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert!(!String::from_utf8_lossy(&output.stdout).contains("custom"));
 }
 

@@ -269,6 +269,6 @@ fn deeply_nested_json_documents_are_edited_and_marshalled_without_overflow() {
         objects.push(b'1');
         objects.extend(std::iter::repeat_n(b'}', depth + 1));
         let document = parse(harness, &objects).unwrap();
-        assert!(!document.marshal().unwrap().is_empty());
+        assert_ne!(document.marshal().unwrap(), [] as [u8; 0]);
     });
 }

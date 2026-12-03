@@ -107,7 +107,7 @@ fn child(mode: &str) {
         "sql-error" => {
             let h = p.history.as_ref().unwrap();
             assert_eq!(h.status, "unavailable");
-            assert!(h.daily.is_empty());
+            assert_eq!(h.daily, [] as [symbrain_usage::HistoryBucket; 0]);
         }
         _ => {
             let h = p.history.as_ref().unwrap();

@@ -37,7 +37,7 @@ enabled = true
     assert_eq!(p.server(SERVER_MEMORY).mode, MEMORY_MODE_READ_WRITE);
     assert!(p.server(SERVER_SKILLS).enabled);
     assert!(p.audit.enabled);
-    assert!(p.warnings.is_empty());
+    assert_eq!(p.warnings, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -262,7 +262,7 @@ servers = { vault = { enabled = true, mode = "full" }, memory = { enabled = true
     assert!(p.server(SERVER_MEMORY).enabled);
     assert_eq!(p.server(SERVER_MEMORY).mode, MEMORY_MODE_READ_WRITE);
     assert!(p.server(SERVER_SKILLS).enabled);
-    assert!(p.warnings.is_empty());
+    assert_eq!(p.warnings, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -289,7 +289,7 @@ args = ["test"]
     let echo = p.server("echo");
     assert_eq!(echo.command, "/bin/echo");
     assert_eq!(echo.args, vec!["test"]);
-    assert!(p.warnings.is_empty());
+    assert_eq!(p.warnings, [] as [std::string::String; 0]);
 }
 
 #[test]

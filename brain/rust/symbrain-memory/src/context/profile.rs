@@ -54,8 +54,7 @@ fn language_of(text: &str) -> String {
     ]
     .iter()
     .find(|l| lower.contains(**l))
-    .map(|l| (*l).to_owned())
-    .unwrap_or_default()
+    .map_or_default(|l| (*l).to_owned())
 }
 
 fn timezone_of(text: &str) -> String {
@@ -69,8 +68,7 @@ fn timezone_of(text: &str) -> String {
     ]
     .iter()
     .find(|z| text.contains(**z))
-    .map(|z| (*z).to_owned())
-    .unwrap_or_default()
+    .map_or_default(|z| (*z).to_owned())
 }
 
 /// Builds the profile from stored preferences; a failing search leaves the

@@ -173,7 +173,7 @@ fn unix_raw_non_utf8_key_and_value_no_collision_with_ufffd() {
         &mut stderr,
     );
     assert_eq!(code, crate::exit::OK);
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
 
     // Set raw 0x80 key
     let code = run_config_set_with_path(

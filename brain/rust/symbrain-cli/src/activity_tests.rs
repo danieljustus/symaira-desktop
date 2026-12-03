@@ -38,7 +38,7 @@ fn invalid_get_and_status_budgets_match_usage_before_opening_database() {
                 run_status(&argv, &mut stdout, &mut stderr, OutputFormat::Table)
             };
             assert_eq!(code, exit::USAGE);
-            assert!(stdout.is_empty());
+            assert_eq!(stdout, [] as [u8; 0]);
             assert_eq!(stderr, expected.as_bytes());
         }
     }

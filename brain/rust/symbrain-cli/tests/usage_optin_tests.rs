@@ -68,7 +68,7 @@ fn opt_in_backends_validate_before_discovery() {
         }
         let result = run(&format!("{id},unknown"), true);
         assert_eq!(result.status.code(), Some(2));
-        assert!(result.stdout.is_empty());
+        assert_eq!(result.stdout, [] as [u8; 0]);
     }
     let result = run("ollama,grok,devin,zai,zai", false);
     assert!(result.status.success());

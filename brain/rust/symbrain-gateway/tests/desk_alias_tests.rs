@@ -202,7 +202,10 @@ fn enabling_desk_without_an_allowlist_exposes_no_desk_tool() {
     }
     let reply = call(&harness.gateway, "desk_status");
     assert!(reply.to_string().contains("Unknown tool"), "{reply}");
-    assert!(harness.backends["desk"].calls().is_empty());
+    assert_eq!(
+        harness.backends["desk"].calls(),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -254,7 +257,10 @@ tools_allow = ["desk_related"]
     assert!(!names.contains(&"desk_related".to_string()), "{names:?}");
     let reply = call(&harness.gateway, "desk_related");
     assert!(reply.to_string().contains("Unknown tool"), "{reply}");
-    assert!(harness.backends["desk"].calls().is_empty());
+    assert_eq!(
+        harness.backends["desk"].calls(),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

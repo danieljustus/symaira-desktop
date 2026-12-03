@@ -246,8 +246,7 @@ fn base_hashes(options: &PullOptions) -> BTreeMap<String, String> {
     )
     .ok()
     .flatten()
-    .map(|manifest| install::manifest_hashes(&manifest))
-    .unwrap_or_default()
+    .map_or_default(|manifest| install::manifest_hashes(&manifest))
 }
 
 /// Paths a harness edit may be pulled from (harness-changed or converged).

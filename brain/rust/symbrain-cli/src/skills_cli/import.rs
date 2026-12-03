@@ -68,7 +68,7 @@ pub(super) fn run(
         .as_ref()
         .err()
         .map_or_else(String::new, |e| e.0.clone());
-    let name = result.as_ref().map(|r| r.name.clone()).unwrap_or_default();
+    let name = result.as_ref().map_or_default(|r| r.name.clone());
     ops::record(&env, "import", &name, "", &library, &error);
     let imported = match result {
         Ok(imported) => imported,

@@ -175,7 +175,10 @@ fn harness_coupling_respects_disabled_targets_and_quoted_text() {
     let hermes_only = "[targets.opencode]\nenabled = false\n[targets.claude]\nenabled = false\n[targets.codex]\nenabled = false\n";
     let body = "Ask claude or hermes for help.\n";
     // #1057: one enabled target (hermes, unlisted = enabled) renders nothing elsewhere.
-    assert!(coupling_lines(hermes_only, body).is_empty());
+    assert_eq!(
+        coupling_lines(hermes_only, body),
+        [] as [std::string::String; 0]
+    );
 
     let two = "[targets.opencode]\nenabled = false\n[targets.claude]\nenabled = false\n";
     let warnings = coupling_lines(two, "Use codex here.\nAsk claude.\n");

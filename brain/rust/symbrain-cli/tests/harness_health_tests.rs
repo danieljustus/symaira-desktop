@@ -281,7 +281,7 @@ fn protocol_mismatch_is_redacted_without_fallback() {
         .output()
         .unwrap();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["health_schema_version"], 1);
     assert_eq!(report["servers"][0]["healthy"], false);
@@ -310,7 +310,7 @@ fn multiple_missing_stdio_probes_are_reported_natively() {
         .output()
         .unwrap();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let servers = report["servers"].as_array().unwrap();
     assert_eq!(servers.len(), 2);

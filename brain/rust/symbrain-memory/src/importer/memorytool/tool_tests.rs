@@ -110,10 +110,9 @@ fn discovery_walks_json_files_and_honors_default_roots() {
         (1, "mem0", "json")
     );
     let md = home.path().join(".mem0/readme.md");
-    assert!(
-        mem0.discover_exports(&md.to_string_lossy())
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        mem0.discover_exports(&md.to_string_lossy()).unwrap(),
+        [] as [crate::importer::memorytool::ExportRef; 0]
     );
     assert!(mem0.discover_exports("/nonexistent/path").is_err());
     let open = OpenMemoryImporter::with_home(home.path().to_path_buf(), fixed_now);
@@ -164,7 +163,15 @@ fn smart_import_redacts_dedups_and_honors_dry_run() {
 
     let dry = smart.import_facts(&facts, true).unwrap();
     assert_eq!((dry.created, dry.skipped, dry.merged), (2, 0, 0));
-    assert!(rows(&store).is_empty());
+    assert_eq!(
+        rows(&store),
+        [] as [(
+            std::string::String,
+            std::string::String,
+            std::string::String,
+            std::string::String
+        ); 0]
+    );
 
     let first = smart.import_facts(&facts, false).unwrap();
     assert_eq!((first.created, first.skipped), (2, 0));
@@ -214,5 +221,5 @@ fn adapter_exposes_exports_as_confidential_sessions() {
     assert_eq!(facts[0].session_id, sessions[0].session_id);
     assert_eq!(facts[0].metadata["mem0_id"], "1");
     assert_eq!(facts[0].metadata["user_id"], "u");
-    assert!(facts[0].evidence.is_empty());
+    assert_eq!(facts[0].evidence, [] as [crate::evidence::Extraction; 0]);
 }

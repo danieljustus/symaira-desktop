@@ -15,7 +15,7 @@ fn defaults_to_home_dot_hermes_without_profiles() {
     let found = locations_from(None, Some(os(home.path()))).unwrap();
     assert_eq!(found.root, home.path().join(".hermes"));
     assert_eq!(found.global, home.path().join(".hermes/config.yaml"));
-    assert!(found.profiles.is_empty());
+    assert_eq!(found.profiles, [] as [symbrain_harness::HermesProfile; 0]);
 }
 
 #[test]

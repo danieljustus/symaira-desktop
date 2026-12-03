@@ -132,7 +132,7 @@ fn enabled_and_disabled_catalog_retain_full_go_order_and_exposure() {
                 assert_eq!(names, symbrain_mcp::SKILLS_TOOL_NAMES);
                 assert_eq!(replies[1]["result"]["isError"], false);
             } else {
-                assert!(names.is_empty());
+                assert_eq!(names, [] as [&str; 0]);
                 assert_eq!(replies[1]["error"]["code"], -32601);
             }
         }

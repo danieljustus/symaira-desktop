@@ -186,7 +186,15 @@ fn dry_run_stores_nothing() {
         (result.sessions, result.facts, result.dry_run),
         (1, 2, true)
     );
-    assert!(rows(&store).is_empty());
+    assert_eq!(
+        rows(&store),
+        [] as [(
+            std::string::String,
+            std::string::String,
+            std::string::String,
+            std::string::String
+        ); 0]
+    );
     assert_eq!(store.import_count("tool-c").unwrap(), 0);
     assert_eq!(fake.cursor.get(), None);
 }

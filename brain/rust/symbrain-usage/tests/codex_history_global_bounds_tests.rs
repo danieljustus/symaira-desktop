@@ -26,7 +26,7 @@ fn codex_history_global_bounds() {
             &Cancellation::default(),
         );
         assert_eq!(h.status, "unavailable", "{mode}");
-        assert!(h.daily.is_empty());
-        assert!(h.periods.is_empty());
+        assert_eq!(h.daily, [] as [symbrain_usage::HistoryBucket; 0]);
+        assert_eq!(h.periods, [] as [symbrain_usage::HistoryBucket; 0]);
     }
 }

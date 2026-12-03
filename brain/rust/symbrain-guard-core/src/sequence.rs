@@ -578,7 +578,10 @@ mod tests {
         let event = attempt("read_file", serde_json::json!("a"));
         assert_eq!(detector.evaluate(&event).decision, Decision::Allow);
         assert_eq!(detector.evaluate(&event).reason, "sequence: disabled");
-        assert!(detector.ledger().summarize().is_empty());
+        assert_eq!(
+            detector.ledger().summarize(),
+            [] as [crate::sequence::LedgerEntry; 0]
+        );
     }
 
     #[test]

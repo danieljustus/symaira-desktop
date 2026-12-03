@@ -271,7 +271,7 @@ impl Env {
             customised: has_custom_sources(project.as_deref()),
             // Go's `filepath.Join` cleans every derived path lexically, so the
             // home is cleaned once instead of at each join.
-            home_dir: go_home().map(|home| clean(&home)).unwrap_or_default(),
+            home_dir: go_home().map_or_default(|home| clean(&home)),
             project_dir: project.unwrap_or_default(),
             log_path: log_path(),
             config_path: config_path(),

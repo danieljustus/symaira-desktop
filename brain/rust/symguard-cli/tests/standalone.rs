@@ -78,7 +78,7 @@ fn standalone_routes_and_handshake_do_not_require_brain_or_go() {
     assert_eq!(version["schema_version"], 1);
     let unknown = run(&root, &["proxy"], b"");
     assert_eq!(unknown.status.code(), Some(2));
-    assert!(unknown.stdout.is_empty());
+    assert_eq!(unknown.stdout, [] as [u8; 0]);
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn wrongly_typed_doctor_config_is_a_native_parse_error() {
         "{stdout}"
     );
     assert!(stdout.contains("  policy           not loaded (config error)\n"));
-    assert!(result.stderr.is_empty());
+    assert_eq!(result.stderr, [] as [u8; 0]);
     assert!(!root.path().join("data").exists());
 }
 

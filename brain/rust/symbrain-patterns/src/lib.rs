@@ -183,9 +183,15 @@ mod tests {
     #[test]
     fn single_steps_and_wrong_order_do_not_promote() {
         let one = [step("vault", "health")];
-        assert!(promote(&[episode("p", &one, 1), episode("p", &one, 2)], 2).is_empty());
+        assert_eq!(
+            promote(&[episode("p", &one, 1), episode("p", &one, 2)], 2),
+            [] as [Pattern; 0]
+        );
         let a = [step("a", "one"), step("b", "two")];
         let b = [step("b", "two"), step("a", "one")];
-        assert!(promote(&[episode("p", &a, 1), episode("p", &b, 2)], 2).is_empty());
+        assert_eq!(
+            promote(&[episode("p", &a, 1), episode("p", &b, 2)], 2),
+            [] as [Pattern; 0]
+        );
     }
 }

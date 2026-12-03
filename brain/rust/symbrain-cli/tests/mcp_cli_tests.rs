@@ -233,7 +233,7 @@ fn native_mcp_audit_creates_redacted_jsonl_without_stdout_pollution() {
         "unexpected stderr: {:?}",
         output.stderr
     );
-    assert!(!output.stdout.is_empty());
+    assert_ne!(output.stdout, [] as [u8; 0]);
 
     let audit_path = root
         .path()
@@ -265,8 +265,8 @@ fn mcp_profile_flag_loads_xdg_profile_directory() {
     .unwrap();
     let output = run_with_input(&root, &["mcp", "--profile", "named"], b"");
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
+    assert_eq!(output.stderr, [] as [u8; 0]);
 }
 
 #[test]
@@ -305,7 +305,7 @@ fn mcp_profile_errors_and_unknown_flags_do_not_fallback() {
             "args={args:?}, stderr={:?}",
             output.stderr
         );
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         assert!(
             !String::from_utf8_lossy(&output.stderr).contains("not ported yet and no Go fallback")
         );

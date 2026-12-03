@@ -162,7 +162,7 @@ enabled = true
 mode = "full"
 "#;
     let p3 = parse("usage-mode", toml_mode).unwrap();
-    assert!(p3.server(SERVER_USAGE).mode.is_empty());
+    assert_eq!(p3.server(SERVER_USAGE).mode, "");
     assert!(
         p3.warnings
             .iter()

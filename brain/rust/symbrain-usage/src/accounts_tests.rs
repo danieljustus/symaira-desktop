@@ -40,30 +40,48 @@ fn labels_are_stable_non_secret_and_case_insensitive() {
 
 #[test]
 fn zero_accounts_emit_nothing() {
-    assert!(claude_accounts(&ClaudeScan::default()).is_empty());
-    assert!(codex_accounts(&CodexScan::default()).is_empty());
+    assert_eq!(
+        claude_accounts(&ClaudeScan::default()),
+        [] as [crate::accounts::AccountRef; 0]
+    );
+    assert_eq!(
+        codex_accounts(&CodexScan::default()),
+        [] as [crate::accounts::AccountRef; 0]
+    );
     // Desktop login alone, no credential in use: still nothing to attribute.
     let desktop_only = ClaudeScan {
         desktop_account_id: Some(UUID_B.into()),
         ..ClaudeScan::default()
     };
-    assert!(claude_accounts(&desktop_only).is_empty());
+    assert_eq!(
+        claude_accounts(&desktop_only),
+        [] as [crate::accounts::AccountRef; 0]
+    );
 }
 
 #[test]
 fn one_account_keeps_the_frozen_report_shape() {
-    assert!(claude_accounts(&keychain_scan()).is_empty());
+    assert_eq!(
+        claude_accounts(&keychain_scan()),
+        [] as [crate::accounts::AccountRef; 0]
+    );
     let file = ClaudeScan {
         oauth_source: Some("file".into()),
         cli_account_id: Some(UUID_A.into()),
         ..ClaudeScan::default()
     };
-    assert!(claude_accounts(&file).is_empty());
+    assert_eq!(
+        claude_accounts(&file),
+        [] as [crate::accounts::AccountRef; 0]
+    );
     let codex = CodexScan {
         token_source: Some("file".into()),
         file_account_id: Some(UUID_A.into()),
     };
-    assert!(codex_accounts(&codex).is_empty());
+    assert_eq!(
+        codex_accounts(&codex),
+        [] as [crate::accounts::AccountRef; 0]
+    );
 }
 
 #[test]
@@ -98,7 +116,10 @@ fn many_claude_logins_name_the_account_in_use_and_never_merge() {
 fn desktop_login_equal_to_the_cli_login_is_one_account() {
     let mut scan = keychain_scan();
     scan.desktop_account_id = Some(UUID_A.into());
-    assert!(claude_accounts(&scan).is_empty());
+    assert_eq!(
+        claude_accounts(&scan),
+        [] as [crate::accounts::AccountRef; 0]
+    );
 }
 
 #[test]
@@ -155,5 +176,8 @@ fn codex_env_token_beside_a_file_login_is_unattributed() {
         token_source: Some("env".into()),
         file_account_id: None,
     };
-    assert!(codex_accounts(&lone).is_empty());
+    assert_eq!(
+        codex_accounts(&lone),
+        [] as [crate::accounts::AccountRef; 0]
+    );
 }

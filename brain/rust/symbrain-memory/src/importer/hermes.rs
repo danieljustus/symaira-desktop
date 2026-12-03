@@ -298,20 +298,16 @@ mod tests {
     fn absent_or_empty_databases() {
         let dir = TestDir::new("hermes-none");
         let missing = dir.path().join("none.db").to_string_lossy().into_owned();
-        assert!(
-            Hermes::new(&missing)
-                .discover_sessions(at(1))
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            Hermes::new(&missing).discover_sessions(at(1)).unwrap(),
+            [] as [crate::importer::SessionRef; 0]
         );
         let empty = dir.path().join("empty.db");
         Connection::open(&empty).unwrap();
         let empty = empty.to_string_lossy().into_owned();
-        assert!(
-            Hermes::new(&empty)
-                .discover_sessions(at(1))
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            Hermes::new(&empty).discover_sessions(at(1)).unwrap(),
+            [] as [crate::importer::SessionRef; 0]
         );
         let session = SessionRef {
             path: empty,

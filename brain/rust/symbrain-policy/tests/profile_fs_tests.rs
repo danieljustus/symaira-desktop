@@ -70,7 +70,7 @@ fn list_names_sorted_and_ignores_non_toml() {
 
     // Empty initially
     let empty = list_names_in(&profiles_dir).unwrap();
-    assert!(empty.is_empty());
+    assert_eq!(empty, [] as [std::string::String; 0]);
 
     // Create files
     fs::write(profiles_dir.join("zeta.toml"), "[profile]\nname=\"zeta\"\n").unwrap();

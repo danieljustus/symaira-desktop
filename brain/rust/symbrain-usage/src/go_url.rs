@@ -53,10 +53,7 @@ fn should_escape(byte: u8, mode: Mode) -> bool {
         }
         _ => {}
     }
-    if mode == Mode::Fragment && matches!(byte, b'!' | b'(' | b')' | b'*') {
-        return false;
-    }
-    true
+    !(mode == Mode::Fragment && matches!(byte, b'!' | b'(' | b')' | b'*'))
 }
 
 fn escape(text: &str, mode: Mode) -> String {

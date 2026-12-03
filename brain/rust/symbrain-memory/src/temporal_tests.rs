@@ -7,8 +7,7 @@ fn now() -> DateTime<Utc> {
 }
 
 fn day(w: Option<DateTime<Utc>>) -> String {
-    w.map(|t| t.format("%Y-%m-%d").to_string())
-        .unwrap_or_default()
+    w.map_or_default(|t| t.format("%Y-%m-%d").to_string())
 }
 
 type Case = (&'static str, &'static str, &'static str, &'static str);

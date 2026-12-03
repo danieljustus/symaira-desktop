@@ -168,7 +168,7 @@ fn config_files_and_symskills_variables_cannot_change_the_report() {
         .output()
         .unwrap();
     assert_eq!(configured.stdout, plain.stdout);
-    assert!(configured.stderr.is_empty());
+    assert_eq!(configured.stderr, [] as [u8; 0]);
 }
 
 #[test]
@@ -314,7 +314,7 @@ mod posix {
     fn stderr(root: &TempDir) -> String {
         let output = run(root, &["skills", "log"]);
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         String::from_utf8(output.stderr).unwrap()
     }
 

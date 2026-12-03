@@ -20,7 +20,7 @@ fn setup_json_preserves_raw_bytes_and_escapes_ordinary_fields_once() {
         finish(&report, true, "symbrain setup", &mut stdout, &mut stderr),
         1
     );
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
     let text = String::from_utf8(stdout).unwrap();
     assert!(text.ends_with('\n'));
     assert!(!text.contains(['<', '>', '&', '\u{2028}', '\u{2029}']));

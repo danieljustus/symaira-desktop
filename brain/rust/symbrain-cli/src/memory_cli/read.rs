@@ -61,14 +61,11 @@ pub(super) fn run_list(
             } else {
                 let _ = writeln!(stdout, "ID\tSCOPE\tCREATED\tCONTENT");
                 for row in &rows {
-                    let created = row
-                        .created_at
-                        .map(|time| {
-                            time.with_timezone(&chrono::Utc)
-                                .format("%Y-%m-%dT%H:%M:%SZ")
-                                .to_string()
-                        })
-                        .unwrap_or_default();
+                    let created = row.created_at.map_or_default(|time| {
+                        time.with_timezone(&chrono::Utc)
+                            .format("%Y-%m-%dT%H:%M:%SZ")
+                            .to_string()
+                    });
                     write_row(
                         stdout,
                         &[&row.id, &row.scope, &created, &table_content(&row.content)],

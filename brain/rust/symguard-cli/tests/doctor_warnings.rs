@@ -39,7 +39,7 @@ fn assert_child_role(role: &str) {
             &stdout,
             b"toml: a known field has an unsupported type"
         ));
-        assert!(stderr.is_empty());
+        assert_eq!(stderr, [] as [u8; 0]);
     } else {
         assert_eq!(
             outcome,

@@ -110,7 +110,7 @@ fn check_sync_boolean_flags() {
         args.extend(flags);
         let output = run(&root, &args, false);
         assert!(output.status.success(), "{args:?}: {:?}", output.stderr);
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, [] as [u8; 0]);
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(report["dry_run"], expected, "{args:?}");
         assert_eq!(report["results"], serde_json::json!([]));
@@ -137,7 +137,7 @@ fn check_rejected_markers_override_fallback() {
             configured,
         );
         assert!(output.status.success(), "{:?}", output.stderr);
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, [] as [u8; 0]);
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert!(report["installs"].as_array().unwrap().iter().any(|row| {
             row["name"] == "z-unsafe"
@@ -245,7 +245,7 @@ fn check_raw_argument_values() {
         }
         let output = run_os(&root, &args, false);
         assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         assert!(
             String::from_utf8_lossy(&output.stderr).contains(expected),
             "{:?}",
@@ -286,7 +286,7 @@ fn check_raw_target_whitespace() {
             }
             let output = run_os(&root, &args, false);
             assert_eq!(output.status.code(), Some(2));
-            assert!(output.stdout.is_empty());
+            assert_eq!(output.stdout, [] as [u8; 0]);
             assert_eq!(
                 output.stderr,
                 b"symbrain skills sync: unknown target \"bad\\xff\" (known: claude, opencode, codex, antigravity, hermes, openclaw)\n",
@@ -322,7 +322,7 @@ fn check_special_markers() {
             false,
         );
         assert!(output.status.success(), "{kind}: {:?}", output.stderr);
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, [] as [u8; 0]);
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         let error = report["installs"][0]["error"].as_str().unwrap();
         assert!(

@@ -1569,12 +1569,8 @@ async fn stream_ollama(
         }
         pending.extend_from_slice(remaining);
     }
-    if !pending.is_empty()
-        && !send_ollama_generate_line(sender, &pending, answer_capture, ask_events).await?
-    {
-        return Ok(false);
-    }
-    Ok(true)
+    Ok(!(!pending.is_empty()
+        && !send_ollama_generate_line(sender, &pending, answer_capture, ask_events).await?))
 }
 
 fn ollama_line_too_long() -> String {
@@ -2018,7 +2014,8 @@ async fn handle_ai_ask(
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, &error);
         }
     }
-    for (event_type, text, tool_name, status) in [("tool", None, Some("llm"), Some("running"))] {
+    {
+        let (event_type, text, tool_name, status) = ("tool", None, Some("llm"), Some("running"));
         if let Err(error) = push_ai_ask_event(
             &mut events,
             AiAskEvent {

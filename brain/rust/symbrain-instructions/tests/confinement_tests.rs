@@ -50,7 +50,7 @@ fn missing_source_parent_is_not_reopened_after_a_late_symlink() {
     let source = Source::from_paths(missing, None);
     std::fs::write(outside.path().join("instructions.md"), b"outside").expect("outside source");
     std::os::unix::fs::symlink(outside.path(), temp.path().join("late")).expect("late symlink");
-    assert!(source.content().expect("missing source").is_empty());
+    assert_eq!(source.content().expect("missing source"), [] as [u8; 0]);
 }
 
 #[test]

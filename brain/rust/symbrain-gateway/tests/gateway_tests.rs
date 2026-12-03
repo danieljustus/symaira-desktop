@@ -112,16 +112,24 @@ impl Drop for TestTempDir {
 fn rust_fake_mcp() -> PathBuf {
     let name = format!("symbrain-fakemcp{}", std::env::consts::EXE_SUFFIX);
     let executable = std::env::current_exe().expect("test executable path");
+    // The test executable sits in `<target>/<profile>/deps/` with the classic
+    // layout and in `<target>/<profile>/build/<pkg>/<hash>/deps/` with Cargo's
+    // build-dir layout (default since Rust 1.100), so locate the target root by
+    // its `CACHEDIR.TAG` instead of counting parents. Final binaries stay in
+    // `<target>/<profile>/` with both layouts.
+    let target_dir = executable
+        .ancestors()
+        .find(|dir| dir.join("CACHEDIR.TAG").is_file())
+        .expect("cargo target directory (CACHEDIR.TAG)");
     let profile_dir = executable
-        .parent()
-        .and_then(Path::parent)
+        .ancestors()
+        .find(|dir| dir.parent() == Some(target_dir))
         .expect("cargo profile directory")
         .to_path_buf();
     let candidate = profile_dir.join(&name);
     if candidate.is_file() {
         return candidate;
     }
-    let target_dir = profile_dir.parent().expect("cargo target directory");
     let mut command = Command::new(option_env!("CARGO").unwrap_or("cargo"));
     command
         .args([

@@ -117,7 +117,7 @@ mod tests {
         assert!(parsed.fix);
         assert!(!parsed.allow_unsigned);
         assert!(!parsed.json);
-        assert!(stderr.is_empty());
+        assert_eq!(stderr, [] as [u8; 0]);
     }
 
     #[test]

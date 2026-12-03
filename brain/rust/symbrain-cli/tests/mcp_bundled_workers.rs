@@ -204,7 +204,7 @@ fn alias_not_enabled_never_starts_the_worker(worker: &Worker) {
     let output = setup.run(&profile);
 
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert!(!tool_names(&output).contains(&worker.tool.to_string()));
     assert!(
         setup.invocations(worker).is_empty(),
@@ -225,7 +225,10 @@ fn alias_not_enabled_never_starts_the_worker(worker: &Worker) {
     let output = setup.run(&explicitly_off);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
     assert!(!tool_names(&output).contains(&worker.tool.to_string()));
-    assert!(setup.invocations(worker).is_empty());
+    assert_eq!(
+        setup.invocations(worker),
+        [] as [std::vec::Vec<std::string::String>; 0]
+    );
 }
 
 fn missing_worker_degrades_with_one_diagnostic(worker: &Worker) {

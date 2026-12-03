@@ -131,11 +131,11 @@ fn listing_hides_expired_and_superseded_rows() {
     );
     // Past the 48h TTL everything is hidden.
     let later = base() + Duration::days(5);
-    assert!(
+    assert_eq!(
         store
             .list_activity_segments(start, end, later, false)
-            .unwrap()
-            .is_empty()
+            .unwrap(),
+        [] as [crate::activity_store::ActivitySegment; 0]
     );
     let rollup = store
         .rollup_activity_6h("laptop", base(), options, now())

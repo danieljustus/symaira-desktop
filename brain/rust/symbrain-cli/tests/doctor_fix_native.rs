@@ -31,7 +31,7 @@ fn missing_managed_home_fails_before_config_probes_or_publication() {
         }
         let output = command.output().unwrap();
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         assert_eq!(
             output.stderr,
             format!("symbrain doctor --fix: managed: cannot determine home directory: {label} is not defined\n").as_bytes()

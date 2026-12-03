@@ -889,7 +889,7 @@ mod tests {
         assert_eq!(parsed.project, OsString::from("/tmp/project"));
         assert!(parsed.dry_run);
         assert!(parsed.keep_superseded);
-        assert!(stderr.is_empty());
+        assert_eq!(stderr, [] as [u8; 0]);
     }
 
     #[test]

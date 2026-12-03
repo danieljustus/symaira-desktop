@@ -112,7 +112,10 @@ fn cache_only_reference_edits_remain_visible_with_an_unchanged_copy() {
     );
     let clean = fixture.row();
     assert_eq!(clean.render_status, Some(RenderStatus::InSync));
-    assert!(clean.render_drift.is_empty());
+    assert_eq!(
+        clean.render_drift,
+        [] as [symbrain_skills::install::RenderDrift; 0]
+    );
     fs::write(
         fixture.cached.join("references/lesson.md"),
         "Edited only in render\n",
@@ -148,10 +151,10 @@ fn added_and_removed_render_paths_are_reported_in_order() {
             .collect::<Vec<_>>(),
         ["extra.md", "references/lesson.md"]
     );
-    assert!(row.render_drift[0].library_hash.is_empty());
-    assert!(!row.render_drift[0].render_hash.is_empty());
-    assert!(!row.render_drift[1].library_hash.is_empty());
-    assert!(row.render_drift[1].render_hash.is_empty());
+    assert_eq!(row.render_drift[0].library_hash, "");
+    assert_ne!(row.render_drift[0].render_hash, "");
+    assert_ne!(row.render_drift[1].library_hash, "");
+    assert_eq!(row.render_drift[1].render_hash, "");
 }
 
 #[test]
@@ -227,7 +230,10 @@ fn cache_root_and_nested_links_do_not_expand_read_authority() {
         assert_eq!(row.status, StatusKind::InSync);
         assert_eq!(row.render_status, Some(RenderStatus::Unreadable));
         assert!(row.render_error.is_some());
-        assert!(row.render_drift.is_empty());
+        assert_eq!(
+            row.render_drift,
+            [] as [symbrain_skills::install::RenderDrift; 0]
+        );
         assert!(
             !serde_json::to_string(&row)
                 .unwrap()

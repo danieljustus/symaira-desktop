@@ -42,7 +42,10 @@ fn delta_packs_follow_growth_and_spacing() {
     // Shrinking never snapshots; unknown sessions have an empty chain.
     *clock.borrow_mut() = t0() + Duration::seconds(200);
     assert!(assembler.assemble("", "tiny", "s").unwrap().delta.is_none());
-    assert!(assembler.snapshots("other").is_empty());
+    assert_eq!(
+        assembler.snapshots("other"),
+        [] as [crate::context::delta::ContentHashSnapshot; 0]
+    );
 }
 
 #[test]
@@ -89,7 +92,10 @@ fn store_source_round_trips_summary_working_keyword_and_vector() {
         keyword.iter().any(|r| r.content.contains("pantry")),
         "{keyword:?}"
     );
-    assert!(source.keyword_search("the a of", 5).unwrap().is_empty());
+    assert_eq!(
+        source.keyword_search("the a of", 5).unwrap(),
+        [] as [crate::context::Recalled; 0]
+    );
 
     let (vector, space, _) = hash_embed("espresso beans are stored in the pantry");
     let near = source.vector_search(&vector, &space, 3).unwrap();
@@ -118,7 +124,7 @@ fn store_source_round_trips_summary_working_keyword_and_vector() {
             "s2",
         )
         .unwrap();
-    assert!(!produced.is_empty());
+    assert_ne!(produced, "");
     assert_eq!(source.session_summary("s2").unwrap(), produced);
     assert_eq!(assembler.produce_session_summary("", "s3").unwrap(), "");
 }

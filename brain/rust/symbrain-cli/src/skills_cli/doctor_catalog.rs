@@ -196,7 +196,7 @@ mod tests {
             let (rest, opts) = extract(&args(input), &mut stderr).unwrap();
             assert_eq!(rest, args(want_rest), "{input:?}");
             assert_eq!(opts, want, "{input:?}");
-            assert!(stderr.is_empty());
+            assert_eq!(stderr, [] as [u8; 0]);
         }
     }
 

@@ -52,10 +52,10 @@ fn zai_quota_absence_and_malformed() {
             "{body}"
         );
     }
-    assert!(
+    assert_eq!(
         crate::parser::parse_snapshot("zai", "api", br#"{"limits":[]}"#, Utc::now())
             .unwrap()
-            .meters
-            .is_empty()
+            .meters,
+        [] as [crate::model::UsageMeter; 0]
     );
 }

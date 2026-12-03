@@ -200,10 +200,9 @@ impl SessionImporter for CodexMemory {
                 ("promotion_policy".to_owned(), PROMOTION_POLICY.to_owned()),
             ]);
             if let Some((granularity, start)) = parse_resource_name(&base_name(path)) {
-                let rel: Vec<String> = path
-                    .strip_prefix(&root)
-                    .map(|r| r.iter().map(|p| p.to_string_lossy().into_owned()).collect())
-                    .unwrap_or_default();
+                let rel: Vec<String> = path.strip_prefix(&root).map_or_default(|r| {
+                    r.iter().map(|p| p.to_string_lossy().into_owned()).collect()
+                });
                 if rel.len() >= 2 && rel[0] == "extensions" {
                     metadata.insert("extension".into(), rel[1].clone());
                 } else {

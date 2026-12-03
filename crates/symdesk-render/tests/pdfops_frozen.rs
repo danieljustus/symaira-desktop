@@ -55,9 +55,18 @@ fn recording() -> Value {
 
 fn examples_dir() -> PathBuf {
     let exe = std::env::current_exe().expect("test executable");
+    // `<target>/<profile>/deps/<test>` with the classic layout and
+    // `<target>/<profile>/build/<pkg>/<hash>/deps/<test>` with Cargo's build-dir
+    // layout (default since Rust 1.100); final artifacts stay in
+    // `<target>/<profile>/` with both, so locate the target root by its
+    // `CACHEDIR.TAG` instead of counting parents.
+    let target = exe
+        .ancestors()
+        .find(|dir| dir.join("CACHEDIR.TAG").is_file())
+        .expect("cargo target directory (CACHEDIR.TAG)");
     let dir = exe
-        .parent()
-        .and_then(Path::parent)
+        .ancestors()
+        .find(|dir| dir.parent() == Some(target))
         .expect("target profile directory")
         .join("examples");
     assert!(

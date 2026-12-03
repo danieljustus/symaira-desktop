@@ -164,7 +164,7 @@ mod tests {
                 managed.join("symbrowse.provenance.json").display()
             )
         );
-        assert!(check.install_hint.is_empty());
+        assert_eq!(check.install_hint, "");
     }
 
     #[test]
@@ -174,7 +174,7 @@ mod tests {
         fs::write(&copy, b"old").unwrap();
         let check = describe(&core("symdesk", "symdesk"), dir.path(), &copy, None, None);
         assert!(!check.superseded);
-        assert!(check.remove_command.is_empty());
+        assert_eq!(check.remove_command, "");
         assert_eq!(check.install_hint, "brew install danieljustus/tap/symdesk");
     }
 

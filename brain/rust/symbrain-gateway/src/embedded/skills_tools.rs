@@ -363,13 +363,12 @@ fn discover_sources(raw: Option<&RawValue>) -> Outcome {
     let paths: Vec<String> = args
         .get("paths")
         .and_then(Value::as_array)
-        .map(|values| {
+        .map_or_default(|values| {
             values
                 .iter()
                 .filter_map(|value| value.as_str().map(str::to_owned))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     // The gateway has no project directory: every scope scans the user roots.
     let rows = discover::scanned(&skills_config::home_dir(), &paths)
         .map_err(|error| ToolError::validation("discover sources", error))?;

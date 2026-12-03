@@ -322,7 +322,7 @@ fn uninstall_continues_past_a_refused_target() {
     assert_eq!(run.code, 1);
     assert!(run.err.contains("unmanaged"), "{}", run.err);
     let rows = run.json();
-    assert!(!rows[0]["error"].as_str().unwrap().is_empty());
+    assert_ne!(rows[0]["error"].as_str().unwrap(), "");
     assert_eq!(rows[1]["removed"], true);
     assert!(claude.join("foreign.txt").exists());
 }

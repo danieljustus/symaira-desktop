@@ -311,8 +311,8 @@ mod tests {
             .into_iter()
             .flatten()
             {
-                assert!(!limit.verified.harness_version.is_empty());
-                assert!(!limit.verified.verified_on.is_empty());
+                assert_ne!(limit.verified.harness_version, "");
+                assert_ne!(limit.verified.verified_on, "");
             }
         }
     }

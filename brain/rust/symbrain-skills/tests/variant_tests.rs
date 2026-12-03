@@ -84,12 +84,12 @@ fn variant_fixture_matches_each_target_resolution() {
 fn apply_is_identity_without_markers_and_strips_markers_with_noop_regions() {
     let plain = "# Title\n\nAn ordinary <!-- comment --> and {{not_a_term}}.\n";
     let (result, problems) = apply(plain, &options("claude"));
-    assert!(problems.is_empty());
+    assert_eq!(problems, [] as [symbrain_skills::variant::Problem; 0]);
     assert_eq!(result.text, plain);
     let marked =
         "before\n<!-- symskills:block worker -->\ncanonical\n<!-- /symskills:block -->\nafter\n";
     let (result, problems) = apply(marked, &options("claude"));
-    assert!(problems.is_empty());
+    assert_eq!(problems, [] as [symbrain_skills::variant::Problem; 0]);
     assert_eq!(result.text, "before\ncanonical\nafter\n");
 }
 

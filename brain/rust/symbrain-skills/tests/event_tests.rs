@@ -248,13 +248,8 @@ fn install_and_uninstall_success_and_refusal_events_are_recorded() {
     assert_eq!(records[3]["event"], "uninstall");
     assert_eq!(records[3]["outcome"], "error");
     for record in records {
-        assert!(!record["ts"].as_str().unwrap_or_default().is_empty());
-        assert!(
-            !record["tool_version"]
-                .as_str()
-                .unwrap_or_default()
-                .is_empty()
-        );
+        assert_ne!(record["ts"].as_str().unwrap_or_default(), "");
+        assert_ne!(record["tool_version"].as_str().unwrap_or_default(), "");
     }
 }
 

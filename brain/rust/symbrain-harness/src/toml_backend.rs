@@ -17,14 +17,13 @@ pub(crate) fn entry(item: &Item) -> Option<Entry> {
     let args = table
         .get("args")
         .and_then(Item::as_array)
-        .map(|array| {
+        .map_or_default(|array| {
             array
                 .iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Some(Entry { command, args })
 }
 
@@ -61,8 +60,7 @@ pub(crate) fn server_names(document: &DocumentMut, key: &str) -> Vec<String> {
     document
         .get(key)
         .and_then(Item::as_table)
-        .map(|table| table.iter().map(|(name, _)| name.to_owned()).collect())
-        .unwrap_or_default()
+        .map_or_default(|table| table.iter().map(|(name, _)| name.to_owned()).collect())
 }
 
 pub(crate) fn set_server(document: &mut DocumentMut, key: &str, name: &str, entry: Entry) {

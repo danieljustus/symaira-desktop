@@ -163,6 +163,6 @@ fn safety_case(kind: &str) {
     let started = std::time::Instant::now();
     let h = scan_grok_history(&root, &chrono::Utc::now(), "UTC", &cancel);
     assert_eq!(h.status, "unavailable", "{kind}");
-    assert!(h.daily.is_empty());
+    assert_eq!(h.daily, [] as [symbrain_usage::HistoryBucket; 0]);
     assert!(started.elapsed() < std::time::Duration::from_secs(3));
 }

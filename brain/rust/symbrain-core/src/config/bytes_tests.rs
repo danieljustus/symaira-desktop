@@ -41,7 +41,7 @@ fn config_get_quotes_raw_unix_arguments_like_go() {
         let mut stderr = Vec::new();
         let code = run_config_get_with_path(&path, &[key], &mut stdout, &mut stderr);
         assert_eq!(code, crate::exit::USAGE);
-        assert!(stdout.is_empty());
+        assert_eq!(stdout, [] as [u8; 0]);
         assert_eq!(
             String::from_utf8(stderr).unwrap(),
             format!(
@@ -62,7 +62,7 @@ fn config_get_quotes_raw_unix_arguments_like_go() {
         &mut stderr,
     );
     assert_eq!(code, crate::exit::USAGE);
-    assert!(stdout.is_empty());
+    assert_eq!(stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         format!("symbrain config get: unexpected argument {quoted}\n")
@@ -84,7 +84,7 @@ fn invalid_utf8_key_cannot_match_replacement_character_key() {
     let code = run_config_get_with_path(&path, &[key], &mut stdout, &mut stderr);
 
     assert_eq!(code, crate::exit::USAGE);
-    assert!(stdout.is_empty());
+    assert_eq!(stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         format!(

@@ -219,7 +219,7 @@ impl Client {
             );
         }
         let request = request
-            .body(body.map(<[u8]>::to_vec).unwrap_or_default())
+            .body(body.map_or_default(<[u8]>::to_vec))
             .map_err(|error| Failure::Other(error.to_string()))?;
         match agent.run(request) {
             Ok(response) => {

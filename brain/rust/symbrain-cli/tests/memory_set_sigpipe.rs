@@ -50,6 +50,9 @@ fn actual_stdout_closed_reader_preserves_committed_set_and_sigpipe() {
         assert_eq!(candidates[0].kind, "reference");
         assert_eq!(candidates[0].metadata["fixture"], "value");
         assert_eq!(candidates[0].content, "hello world");
-        assert!(store.list("", 10).expect("approved projection").is_empty());
+        assert_eq!(
+            store.list("", 10).expect("approved projection"),
+            [] as [symbrain_memory::Memory; 0]
+        );
     }
 }

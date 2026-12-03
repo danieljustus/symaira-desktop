@@ -490,7 +490,7 @@ fn antigravity_local_probe_report_and_requests_match_production_go_oracle() {
                 "method": actual.method,
                 "url": url,
                 "headers": headers,
-                "body": actual.body.as_deref().map(String::from_utf8_lossy).map(std::borrow::Cow::into_owned).unwrap_or_default(),
+                "body": actual.body.as_deref().map(String::from_utf8_lossy).map_or_default(std::borrow::Cow::into_owned),
             });
             let expected_normalized = serde_json::json!({
                 "method": expected["method"],
@@ -1136,7 +1136,7 @@ fn authenticated_claude_admin_report_matches_go_success_and_failure_oracles() {
         .snapshot
         .as_ref()
         .expect("empty Claude Admin response still yields a snapshot");
-    assert!(empty.meters.is_empty());
+    assert_eq!(empty.meters, [] as [crate::model::UsageMeter; 0]);
     assert_eq!(empty.currency.as_deref(), Some("USD"));
 
     let go_oracle: Value = serde_json::from_str(ORACLE).expect("Go request oracle");

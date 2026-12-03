@@ -189,8 +189,8 @@ mod tests {
 
     #[test]
     fn current_platform_non_empty() {
-        assert!(!current_os().is_empty());
-        assert!(!current_arch().is_empty());
+        assert_ne!(current_os(), "");
+        assert_ne!(current_arch(), "");
         assert!(current_platform().contains('/'));
     }
 }

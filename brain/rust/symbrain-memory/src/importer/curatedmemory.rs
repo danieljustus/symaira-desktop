@@ -328,11 +328,11 @@ mod tests {
                 .starts_with("failed to read memory file: ")
         );
         let empty_home = TestDir::new("curated-empty");
-        assert!(
+        assert_eq!(
             CuratedMemory::new(&empty_home.path().to_string_lossy())
                 .discover_sessions(at(1))
-                .unwrap()
-                .is_empty()
+                .unwrap(),
+            [] as [crate::importer::SessionRef; 0]
         );
     }
 }

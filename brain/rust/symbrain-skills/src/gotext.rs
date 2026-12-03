@@ -15,8 +15,7 @@ pub fn io_text(error: &io::Error) -> String {
     let mut chars = text.chars();
     chars
         .next()
-        .map(|first| first.to_lowercase().collect::<String>() + chars.as_str())
-        .unwrap_or_default()
+        .map_or_default(|first| first.to_lowercase().collect::<String>() + chars.as_str())
 }
 
 /// Go's `*fs.PathError` text: `op path: reason`.

@@ -474,7 +474,7 @@
     },
     "cargo test -p symdesk-cli --test http_surface --locked": {
       "ignored": 0,
-      "passed": 4,
+      "passed": 5,
       "retries": 4
     },
     "cargo test -p symdesk-cli --test mcp_calls --locked": {

@@ -993,7 +993,7 @@
         "license": "Apache-2.0 OR MIT",
         "name": "pin-project-lite",
         "source": "registry",
-        "version": "0.2.17",
+        "version": "0.2.19",
         "workspace_member": false
       },
       {

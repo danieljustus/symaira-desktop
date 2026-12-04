@@ -43,7 +43,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # Every version site must already read the tag (scripts/release/set_version.py
@@ -1054,6 +1054,8 @@ jobs:
           wait-for-processing: 'true'
 
   bump-homebrew-cask:
+    permissions:
+      contents: write
     name: Bump Homebrew cask
     # Prereleases (`v…-rc.N`) publish GitHub assets only. The formula writer,
     # formula smoke test and the W8 stable-version assertion are all skipped

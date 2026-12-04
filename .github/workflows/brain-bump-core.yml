@@ -55,8 +55,7 @@ on:
     types: [core-release]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: brain-bump-${{ github.event.client_payload.core }}
@@ -64,6 +63,9 @@ concurrency:
 
 jobs:
   bump:
+    permissions:
+      contents: write
+      pull-requests: write
     name: Brain bump-core
     runs-on: ubuntu-latest
     steps:

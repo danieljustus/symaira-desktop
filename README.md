@@ -7,6 +7,8 @@
 [![Rust](https://img.shields.io/badge/rust-1.100-orange.svg)](rust-toolchain.toml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/danieljustus/symaira/badge)](https://scorecard.dev/viewer/?uri=github.com/danieljustus/symaira)
+[![Downloads](https://img.shields.io/github/downloads/danieljustus/symaira/total)](https://github.com/danieljustus/symaira/releases)
+[![Dependency status](https://deps.rs/repo/github/danieljustus/symaira/status.svg)](https://deps.rs/repo/github/danieljustus/symaira)
 
 ![Symaira Desktop social preview](docs/assets/social-preview.png)
 

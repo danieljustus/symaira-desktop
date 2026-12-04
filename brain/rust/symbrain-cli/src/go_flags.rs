@@ -147,7 +147,7 @@ mod tests {
     fn stops_at_first_positional_and_terminator() {
         let (parsed, out) = parse(&["-project", "a", "x", "-project", "b"]);
         let parsed = parsed.unwrap();
-        assert!(out.is_empty());
+        assert_eq!(out, "");
         assert_eq!(parsed.value("project"), Some(&OsString::from("a")));
         assert_eq!(parsed.rest, ["x", "-project", "b"].map(OsString::from));
         let (parsed, _) = parse(&["--", "-project"]);

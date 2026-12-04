@@ -392,7 +392,14 @@ fn legacy_relate_still_points_at_derived_ids_for_existing_names() {
         outcome.is_err(),
         "relate against UUID-id entities fails the foreign key: {outcome:?}"
     );
-    assert!(relation_ids(&store).is_empty());
+    assert_eq!(
+        relation_ids(&store),
+        [] as [(
+            std::string::String,
+            std::string::String,
+            std::string::String
+        ); 0]
+    );
 }
 
 #[test]

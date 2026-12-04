@@ -87,8 +87,7 @@ fn go_listen_reason(error: &std::io::Error) -> String {
             let mut chars = base.chars();
             chars
                 .next()
-                .map(|first| first.to_lowercase().collect::<String>() + chars.as_str())
-                .unwrap_or_default()
+                .map_or_default(|first| first.to_lowercase().collect::<String>() + chars.as_str())
         }
     }
 }

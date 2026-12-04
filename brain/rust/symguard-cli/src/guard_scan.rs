@@ -265,10 +265,7 @@ fn scan_all() -> (Vec<Server>, Vec<Finding>) {
 /// `ERROR_FILE_NOT_FOUND` (2) is recognized by that check, but
 /// `ERROR_PATH_NOT_FOUND` (3) is not; on Unix all `NotFound` errors are skipped.
 pub(crate) fn missing_source_is_silent(error: &io::Error) -> bool {
-    if error.kind() != io::ErrorKind::NotFound {
-        return false;
-    }
-    true
+    error.kind() == io::ErrorKind::NotFound
 }
 
 /// A failed `os.ReadFile`: Go reports the failing step (`open` or `read`) in its `PathError`.

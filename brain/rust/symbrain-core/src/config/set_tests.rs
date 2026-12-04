@@ -72,7 +72,7 @@ fn set_infers_go_bool_and_int64_spellings_then_string() {
             ),
             crate::exit::OK
         );
-        assert!(err.is_empty());
+        assert_eq!(err, [] as [u8; 0]);
     }
     let content = fs::read_to_string(path).unwrap();
     for key in [

@@ -257,11 +257,11 @@ mod tests {
             .unwrap();
         assert_eq!(sessions.len(), 1);
         let broken = Fake::new(vec![("pr list", Ok("{")), ("issue list", Ok("[]"))]);
-        assert!(
+        assert_eq!(
             GitHub::with_runner("a", "b", &broken)
                 .discover_sessions(since())
-                .unwrap()
-                .is_empty()
+                .unwrap(),
+            [] as [crate::importer::SessionRef; 0]
         );
     }
 

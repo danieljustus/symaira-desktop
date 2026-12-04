@@ -199,7 +199,7 @@ fn hard_budget_drops_lowest_priority_first_but_never_the_first_two() {
             "{name}"
         );
         assert_eq!(report.max_tokens, ceiling, "{name}");
-        assert!(!report.reason.is_empty());
+        assert_ne!(report.reason, "");
     }
     let mut ctx = context_of(layers.map(|l| piece(l, 10)).to_vec());
     enforce(&mut ctx, 32);
@@ -227,7 +227,7 @@ fn assemble_always_reports_the_budget_it_enforced() {
     // A piece that alone exceeds the budget is skipped by the layer check.
     let long = "word ".repeat(200);
     let got = assembler.assemble("", &long, "").unwrap();
-    assert!(got.pieces.is_empty());
+    assert_eq!(got.pieces, [] as [crate::context::AssembledPiece; 0]);
     let zero = Assembler::new(
         None,
         ContextConfig {

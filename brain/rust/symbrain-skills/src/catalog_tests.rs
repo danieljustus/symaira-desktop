@@ -135,7 +135,10 @@ fn same_named_user_and_project_copies_are_listed_with_managed_state() {
         ]
     );
     // Codex does not read `.claude/skills`, so it sees no collision.
-    assert!(target(&report, "codex").duplicates.is_empty());
+    assert_eq!(
+        target(&report, "codex").duplicates,
+        [] as [crate::catalog_scan::Duplicate; 0]
+    );
     // OpenCode reads Claude-compatible roots as external discovery roots.
     assert_eq!(target(&report, "opencode").duplicates[0].copies.len(), 2);
 }
@@ -167,7 +170,10 @@ fn external_roots_and_symlinked_copies_are_handled() {
         .map(|copy| copy.scope.as_str())
         .collect();
     assert_eq!(scopes, ["user", "external"]);
-    assert!(target(&report, "claude").duplicates.is_empty());
+    assert_eq!(
+        target(&report, "claude").duplicates,
+        [] as [crate::catalog_scan::Duplicate; 0]
+    );
 }
 
 #[test]
@@ -215,7 +221,10 @@ fn lookalike_descriptions_are_paired_and_unrelated_are_not() {
         ("review-a", "review-b")
     );
     assert!(pairs[0].similarity_permille >= report.lookalike_threshold_permille);
-    assert!(target(&report, "claude").lookalikes.is_empty());
+    assert_eq!(
+        target(&report, "claude").lookalikes,
+        [] as [crate::catalog_similarity::Lookalike; 0]
+    );
 }
 
 #[test]

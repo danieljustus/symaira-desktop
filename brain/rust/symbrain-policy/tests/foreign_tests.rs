@@ -57,7 +57,7 @@ fn test_evaluate_foreign_access_write_exposes_everything() {
     let tools = vec![ro("search", Some(true)), ro("delete", Some(false))];
     let report = evaluate_foreign("fig", &foreign_cfg(FOREIGN_ACCESS_WRITE, &[]), &tools).unwrap();
     assert_eq!(report.exposed, vec!["delete", "search"]);
-    assert!(report.hidden.is_empty());
+    assert_eq!(report.hidden, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn test_evaluate_foreign_disabled_hides_everything() {
     cfg.enabled = false;
     let tools = vec![ro("search", Some(true))];
     let report = evaluate_foreign("fig", &cfg, &tools).unwrap();
-    assert!(report.exposed.is_empty());
+    assert_eq!(report.exposed, [] as [std::string::String; 0]);
     assert_eq!(report.hidden, vec!["search"]);
 }
 
@@ -166,8 +166,8 @@ fn test_foreign_tool_with_full_annotations() {
 fn test_evaluate_foreign_empty_catalog_read() {
     let cfg = foreign_cfg(FOREIGN_ACCESS_READ, &[]);
     let report = evaluate_foreign("myforeign", &cfg, &[]).unwrap();
-    assert!(report.exposed.is_empty());
-    assert!(report.hidden.is_empty());
+    assert_eq!(report.exposed, [] as [std::string::String; 0]);
+    assert_eq!(report.hidden, [] as [std::string::String; 0]);
     assert!(report.enabled);
     assert_eq!(report.server, "myforeign");
 }
@@ -176,8 +176,8 @@ fn test_evaluate_foreign_empty_catalog_read() {
 fn test_evaluate_foreign_empty_catalog_write() {
     let cfg = foreign_cfg(FOREIGN_ACCESS_WRITE, &[]);
     let report = evaluate_foreign("myforeign", &cfg, &[]).unwrap();
-    assert!(report.exposed.is_empty());
-    assert!(report.hidden.is_empty());
+    assert_eq!(report.exposed, [] as [std::string::String; 0]);
+    assert_eq!(report.hidden, [] as [std::string::String; 0]);
     assert!(report.enabled);
     assert_eq!(report.server, "myforeign");
 }
@@ -187,8 +187,8 @@ fn test_evaluate_foreign_empty_catalog_disabled() {
     let mut cfg = foreign_cfg(FOREIGN_ACCESS_WRITE, &[]);
     cfg.enabled = false;
     let report = evaluate_foreign("myforeign", &cfg, &[]).unwrap();
-    assert!(report.exposed.is_empty());
-    assert!(report.hidden.is_empty());
+    assert_eq!(report.exposed, [] as [std::string::String; 0]);
+    assert_eq!(report.hidden, [] as [std::string::String; 0]);
     assert!(!report.enabled);
     assert_eq!(report.server, "myforeign");
 }

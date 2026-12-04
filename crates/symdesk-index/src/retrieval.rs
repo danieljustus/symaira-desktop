@@ -110,8 +110,29 @@ fn go_simple_lowercase_char(character: char) -> char {
             | 0xA7D4
             | 0xA7DA
             | 0xA7DC
+            // Unicode 18 (Rust 1.100) additions.
+            | 0xA7DD
+            | 0xA7E2
+            | 0xAB6C
+            | 0xAB6D
             | 0x10D50..=0x10D65
             | 0x16EA0..=0x16EB8
+            | 0x1DF40
+            | 0x1DF48
+            | 0x1DF4A
+            | 0x1DF4D
+            | 0x1DF51
+            | 0x1DF68
+            | 0x1DF6A
+            | 0x1DF6C
+            | 0x1DF6E
+            | 0x1DF72
+            | 0x1DF74
+            | 0x1DF76
+            | 0x1DF78
+            | 0x1DF7A
+            | 0x1DF7C
+            | 0x1DF7E
     ) {
         return character;
     }

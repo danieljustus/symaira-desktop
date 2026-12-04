@@ -139,10 +139,7 @@ impl Parser {
             }
             return true;
         }
-        if kind != "token_count" {
-            return true;
-        }
-        false
+        kind != "token_count"
     }
     // Pricing metadata must not advance copied last-only replay twice.
     fn last_snapshot(&mut self, id: &str, b: [u64; 4]) -> Option<[u64; 4]> {

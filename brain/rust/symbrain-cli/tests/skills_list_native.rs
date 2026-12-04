@@ -49,7 +49,7 @@ fn empty_library_table_matches_go_bytes() {
     let root = TempDir::new().unwrap();
     let output = run(&root, &["skills", "list"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(output.stdout, b"No skills in the library.\n");
 }
 
@@ -58,7 +58,7 @@ fn empty_library_json_matches_go_bytes() {
     let root = TempDir::new().unwrap();
     let output = run(&root, &["skills", "list", "--json"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     // Go renders this with `json.Encoder`: compact, no trailing spaces.
     assert_eq!(
         output.stdout,
@@ -86,7 +86,7 @@ fn write_library_skill(root: &TempDir, name: &str, extra: &str) -> std::path::Pa
 fn list_json(root: &TempDir) -> serde_json::Value {
     let output = run(root, &["skills", "list", "--json"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
@@ -104,7 +104,10 @@ fn populated_library_is_reported_natively() {
     assert!(entry["modified_at"].as_str().unwrap().ends_with('Z'));
     assert_eq!(entry["installs"].as_array().unwrap().len(), 0);
     assert!(entry["last_used"].is_null());
-    assert!(value["issues"].as_array().unwrap().is_empty());
+    assert_eq!(
+        value["issues"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
 }
 
 #[test]
@@ -233,7 +236,7 @@ fn sync_dry_run_json_matches_go_bytes() {
     let root = TempDir::new().unwrap();
     let output = run(&root, &["skills", "sync", "--dry-run", "--json"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(output.stdout, b"{\"results\":[],\"dry_run\":true}\n");
 }
 
@@ -254,7 +257,7 @@ fn oversize_skill_md_is_reported_natively_as_skill_load_even_with_an_override() 
         assert!(output.status.success(), "{:?}", output.stderr);
         let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(value["issues"][0]["code"], "skill_load");
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, [] as [u8; 0]);
     }
 }
 
@@ -278,11 +281,12 @@ fn special_installed_marker_does_not_block_or_fabricate_an_install() {
     let value = receiver
         .recv_timeout(std::time::Duration::from_secs(2))
         .expect("metadata must not wait for a FIFO writer");
-    assert!(
+    assert_eq!(
         value["skills"][0]["installs"]
             .as_array()
             .unwrap()
-            .is_empty()
+            .as_slice(),
+        [] as [serde_json::Value; 0]
     );
 }
 
@@ -306,7 +310,7 @@ fn symskills_library_override_moves_the_scan_natively() {
         .output()
         .unwrap();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let skills = value["skills"].as_array().unwrap();
     assert_eq!(skills.len(), 1);
@@ -338,7 +342,7 @@ fn inert_symskills_overrides_do_not_change_the_report() {
         configured.stderr
     );
     assert_eq!(configured.stdout, plain.stdout);
-    assert!(configured.stderr.is_empty());
+    assert_eq!(configured.stderr, [] as [u8; 0]);
 }
 
 #[test]

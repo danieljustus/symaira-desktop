@@ -16,8 +16,7 @@ impl Transport for Unauthorized {
             .headers
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case("authorization"))
-            .map(|(_, value)| value.clone())
-            .unwrap_or_default();
+            .map_or_default(|(_, value)| value.clone());
         self.0.lock().expect("requests").push(header);
         Ok(Response {
             status: 401,

@@ -51,7 +51,7 @@ fn json_is_compact_and_preserves_inventory_schema() {
     let output = run(&root, &["harness", "list", "--json"]);
 
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(output.stdout.last(), Some(&b'\n'));
     assert!(
         !output.stdout[..output.stdout.len() - 1].contains(&b'\n'),
@@ -73,7 +73,7 @@ fn table_matches_go_layout_for_populated_and_missing_configs() {
     let output = run(&root, &["harness", "list"]);
 
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     let root = root.path().canonicalize().unwrap();
     let home = root.join("home");
@@ -138,7 +138,7 @@ fn invalid_and_extra_arguments_keep_go_exit_and_diagnostics() {
     let root = TempDir::new().unwrap();
     let extra = run(&root, &["harness", "list", "extra"]);
     assert_eq!(extra.status.code(), Some(2));
-    assert!(extra.stdout.is_empty());
+    assert_eq!(extra.stdout, [] as [u8; 0]);
     assert_eq!(
         extra.stderr,
         b"symbrain harness list: unexpected argument \"extra\"\n"
@@ -146,7 +146,7 @@ fn invalid_and_extra_arguments_keep_go_exit_and_diagnostics() {
 
     let missing = run(&root, &["harness"]);
     assert_eq!(missing.status.code(), Some(2));
-    assert!(missing.stdout.is_empty());
+    assert_eq!(missing.stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(missing.stderr).unwrap(),
         "symbrain harness — inspect configured AI harnesses\n\nUsage:\n  symbrain harness list [--project DIR]\n  symbrain harness health [--harness NAME] [--project DIR]\n\nThe global --output table|json flag (or --json) selects the output format.\n"
@@ -163,7 +163,7 @@ fn malformed_json_inventory_is_native_without_go_fallback() {
     let table = table_command.output().unwrap();
 
     assert!(table.status.success(), "stderr: {:?}", table.stderr);
-    assert!(table.stderr.is_empty());
+    assert_eq!(table.stderr, [] as [u8; 0]);
     let stdout = String::from_utf8(table.stdout).unwrap();
     assert!(stdout.contains("\tinvalid\tservers=(none)\n"));
     assert!(stdout.contains(
@@ -174,7 +174,7 @@ fn malformed_json_inventory_is_native_without_go_fallback() {
     json_command.env("SYMBRAIN_GO_BINARY", &missing_go);
     let json = json_command.output().unwrap();
     assert!(json.status.success(), "stderr: {:?}", json.stderr);
-    assert!(json.stderr.is_empty());
+    assert_eq!(json.stderr, [] as [u8; 0]);
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(
         value["harnesses"][0]["global"]["error"],
@@ -202,7 +202,7 @@ fn malformed_config_health_is_native_without_go_fallback() {
         let output = command.output().unwrap();
         assert!(output.status.success(), "stderr: {:?}", output.stderr);
         assert_eq!(output.stdout, expected);
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, [] as [u8; 0]);
     }
 }
 
@@ -220,7 +220,7 @@ fn missing_command_health_reports_redacted_error_without_go_fallback() {
     );
     let output = command.output().unwrap();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let server = &report["servers"][0];
     // #598 intentionally replaces path- and environment-rich broker errors
@@ -249,7 +249,7 @@ fn successful_health_probe_is_native_without_go_fallback() {
     );
     let output = command.output().unwrap();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["servers"][0]["server"], "probe");
     assert_eq!(report["servers"][0]["healthy"], true);
@@ -264,7 +264,7 @@ fn toml_and_io_inventory_errors_are_native_without_go_fallback() {
 
     fn global_error(output: &Output, name: &str) -> String {
         assert!(output.status.success(), "stderr: {:?}", output.stderr);
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, [] as [u8; 0]);
         assert!(!String::from_utf8_lossy(&output.stdout).contains("fallback-stdout"));
         let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         value["harnesses"]

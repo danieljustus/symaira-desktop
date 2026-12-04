@@ -318,10 +318,10 @@ fn consolidation_for_given_memories_ignores_status() {
             .unwrap()
     });
     assert_eq!(out[0].archived_memory_ids, ["w1", "w2"]);
-    assert!(
+    assert_eq!(
         with_engine(vec![], false, |e, _| store
             .run_consolidation_for_memories(e, &[], false)
-            .unwrap())
-        .is_empty()
+            .unwrap()),
+        [] as [crate::consolidation::ScopeChangeSummary; 0]
     );
 }

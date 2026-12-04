@@ -87,7 +87,7 @@ fn disabled_desk_exposes_nothing() {
         ..ServerConfig::default()
     };
     let report = evaluate(SERVER_DESK, &cfg, &live_child_tools()).expect("desk evaluates");
-    assert!(report.exposed.is_empty());
+    assert_eq!(report.exposed, [] as [std::string::String; 0]);
     assert!(!report.enabled);
 }
 
@@ -353,7 +353,7 @@ tools_allow = ["desk_status"]
         desk.command.is_empty(),
         "foreign transport must not survive"
     );
-    assert!(desk.args.is_empty());
+    assert_eq!(desk.args, [] as [std::string::String; 0]);
     assert_eq!(desk.tools_allow, vec!["desk_status".to_string()]);
     assert!(
         profile

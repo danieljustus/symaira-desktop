@@ -116,8 +116,14 @@ mod tests {
 
     #[test]
     fn empty_or_serverless_config_is_parsed_with_no_servers() {
-        assert!(servers(b"").unwrap().is_empty());
-        assert!(servers(b"model: x\n").unwrap().is_empty());
+        assert_eq!(
+            servers(b"").unwrap(),
+            [] as [symbrain_harness::ServerInfo; 0]
+        );
+        assert_eq!(
+            servers(b"model: x\n").unwrap(),
+            [] as [symbrain_harness::ServerInfo; 0]
+        );
         assert!(servers(b"mcp_servers: [\n").is_err());
     }
 }

@@ -13,7 +13,7 @@ fn profile_binding_scan_preserves_leading_parent_sibling_path() {
         .find(|error| error.path == config_path)
         .expect("claude project path should be inspected");
     assert_eq!(project_error.path, config_path);
-    assert!(!project_error.error.is_empty());
+    assert_ne!(project_error.error, "");
 }
 
 #[test]

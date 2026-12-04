@@ -229,7 +229,7 @@ fn tool_names(output: &Output) -> Vec<String> {
 
 fn call_reply(output: &Output) -> String {
     let all = responses(output);
-    all.get(2).map(ToString::to_string).unwrap_or_default()
+    all.get(2).map_or_default(ToString::to_string)
 }
 
 fn assert_clean_stderr(output: &Output) {
@@ -333,7 +333,10 @@ fn desk_not_enabled_never_starts_symdesk() {
 
     assert!(output.status.success(), "{:?}", output.stderr);
     assert_clean_stderr(&output);
-    assert!(setup.invocations("symdesk-path.log").is_empty());
+    assert_eq!(
+        setup.invocations("symdesk-path.log"),
+        [] as [std::vec::Vec<std::string::String>; 0]
+    );
 }
 
 #[test]

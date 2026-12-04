@@ -141,7 +141,7 @@ fn capability_states_warn_unknown_and_force_unsupported() {
     assert!(render_target(&bundle, "opencode", &metadata).is_err());
     metadata.ignore_capabilities = true;
     let forced = render_target(&bundle, "opencode", &metadata).expect("forced render");
-    assert!(forced.frontmatter.compatibility.is_empty());
+    assert_eq!(forced.frontmatter.compatibility, "");
     assert_eq!(forced.unmet_requirements[0].state, "unsupported");
 }
 
@@ -166,7 +166,7 @@ fn forced_render_clears_compatibility_after_overlay() {
     metadata.capabilities.insert("subagents".into(), false);
     metadata.ignore_capabilities = true;
     let rendered = render_target(&bundle, "codex", &metadata).expect("forced render");
-    assert!(rendered.frontmatter.compatibility.is_empty());
+    assert_eq!(rendered.frontmatter.compatibility, "");
     assert!(!String::from_utf8_lossy(&rendered.skill_md).contains("compatibility:"));
 }
 

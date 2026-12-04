@@ -125,7 +125,7 @@ fn oracle_provenance_is_present_and_pinned() {
         3
     );
     for source in &suite.provenance {
-        assert!(!source.path.is_empty());
+        assert_ne!(source.path, "");
         assert_eq!(source.sha256.len(), 64);
         assert!(source.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert_eq!(source.rollback_sha256.len(), 64);

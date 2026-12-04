@@ -40,14 +40,12 @@ fn run(home: &Path, backup: &str, args: &[&str]) -> Output {
 
 fn backups(home: &Path) -> Vec<PathBuf> {
     let store = home.join(".local/state/symaira/cutover-backups");
-    let mut dirs: Vec<_> = fs::read_dir(store)
-        .map(|entries| {
-            entries
-                .map(|entry| entry.unwrap().path())
-                .filter(|path| path.is_dir())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut dirs: Vec<_> = fs::read_dir(store).map_or_default(|entries| {
+        entries
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_dir())
+            .collect()
+    });
     dirs.sort();
     dirs
 }
@@ -60,7 +58,7 @@ fn first_rust_run_backs_up_go_state_once_and_reads_it_unchanged() {
     seed_home(reference.path());
     let expected = run(reference.path(), "off", LIST);
     assert!(expected.status.success(), "{expected:?}");
-    assert!(backups(reference.path()).is_empty());
+    assert_eq!(backups(reference.path()), [] as [std::path::PathBuf; 0]);
 
     let temp = tempfile::tempdir().unwrap();
     seed_home(temp.path());
@@ -146,7 +144,7 @@ fn failed_backup_stops_before_the_command_touches_state() {
         &["memory", "set", "--content", "must not be written"],
     );
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("automatic state backup before the first Rust run failed"),

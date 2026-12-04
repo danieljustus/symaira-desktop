@@ -591,7 +591,8 @@ fn validate_step(errors: &mut Vec<ValidationError>, text: &str, index: usize, st
         ),
         _ => {}
     }
-    for key in ["value"] {
+    {
+        let key = "value";
         if !step.field(key).starts_with("op://") && looks_secret(step.field(key)) {
             let secret_field = match step.action.as_str() {
                 "find" => "find.value".to_owned(),

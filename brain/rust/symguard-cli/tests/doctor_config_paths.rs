@@ -17,7 +17,7 @@ fn generated_config_owner_is_shared_by_brain() {
             // Go stops at the decoder error, before any undecoded-key warning.
             assert_eq!(result, Some(1), "stdout={stdout:?}, stderr={stderr:?}");
             assert!(stdout.starts_with(b"symguard doctor\n"));
-            assert!(stderr.is_empty());
+            assert_eq!(stderr, [] as [u8; 0]);
         } else {
             assert_eq!(
                 result,

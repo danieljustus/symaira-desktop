@@ -31,7 +31,7 @@ fn explicit_target_reports_render_drift_without_a_go_fallback() {
             "{target}: {}",
             String::from_utf8_lossy(&clean.stderr)
         );
-        assert!(clean.stderr.is_empty());
+        assert_eq!(clean.stderr, [] as [u8; 0]);
         let clean: serde_json::Value = serde_json::from_slice(&clean.stdout).unwrap();
         assert_eq!(clean["installs"][0]["status"], "in-sync", "{target}");
         assert_eq!(clean["installs"][0]["render_status"], "in-sync", "{target}");
@@ -60,7 +60,7 @@ fn explicit_target_reports_render_drift_without_a_go_fallback() {
             "{target}: {}",
             String::from_utf8_lossy(&changed.stderr)
         );
-        assert!(changed.stderr.is_empty());
+        assert_eq!(changed.stderr, [] as [u8; 0]);
         let changed: serde_json::Value = serde_json::from_slice(&changed.stdout).unwrap();
         assert_eq!(changed["installs"][0]["render_status"], "drift", "{target}");
         assert_eq!(

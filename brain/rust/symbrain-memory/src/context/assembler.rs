@@ -142,8 +142,7 @@ impl<'a> Assembler<'a> {
     pub fn snapshots(&self, session_id: &str) -> Vec<ContentHashSnapshot> {
         self.snapshots
             .lock()
-            .map(|map| map.get(session_id).cloned().unwrap_or_default())
-            .unwrap_or_default()
+            .map_or_default(|map| map.get(session_id).cloned().unwrap_or_default())
     }
 
     pub(super) fn estimate(&self, text: &str) -> i64 {

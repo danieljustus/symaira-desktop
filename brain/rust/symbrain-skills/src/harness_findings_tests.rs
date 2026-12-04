@@ -211,7 +211,7 @@ fn one_fixture_per_target_nested_manifest_and_read_budget() {
     let large = skill(GOOD, &"y".repeat(41_000), &[]);
     let findings = evaluate(&large, &[]);
     assert_eq!(rules(&findings, "codex"), [CODE_READ_BUDGET]);
-    assert!(rules(&findings, "hermes").is_empty());
+    assert_eq!(rules(&findings, "hermes"), [] as [std::string::String; 0]);
     let under = skill(GOOD, &"y".repeat(30_000), &[]);
     assert_eq!(evaluate(&under, &[]), []);
 }

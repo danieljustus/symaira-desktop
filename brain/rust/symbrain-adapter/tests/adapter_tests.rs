@@ -99,7 +99,7 @@ fn oracle_is_pinned_to_current_go_sources_and_generator() {
     // fixture (scripts/oracle-freeze), so check the recorded provenance, not live files.
     for source in &suite.provenance {
         assert!(source.rollback_present);
-        assert!(!source.path.is_empty());
+        assert_ne!(source.path, "");
         assert!(is_sha256_hex(&source.sha256), "digest of {}", source.path);
         assert!(
             is_sha256_hex(&source.rollback_sha256),

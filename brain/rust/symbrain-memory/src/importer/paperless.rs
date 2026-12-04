@@ -221,8 +221,7 @@ impl SessionImporter for Paperless<'_> {
         let correspondent = doc
             .correspondent
             .as_ref()
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
+            .map_or_default(|c| c.name.clone());
         let mut text = format!("Document: {}", doc.title);
         if !correspondent.is_empty() {
             text.push_str(&format!(" from {correspondent}"));

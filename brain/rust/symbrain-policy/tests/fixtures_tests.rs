@@ -95,7 +95,7 @@ fn test_prod_personal_fixture_contract() {
     let p = parse("personal", PROD_PERSONAL_PROFILE_TOML).expect("parse personal failed");
     assert_eq!(p.name, "personal");
     assert_eq!(p.description, "Full access for trusted personal use");
-    assert!(p.warnings.is_empty());
+    assert_eq!(p.warnings, [] as [std::string::String; 0]);
 
     let vault = p.server(SERVER_VAULT);
     assert!(vault.enabled);
@@ -139,7 +139,7 @@ fn test_prod_restricted_fixture_contract() {
         p.description,
         "Least-privilege profile for untrusted or shared harnesses"
     );
-    assert!(p.warnings.is_empty());
+    assert_eq!(p.warnings, [] as [std::string::String; 0]);
 
     let vault = p.server(SERVER_VAULT);
     assert!(vault.enabled);
@@ -183,7 +183,7 @@ fn test_prod_foreign_read_only_fixture_contract() {
     let p = parse("foreign-read-only", PROD_FOREIGN_READ_ONLY_PROFILE_TOML)
         .expect("parse foreign-read-only failed");
     assert_eq!(p.name, "foreign-read-only");
-    assert!(p.warnings.is_empty());
+    assert_eq!(p.warnings, [] as [std::string::String; 0]);
 
     let docs = p.server("docs");
     assert!(docs.enabled);

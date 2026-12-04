@@ -225,7 +225,7 @@ mod tests {
                 invocation.run(&mut stdout, &mut stderr, OutputFormat::Table),
                 exit::USAGE
             );
-            assert!(stdout.is_empty());
+            assert_eq!(stdout, [] as [u8; 0]);
             assert_eq!(stderr, HELP.as_bytes());
         }
     }

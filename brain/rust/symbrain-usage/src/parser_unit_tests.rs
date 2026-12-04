@@ -52,7 +52,7 @@ fn empty_unparseable_and_unknown_bodies_use_provider_wording() {
     );
     // Claude's Admin API strategy always reports USD, even without totals.
     let api = parse_snapshot("claude", "api", b"{}", now()).unwrap();
-    assert!(api.meters.is_empty());
+    assert_eq!(api.meters, [] as [crate::model::UsageMeter; 0]);
     assert_eq!(api.currency.as_deref(), Some("USD"));
 }
 

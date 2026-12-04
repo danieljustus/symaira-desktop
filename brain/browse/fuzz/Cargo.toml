@@ -3,7 +3,7 @@ name = "symbrowse-fetch-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 license = "Apache-2.0"
 
 [package.metadata]

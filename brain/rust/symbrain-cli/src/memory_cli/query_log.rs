@@ -85,34 +85,28 @@ pub(super) struct QueryLogReport {
 /// Rebuilds the store's summary as the Go struct, in Go field order.
 pub(super) fn go_query_log_report(summary: &serde_json::Value) -> QueryLogReport {
     let counts = |key: &str| {
-        summary[key]
-            .as_object()
-            .map(|values| {
-                values
-                    .iter()
-                    .map(|(key, value)| (key.clone(), value.as_i64().unwrap_or_default()))
-                    .collect::<BTreeMap<_, _>>()
-            })
-            .unwrap_or_default()
-    };
-    let entries = summary["recent_entries"]
-        .as_array()
-        .map(|rows| {
-            rows.iter()
-                .map(|row| QueryLogRow {
-                    id: row["id"].as_str().unwrap_or_default().to_owned(),
-                    actor: row["actor"].as_str().unwrap_or_default().to_owned(),
-                    scope: row["scope"].as_str().unwrap_or_default().to_owned(),
-                    session: row["session"].as_str().unwrap_or_default().to_owned(),
-                    tool: row["tool"].as_str().unwrap_or_default().to_owned(),
-                    query_text: row["query_text"].as_str().unwrap_or_default().to_owned(),
-                    params: row["params"].as_str().unwrap_or_default().to_owned(),
-                    duration_ms: row["duration_ms"].as_i64().unwrap_or_default(),
-                    created_at: row["created_at"].as_str().unwrap_or_default().to_owned(),
-                })
-                .collect()
+        summary[key].as_object().map_or_default(|values| {
+            values
+                .iter()
+                .map(|(key, value)| (key.clone(), value.as_i64().unwrap_or_default()))
+                .collect::<BTreeMap<_, _>>()
         })
-        .unwrap_or_default();
+    };
+    let entries = summary["recent_entries"].as_array().map_or_default(|rows| {
+        rows.iter()
+            .map(|row| QueryLogRow {
+                id: row["id"].as_str().unwrap_or_default().to_owned(),
+                actor: row["actor"].as_str().unwrap_or_default().to_owned(),
+                scope: row["scope"].as_str().unwrap_or_default().to_owned(),
+                session: row["session"].as_str().unwrap_or_default().to_owned(),
+                tool: row["tool"].as_str().unwrap_or_default().to_owned(),
+                query_text: row["query_text"].as_str().unwrap_or_default().to_owned(),
+                params: row["params"].as_str().unwrap_or_default().to_owned(),
+                duration_ms: row["duration_ms"].as_i64().unwrap_or_default(),
+                created_at: row["created_at"].as_str().unwrap_or_default().to_owned(),
+            })
+            .collect()
+    });
     QueryLogReport {
         total_queries: summary["total_queries"].as_i64().unwrap_or_default(),
         tool_breakdown: counts("tool_breakdown"),

@@ -224,11 +224,7 @@ fn commit(
 
 fn sibling_temp(pair: &Pair) -> PathBuf {
     let parent = pair.to.parent().unwrap_or_else(|| Path::new("."));
-    let name = pair
-        .to
-        .file_name()
-        .map(OsStr::to_string_lossy)
-        .unwrap_or_default();
+    let name = pair.to.file_name().map_or_default(OsStr::to_string_lossy);
     parent.join(format!(
         ".{name}.symaira-migrate-{}-{}",
         pair.label,

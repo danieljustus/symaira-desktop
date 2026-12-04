@@ -196,7 +196,7 @@ fn pinned_go_fixture_matches_direct_response_bytes() {
         );
         if case.id == "output-failure" {
             assert_eq!(case.exit_code, 1);
-            assert!(decoded(&case.stdout_base64).is_empty());
+            assert_eq!(decoded(&case.stdout_base64), [] as [u8; 0]);
             continue;
         }
         let failure = if case.id == "audit-failure" {

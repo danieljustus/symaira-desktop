@@ -60,7 +60,7 @@ fn opencode_user_status_empty_table_matches_go_bytes() {
     let root = TempDir::new().unwrap();
     let output = run(&root, &["skills", "status", "--target", "opencode"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(output.stdout, b"No installed skills found.\n");
 }
 
@@ -78,7 +78,7 @@ fn opencode_user_status_populated_table_matches_go_bytes() {
     std::fs::write(skill.join("SKILL.md"), b"handwritten\n").unwrap();
     let output = run(&root, &["skills", "status", "--target", "opencode"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let expected = format!(
         "TARGET\tSKILL\tSTATUS\tMODE\tPATH\nopencode\thandwritten\tunmanaged\t-\t{}\n",
         skill.display()
@@ -94,7 +94,7 @@ fn opencode_user_status_empty_json_matches_go_bytes() {
         &["skills", "status", "--target", "opencode", "--json"],
     );
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(
         output.stdout,
         b"{\"installs\":[],\"summary\":{\"in_sync\":0,\"stale\":0,\"harness_changed\":0,\"conflict\":0,\"orphaned\":0,\"unmanaged\":0}}\n"
@@ -106,7 +106,7 @@ fn default_user_status_empty_table_matches_go_bytes() {
     let root = TempDir::new().unwrap();
     let output = run(&root, &["skills", "status"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(output.stdout, b"No installed skills found.\n");
 }
 
@@ -115,7 +115,7 @@ fn default_user_status_empty_json_matches_go_bytes() {
     let root = TempDir::new().unwrap();
     let output = run(&root, &["skills", "status", "--json"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert_eq!(
         output.stdout,
         b"{\"installs\":[],\"summary\":{\"in_sync\":0,\"stale\":0,\"harness_changed\":0,\"conflict\":0,\"orphaned\":0,\"unmanaged\":0}}\n"
@@ -260,7 +260,7 @@ fn managed_marker_install(root: &TempDir) -> std::path::PathBuf {
 
 fn status_of(output: &Output) -> String {
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(report["installs"][0].get("render_status").is_none());
     report["installs"][0]["status"].as_str().unwrap().to_owned()
@@ -482,7 +482,7 @@ fn opencode_user_status_link_onto_file_matches_go_bytes() {
     std::os::unix::fs::symlink(&target, skills.join("linkedfile")).unwrap();
     let output = run(&root, &["skills", "status", "--target", "opencode"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let expected = format!(
         "TARGET\tSKILL\tSTATUS\tMODE\tPATH\nopencode\tlinkedfile\tunmanaged\t-\t{}\n",
         skills.join("linkedfile").display()
@@ -562,7 +562,7 @@ fn opencode_user_status_managed_marker_row_matches_go_bytes() {
         &["skills", "status", "--target", "opencode", "--json"],
     );
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let path = serde_json::to_string(&skill.to_string_lossy()).unwrap();
     let expected = format!(
         "{{\"installs\":[{{\"target\":\"opencode\",\"name\":\"managed\",\"path\":{path},\"status\":\"orphaned\",\"mode\":\"copy\",\"installed_at\":\"2026-01-02T03:04:05Z\",\"source_hash\":\"abc123\",\"allow_executable\":true}}],\"summary\":{{\"in_sync\":0,\"stale\":0,\"harness_changed\":0,\"conflict\":0,\"orphaned\":1,\"unmanaged\":0}}}}\n"
@@ -595,7 +595,7 @@ fn opencode_project_status_matches_go_bytes() {
         ],
     );
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let expected = format!(
         "TARGET\tSKILL\tSTATUS\tMODE\tPATH\nopencode\thandwritten\tunmanaged\t-\t{}\n",
         skill.display()

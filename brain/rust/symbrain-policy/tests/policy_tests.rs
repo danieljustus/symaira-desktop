@@ -306,7 +306,7 @@ fn test_evaluate_skills_matrix() {
         ..Default::default()
     };
     let rep_dis = evaluate(SERVER_SKILLS, &cfg_dis, &live).unwrap();
-    assert!(rep_dis.exposed.is_empty());
+    assert_eq!(rep_dis.exposed, [] as [std::string::String; 0]);
     assert_eq!(
         rep_dis.hidden,
         vec!["skill_install", "skill_list", "skill_render"]
@@ -349,7 +349,7 @@ fn test_evaluate_usage_matrix() {
         ..Default::default()
     };
     let rep_off = evaluate(SERVER_USAGE, &cfg_off, &live).unwrap();
-    assert!(rep_off.exposed.is_empty());
+    assert_eq!(rep_off.exposed, [] as [std::string::String; 0]);
     assert_eq!(rep_off.hidden, vec!["get_ai_usage"]);
 
     let cfg_deny = ServerConfig {
@@ -358,7 +358,7 @@ fn test_evaluate_usage_matrix() {
         ..Default::default()
     };
     let rep_deny = evaluate(SERVER_USAGE, &cfg_deny, &live).unwrap();
-    assert!(rep_deny.exposed.is_empty());
+    assert_eq!(rep_deny.exposed, [] as [std::string::String; 0]);
     assert_eq!(rep_deny.hidden, vec!["get_ai_usage"]);
 
     let live_with_unknown = vec!["get_ai_usage".to_string(), "usage_delete_all".to_string()];
@@ -395,7 +395,7 @@ fn test_evaluate_preset_vault_and_memory() {
 #[test]
 fn test_preset_tools_lookup() {
     let tools = preset_tools(SERVER_VAULT, VAULT_MODE_OFF).unwrap();
-    assert!(tools.is_empty());
+    assert_eq!(tools, [] as [std::string::String; 0]);
 
     let req_only = preset_tools(SERVER_VAULT, VAULT_MODE_REQUEST_ONLY).unwrap();
     assert_eq!(

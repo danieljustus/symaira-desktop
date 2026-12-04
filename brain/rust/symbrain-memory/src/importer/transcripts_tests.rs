@@ -135,12 +135,12 @@ fn aider_splits_turns_by_markers() {
     assert_eq!(facts[1].content, format!("{LONG} final\n"));
     assert_eq!(facts[0].timestamp, at(11));
     assert!(!importer.is_transcript());
-    assert!(
+    assert_eq!(
         Aider::new(vec![
             dir.path().join("missing").to_string_lossy().into_owned()
         ])
         .discover_sessions(at(1))
-        .unwrap()
-        .is_empty()
+        .unwrap(),
+        [] as [crate::importer::SessionRef; 0]
     );
 }

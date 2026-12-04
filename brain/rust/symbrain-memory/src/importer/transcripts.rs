@@ -77,7 +77,7 @@ impl SessionImporter for ClaudeCode {
             .filter(|p| p.to_string_lossy().ends_with(".jsonl"))
             .filter_map(|path| {
                 let modified = modified_at(&path).filter(|m| *m >= since)?;
-                let parent = path.parent().map(base_name).unwrap_or_default();
+                let parent = path.parent().map_or_default(base_name);
                 Some(SessionRef {
                     tool: "claude-code".into(),
                     session_id: base_name(&path).trim_end_matches(".jsonl").to_owned(),

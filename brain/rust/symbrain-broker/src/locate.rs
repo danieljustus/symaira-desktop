@@ -43,8 +43,7 @@ impl Search {
             managed_dir: std::env::var_os("HOME")
                 .map(|home| PathBuf::from(home).join(".symaira").join("bin")),
             path_dirs: std::env::var_os("PATH")
-                .map(|paths| std::env::split_paths(&paths).collect())
-                .unwrap_or_default(),
+                .map_or_default(|paths| std::env::split_paths(&paths).collect()),
         }
     }
 

@@ -304,7 +304,7 @@ args = ["mcp", "--profile", "default"]
         );
 
         assert_eq!(code, exit::USAGE);
-        assert!(stdout.is_empty());
+        assert_eq!(stdout, [] as [u8; 0]);
         assert_eq!(stderr, DOCTOR_USAGE.as_bytes());
     }
 }

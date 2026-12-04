@@ -28,7 +28,10 @@ fn history_service_independent_of_quota() {
             assert!(p.history.is_none());
         } else {
             assert_eq!(p.history.as_ref().unwrap().status, "available");
-            assert!(!p.history.as_ref().unwrap().daily.is_empty());
+            assert_ne!(
+                p.history.as_ref().unwrap().daily,
+                [] as [symbrain_usage::HistoryBucket; 0]
+            );
             assert_eq!(p.configured, mode == "quota-error");
             assert_eq!(p.error.is_some(), mode == "quota-error");
             assert!(p.snapshot.is_none());

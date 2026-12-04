@@ -59,8 +59,7 @@ pub fn walk_files(root: &Path) -> Vec<PathBuf> {
 #[must_use]
 pub fn base_name(path: &Path) -> String {
     path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|n| n.to_string_lossy().into_owned())
 }
 
 /// Parent directory as text (`filepath.Dir`).

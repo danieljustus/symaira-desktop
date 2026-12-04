@@ -155,7 +155,7 @@ fn rerun_skips_existing_files_and_preserves_user_edits() {
 
     let output2 = run_init(&root, &["init"]);
     assert!(output2.status.success());
-    assert!(output2.stderr.is_empty());
+    assert_eq!(output2.stderr, [] as [u8; 0]);
 
     let stdout2 = String::from_utf8(output2.stdout).unwrap();
     assert!(stdout2.contains(&format!(
@@ -211,7 +211,7 @@ fn missing_home_fails_with_expected_error() {
 
     let output = command.output().unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("symbrain init: $HOME is not defined"));
@@ -223,7 +223,7 @@ fn positionals_and_terminators_are_accepted() {
     let home = root.path().join("home");
     let output = run_init(&root, &["init", "pos1", "--bogus"]);
     assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("created "));
     assert!(
@@ -237,7 +237,7 @@ fn positionals_and_terminators_are_accepted() {
     let home2 = root2.path().join("home");
     let output2 = run_init(&root2, &["init", "--", "--bogus"]);
     assert!(output2.status.success());
-    assert!(output2.stderr.is_empty());
+    assert_eq!(output2.stderr, [] as [u8; 0]);
     assert!(
         home2
             .join(".config")
@@ -250,7 +250,7 @@ fn positionals_and_terminators_are_accepted() {
     let home3 = root3.path().join("home");
     let output3 = run_init(&root3, &["init", "-", "--bogus"]);
     assert!(output3.status.success());
-    assert!(output3.stderr.is_empty());
+    assert_eq!(output3.stderr, [] as [u8; 0]);
     assert!(
         home3
             .join(".config")
@@ -278,7 +278,7 @@ fn custom_xdg_environment_variables_honored() {
         .unwrap();
 
     assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
 
     let config_file = custom_config.join("symbrain").join("config.toml");
     let personal_file = custom_config
@@ -314,7 +314,7 @@ fn dangling_symlink_is_replaced() {
 
     let output = run_init(&root, &["init"]);
     assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     assert!(!fs::symlink_metadata(&target).unwrap().is_symlink());
     assert_eq!(fs::read_to_string(&target).unwrap(), PERSONAL_PROFILE_TOML);
 }
@@ -333,7 +333,7 @@ fn symlink_to_existing_file_is_skipped() {
 
     let output = run_init(&root, &["init"]);
     assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains(&format!("skipped {} (already exists)", target.display())));
@@ -351,7 +351,7 @@ fn native_success_with_nonexistent_symbrain_go_binary() {
         .unwrap();
 
     assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("created "));
 }
@@ -362,17 +362,17 @@ fn init_help_and_unknown_flags_via_subprocess() {
 
     let output_help = run_init(&root, &["init", "--help"]);
     assert_eq!(output_help.status.code(), Some(2));
-    assert!(output_help.stdout.is_empty());
+    assert_eq!(output_help.stdout, [] as [u8; 0]);
     assert_eq!(output_help.stderr, b"Usage of init:\n");
 
     let output_h = run_init(&root, &["init", "-h"]);
     assert_eq!(output_h.status.code(), Some(2));
-    assert!(output_h.stdout.is_empty());
+    assert_eq!(output_h.stdout, [] as [u8; 0]);
     assert_eq!(output_h.stderr, b"Usage of init:\n");
 
     let output_bogus = run_init(&root, &["init", "--bogus"]);
     assert_eq!(output_bogus.status.code(), Some(2));
-    assert!(output_bogus.stdout.is_empty());
+    assert_eq!(output_bogus.stdout, [] as [u8; 0]);
     assert_eq!(
         output_bogus.stderr,
         b"flag provided but not defined: -bogus\nUsage of init:\n"

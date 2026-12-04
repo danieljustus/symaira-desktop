@@ -15,17 +15,12 @@ pub(crate) fn changes(body: &[u8]) -> (Vec<MemoryExtras>, GraphDelta) {
     let extras = root
         .get("memories")
         .and_then(Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
-                .map(|item| {
-                    item.as_object()
-                        .map(MemoryExtras::from_object)
-                        .unwrap_or_default()
-                })
+                .map(|item| item.as_object().map_or_default(MemoryExtras::from_object))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     (extras, GraphDelta::from_value(root.get("entity_graph")))
 }
 
@@ -46,8 +41,7 @@ pub(crate) fn payload(bytes: &[u8]) -> PayloadExtras {
         memory: root
             .get("memory")
             .and_then(Value::as_object)
-            .map(MemoryExtras::from_object)
-            .unwrap_or_default(),
+            .map_or_default(MemoryExtras::from_object),
         entity: root
             .get("entity")
             .and_then(|value| serde_json::from_value(value.clone()).ok()),

@@ -310,8 +310,8 @@ fn run_case(case: &OracleCase) -> (i32, String, String, Vec<ObservedFile>) {
 fn install_oracle_fixture_is_consumed_by_the_native_rust_cli() {
     let oracle = fixture();
     assert_eq!(oracle.schema_version, 1);
-    assert!(!oracle.go_revision.is_empty());
-    assert!(!oracle.generator_sha256.is_empty());
+    assert_ne!(oracle.go_revision, "");
+    assert_ne!(oracle.generator_sha256, "");
     assert_eq!(oracle.go_sources.len(), 13);
     for case in &oracle.cases {
         let (exit, stdout, stderr, files) = run_case(case);

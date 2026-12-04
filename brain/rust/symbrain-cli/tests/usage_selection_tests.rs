@@ -79,7 +79,7 @@ fn usage_provider_selection_is_native_and_credential_free() {
     for selector in ["", "unknown", "codex,unknown", "codex,", ",codex"] {
         let result = run(&["usage", "--output", "json", "--providers", selector]);
         assert_eq!(result.status.code(), Some(2));
-        assert!(result.stdout.is_empty());
+        assert_eq!(result.stdout, [] as [u8; 0]);
     }
     // An unusual base override is no longer a routing predicate: the same
     // invocation is answered natively and never reaches the fallback script.

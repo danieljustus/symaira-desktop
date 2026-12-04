@@ -12,7 +12,7 @@ fn literal_unicode_flag_name_is_preserved() {
     let root = TempDir::new().unwrap();
     let output = process::run(&root, &["skills", "sync", "--bad\u{fffd}=value"], false);
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert_eq!(
         output.stderr,
         [

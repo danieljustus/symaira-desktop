@@ -47,7 +47,7 @@ fn instruction_only_target_is_native_and_matches_sync_schema() {
 
     let output = run(&root, &["sync", "agents", "--json"]);
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["skills"][0]["target"], "agents");
     assert_eq!(value["skills"][0]["status"], "skipped");

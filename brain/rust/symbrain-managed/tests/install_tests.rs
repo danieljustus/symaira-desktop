@@ -101,7 +101,7 @@ fn installer_downloads_fallback_asset_verifies_and_installs() {
     }
 
     assert_eq!(std::fs::read(temp.path().join("tool")).unwrap(), binary);
-    assert!(warnings.is_empty());
+    assert_eq!(warnings, [] as [u8; 0]);
     let requests = server.requests.lock().unwrap();
     let prefix = format!("/{}/releases/download/{}/", core.repo, core.tag());
     assert!(requests.contains(&format!("{prefix}checksums.txt")));
@@ -138,7 +138,7 @@ fn installer_retries_alternate_after_http10_closes_missing_asset_response() {
     for _ in 0..3 {
         let mut warnings = Vec::new();
         installer.install(&core, platform, &mut warnings).unwrap();
-        assert!(warnings.is_empty());
+        assert_eq!(warnings, [] as [u8; 0]);
         assert_eq!(std::fs::read(temp.path().join("tool")).unwrap(), binary);
     }
     let prefix = format!("/{}/releases/download/{}/", core.repo, core.tag());

@@ -167,7 +167,7 @@ fn capability_oracle_provenance_and_case_ids_are_complete() {
         .iter()
         .chain(suite.generator_sha256.iter())
     {
-        assert!(!path.is_empty());
+        assert_ne!(path, "");
         assert!(
             digest.len() == 64
                 && digest

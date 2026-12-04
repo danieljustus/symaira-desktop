@@ -88,14 +88,14 @@ fn discovery_selects_the_curated_tier_only() {
         importer.discover_sessions(at(25)).unwrap().is_empty(),
         "since filter"
     );
-    assert!(
+    assert_eq!(
         CodexMemory::new(
             &dir.path().join("missing").to_string_lossy(),
             &ApplicationPolicy::default()
         )
         .discover_sessions(at(1))
-        .unwrap()
-        .is_empty()
+        .unwrap(),
+        [] as [crate::importer::SessionRef; 0]
     );
 }
 
@@ -129,7 +129,10 @@ fn import_parses_frontmatter_citations_and_evidence() {
         .iter()
         .find(|s| s.session_id.ends_with("raw_memories.md"))
         .unwrap();
-    assert!(importer.import_session(raw).unwrap().is_empty());
+    assert_eq!(
+        importer.import_session(raw).unwrap(),
+        [] as [crate::importer::ImportedFact; 0]
+    );
     let instructions = SessionRef {
         path: dir
             .path()
@@ -138,14 +141,20 @@ fn import_parses_frontmatter_citations_and_evidence() {
             .into_owned(),
         ..SessionRef::default()
     };
-    assert!(importer.import_session(&instructions).unwrap().is_empty());
+    assert_eq!(
+        importer.import_session(&instructions).unwrap(),
+        [] as [crate::importer::ImportedFact; 0]
+    );
     // A path outside the root is refused.
     let outside = dir.write("elsewhere.md", "outside body");
     let outside = SessionRef {
         path: outside.to_string_lossy().into_owned(),
         ..SessionRef::default()
     };
-    assert!(importer.import_session(&outside).unwrap().is_empty());
+    assert_eq!(
+        importer.import_session(&outside).unwrap(),
+        [] as [crate::importer::ImportedFact; 0]
+    );
 }
 
 #[test]

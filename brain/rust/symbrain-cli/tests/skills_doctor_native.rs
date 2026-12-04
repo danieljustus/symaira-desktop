@@ -55,7 +55,7 @@ fn default_doctor_matches_go_schema_and_formats() {
         .unwrap();
     let project = root.path().join("project").canonicalize().unwrap();
     assert!(output.status.success(), "stderr: {:?}", output.stderr);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["config"]["Targets"], json!(null));
     assert_eq!(report["config"]["vcs"]["enabled"], json!(true));
@@ -117,7 +117,7 @@ fn flags_and_symskills_env_are_native_like_go() {
         "stderr: {:?}",
         overridden.stderr
     );
-    assert!(overridden.stderr.is_empty());
+    assert_eq!(overridden.stderr, [] as [u8; 0]);
     let report: serde_json::Value = serde_json::from_slice(&overridden.stdout).unwrap();
     assert_eq!(report["config"]["library_dir"], "/different/library");
     assert_eq!(report["config"]["profiles_dir"], "");

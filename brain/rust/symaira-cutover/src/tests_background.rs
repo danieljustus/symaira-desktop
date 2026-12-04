@@ -51,12 +51,10 @@ fn seed_slow(base: &Path, count: usize) -> PathBuf {
 }
 
 fn entries(store: &Path) -> Vec<String> {
-    let mut names: Vec<_> = fs::read_dir(store)
-        .map(|dir| {
-            dir.map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut names: Vec<_> = fs::read_dir(store).map_or_default(|dir| {
+        dir.map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    });
     names.sort();
     names
 }
@@ -92,7 +90,7 @@ fn slow_backup_does_not_hold_the_command_hostage() {
         serde_json::from_slice(&fs::read(store.join("symbrain.json")).unwrap()).unwrap();
     assert_eq!(marker["state"], "backed-up");
     assert_eq!(marker["files"], count);
-    assert!(partials(&store).is_empty());
+    assert_eq!(partials(&store), [] as [std::string::String; 0]);
     verify_tree(Path::new(marker["backup"].as_str().unwrap())).unwrap();
 }
 

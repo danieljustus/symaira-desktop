@@ -183,7 +183,7 @@ mod tests {
                 run(&[OsString::from(input)], &mut stdout, &mut stderr),
                 exit::NO_INPUT
             );
-            assert!(stdout.is_empty());
+            assert_eq!(stdout, [] as [u8; 0]);
             assert_eq!(
                 stderr,
                 format!("bad flag syntax: {normalized}\nUsage of init:\n").as_bytes()
@@ -225,7 +225,7 @@ mod tests {
         let mut stderr = Vec::new();
         let code = run(&[OsString::from("--help")], &mut stdout, &mut stderr);
         assert_eq!(code, exit::NO_INPUT);
-        assert!(stdout.is_empty());
+        assert_eq!(stdout, [] as [u8; 0]);
         assert_eq!(stderr, b"Usage of init:\n");
 
         let mut stdout = Vec::new();
@@ -241,7 +241,7 @@ mod tests {
         let mut stderr = Vec::new();
         let code = run(&[OsString::from("--bogus")], &mut stdout, &mut stderr);
         assert_eq!(code, exit::NO_INPUT);
-        assert!(stdout.is_empty());
+        assert_eq!(stdout, [] as [u8; 0]);
         assert_eq!(
             stderr,
             b"flag provided but not defined: -bogus\nUsage of init:\n"

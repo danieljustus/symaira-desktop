@@ -75,7 +75,10 @@ mod tests {
 
     #[test]
     fn missing_store_is_empty() {
-        assert!(pending(&std::path::PathBuf::from("/nonexistent/cutover-store")).is_empty());
+        assert_eq!(
+            pending(&std::path::PathBuf::from("/nonexistent/cutover-store")),
+            [] as [crate::pending::Pending; 0]
+        );
     }
 
     #[test]

@@ -47,7 +47,7 @@ fn no_entries_yield_the_shipped_defaults() {
         config.conflict_max_candidates,
         defaults.conflict_max_candidates
     );
-    assert!(config.trusted_proxies.is_empty());
+    assert_eq!(config.trusted_proxies, [] as [std::string::String; 0]);
 }
 
 #[test]

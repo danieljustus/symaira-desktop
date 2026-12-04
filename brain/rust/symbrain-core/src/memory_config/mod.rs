@@ -99,8 +99,7 @@ pub(crate) fn database_of(entries: &[Entry]) -> OsString {
     entries
         .iter()
         .rfind(|entry| entry.path == "database.path")
-        .map(Entry::os_value)
-        .unwrap_or_default()
+        .map_or_default(Entry::os_value)
 }
 
 /// Loads the settings from the real environment, uncached.

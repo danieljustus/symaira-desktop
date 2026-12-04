@@ -16,7 +16,7 @@ fn get_missing_file_prints_note_to_stdout_and_exits_zero() {
         String::from_utf8(stdout).unwrap(),
         format!("(no config file at {})\n", path.display())
     );
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn get_whole_file_preserves_comments_and_exact_bytes() {
     let code = run_config_get_with_path(&path, &[], &mut stdout, &mut stderr);
     assert_eq!(code, crate::exit::OK);
     assert_eq!(stdout, raw);
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn get_whole_file_succeeds_even_if_toml_malformed() {
     let code = run_config_get_with_path(&path, &[], &mut stdout, &mut stderr);
     assert_eq!(code, crate::exit::OK);
     assert_eq!(stdout, raw);
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn get_key_from_missing_file_exits_usage_with_not_set_message() {
         &mut stderr,
     );
     assert_eq!(code, crate::exit::USAGE);
-    assert!(stdout.is_empty());
+    assert_eq!(stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         format!(
@@ -87,7 +87,7 @@ fn get_extra_arguments_rejected() {
         &mut stderr,
     );
     assert_eq!(code, crate::exit::USAGE);
-    assert!(stdout.is_empty());
+    assert_eq!(stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "symbrain config get: unexpected argument \"extra_arg\"\n"
@@ -171,7 +171,7 @@ fn get_key_missing_in_file_exits_usage() {
         &mut stderr,
     );
     assert_eq!(code, crate::exit::USAGE);
-    assert!(stdout.is_empty());
+    assert_eq!(stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         format!(
@@ -196,7 +196,7 @@ fn get_key_malformed_toml_exits_generic_with_parse_error() {
         &mut stderr,
     );
     assert_eq!(code, crate::exit::GENERIC);
-    assert!(stdout.is_empty());
+    assert_eq!(stdout, [] as [u8; 0]);
     let err_msg = String::from_utf8(stderr).unwrap();
     assert!(err_msg.starts_with(&format!("symbrain config get: parse {}: ", path.display())));
 }

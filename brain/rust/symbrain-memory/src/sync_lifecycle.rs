@@ -25,8 +25,7 @@ pub(crate) struct Lifecycle {
 fn normalized(value: Option<&str>) -> String {
     value
         .filter(|text| !text.is_empty())
-        .map(|text| normalize_sync_time(text).unwrap_or_else(|_| text.to_owned()))
-        .unwrap_or_default()
+        .map_or_default(|text| normalize_sync_time(text).unwrap_or_else(|_| text.to_owned()))
 }
 
 impl Lifecycle {

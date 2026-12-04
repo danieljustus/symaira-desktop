@@ -122,7 +122,7 @@ mod tests {
     fn no_subcommand_matches_go_usage() {
         let (code, stdout, stderr) = execute(&[]);
         assert_eq!(code, exit::NO_INPUT);
-        assert!(stdout.is_empty());
+        assert_eq!(stdout, "");
         assert_eq!(stderr, CONFIG_USAGE);
     }
 
@@ -130,7 +130,7 @@ mod tests {
     fn unknown_subcommand_matches_go_error() {
         let (code, stdout, stderr) = execute(&["frobnicate"]);
         assert_eq!(code, exit::NO_INPUT);
-        assert!(stdout.is_empty());
+        assert_eq!(stdout, "");
         assert_eq!(
             stderr,
             "symbrain config: unknown subcommand \"frobnicate\" (want path, get, or set)\n"

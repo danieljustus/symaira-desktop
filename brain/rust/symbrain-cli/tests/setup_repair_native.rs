@@ -74,7 +74,7 @@ fn source_installs_are_preserved_without_a_go_binary_or_release_host() {
             "{flags:?}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, [] as [u8; 0]);
         if flags.iter().any(|flag| flag.starts_with("--json")) {
             let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
             assert_eq!(report["results"].as_array().unwrap().len(), 2);
@@ -146,7 +146,7 @@ fn invalid_configuration_is_diagnosed_natively(root: &Path) {
         let shown = config_path.display().to_string();
         let tail = tail.replace("{config}", &shown);
         assert_eq!(output.status.code(), Some(2), "{config:?}");
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         assert_eq!(
             String::from_utf8(output.stderr).unwrap(),
             format!(

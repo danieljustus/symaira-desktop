@@ -34,7 +34,7 @@ fn query_log_json_matches_go_fixture() {
         run_query_log(&args, &mut stdout, &mut stderr, OutputFormat::Json),
         exit::OK
     );
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
     let actual: serde_json::Value = serde_json::from_slice(&stdout).expect("valid JSON");
     assert_eq!(
         actual,
@@ -68,7 +68,7 @@ fn query_log_table_and_actor_filter_match_go_shape() {
         run_query_log(&args, &mut stdout, &mut stderr, OutputFormat::Table),
         exit::OK
     );
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(stdout).expect("UTF-8 table"),
         "Total queries: 1\n\nWHEN\tTOOL\tACTOR\tMS\tQUERY\n2026-03-01T00:01:00Z\tmemory_list\tcodex\t3\t\n"
@@ -87,8 +87,8 @@ fn query_log_rejects_positionals_and_unknown_flags() {
             run_query_log(&args, &mut stdout, &mut stderr, OutputFormat::Table),
             exit::USAGE
         );
-        assert!(stdout.is_empty());
-        assert!(!stderr.is_empty());
+        assert_eq!(stdout, [] as [u8; 0]);
+        assert_ne!(stderr, [] as [u8; 0]);
     }
 }
 
@@ -199,7 +199,7 @@ fn search_refuses_a_missing_query_with_the_shipped_message() {
         run_search(&[], &mut stdout, &mut stderr, OutputFormat::Table),
         exit::USAGE
     );
-    assert!(stdout.is_empty());
+    assert_eq!(stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(stderr).expect("UTF-8 stderr"),
         "usage: symbrain memory search <query> [--scope <scope>] [--limit <N>] [--db <path>]\n"
@@ -215,7 +215,7 @@ fn search_prints_the_shipped_usage_for_help() {
         run_search(&args, &mut stdout, &mut stderr, OutputFormat::Table),
         exit::OK
     );
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
     assert!(
         String::from_utf8(stdout)
             .expect("UTF-8 stdout")

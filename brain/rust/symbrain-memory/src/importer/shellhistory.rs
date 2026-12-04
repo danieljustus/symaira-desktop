@@ -239,7 +239,10 @@ mod tests {
             importer.import_session(&sessions[1]).unwrap()[0].metadata["tag"],
             "vcs"
         );
-        assert!(importer.import_session(&sessions[2]).unwrap().is_empty());
+        assert_eq!(
+            importer.import_session(&sessions[2]).unwrap(),
+            [] as [crate::importer::ImportedFact; 0]
+        );
         let filtered = ShellHistory::new(&path, vec!["git".into()]);
         assert_eq!(filtered.discover_sessions(at(0)).unwrap().len(), 1);
         assert_eq!(importer.category(), Some("code"));

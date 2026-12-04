@@ -450,11 +450,7 @@ pub fn run(
             if !summary.skills.is_empty() {
                 let _ = writeln!(stdout, "\nSkills:");
                 for s in &summary.skills {
-                    let msg = s
-                        .message
-                        .as_deref()
-                        .map(|m| format!(" ({m})"))
-                        .unwrap_or_default();
+                    let msg = s.message.as_deref().map_or_default(|m| format!(" ({m})"));
                     let _ = writeln!(
                         stdout,
                         "  {:<12} {}{}",

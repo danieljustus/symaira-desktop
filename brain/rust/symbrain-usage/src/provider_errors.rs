@@ -150,8 +150,7 @@ pub(super) fn status_error(
     let retry_text = retry
         .as_deref()
         .and_then(crate::retry_after::seconds)
-        .map(|seconds| format!("; retry in {seconds}s"))
-        .unwrap_or_default();
+        .map_or_default(|seconds| format!("; retry in {seconds}s"));
     let detail = match (provider, status) {
         ("claude", 401 | 403) => {
             format!("Claude rejected the login (HTTP {status}). Re-auth or switch the usage source.")

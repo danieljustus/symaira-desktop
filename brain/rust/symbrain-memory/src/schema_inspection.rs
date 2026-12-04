@@ -124,7 +124,10 @@ mod tests {
     fn healthy_store_and_missing_table_are_distinguished() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(crate::schema::SCHEMA).unwrap();
-        assert!(missing_required_columns(&conn).unwrap().is_empty());
+        assert_eq!(
+            missing_required_columns(&conn).unwrap(),
+            [] as [std::string::String; 0]
+        );
         conn.execute_batch("DROP TABLE schema_migrations").unwrap();
         assert_eq!(
             missing_required_columns(&conn).unwrap(),

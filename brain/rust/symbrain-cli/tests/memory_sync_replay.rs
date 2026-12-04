@@ -144,14 +144,12 @@ fn reply(stream: &mut TcpStream, response: &Value, port: u16) {
     let mut body = substitute(response["body"].as_str().unwrap_or(""))
         .replace("{pad}", &pad)
         .into_bytes();
-    let mut headers: Vec<(String, String)> = response["headers"]
-        .as_object()
-        .map(|map| {
+    let mut headers: Vec<(String, String)> =
+        response["headers"].as_object().map_or_default(|map| {
             map.iter()
                 .map(|(k, v)| (k.clone(), substitute(v.as_str().unwrap_or(""))))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     if response["gzip"].as_bool() == Some(true) {
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         encoder.write_all(&body).unwrap();

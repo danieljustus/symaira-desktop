@@ -58,7 +58,10 @@ fn grounded_only_persistence_and_cascade_match_go() {
     assert_eq!(rows[0].id.len(), 36);
     assert_ne!(rows[0].id, rows[1].id);
     store.delete(&id).unwrap();
-    assert!(store.get_memory_evidence(&id).unwrap().is_empty());
+    assert_eq!(
+        store.get_memory_evidence(&id).unwrap(),
+        [] as [crate::evidence_store::EvidenceSpan; 0]
+    );
 }
 
 #[test]
@@ -72,7 +75,10 @@ fn rollback_and_reparent_keep_memory_and_evidence_atomic() {
         save_memory_evidence_tx(&tx, &old, &[extraction("exact")]).unwrap();
         tx.rollback().unwrap();
     }
-    assert!(store.get_memory_evidence(&old).unwrap().is_empty());
+    assert_eq!(
+        store.get_memory_evidence(&old).unwrap(),
+        [] as [crate::evidence_store::EvidenceSpan; 0]
+    );
     store
         .save_memory_evidence(&old, &[extraction("exact")])
         .unwrap();
@@ -85,7 +91,10 @@ fn rollback_and_reparent_keep_memory_and_evidence_atomic() {
         tx.commit().unwrap();
     }
     store.delete(&old).unwrap();
-    assert!(store.get_memory_evidence(&old).unwrap().is_empty());
+    assert_eq!(
+        store.get_memory_evidence(&old).unwrap(),
+        [] as [crate::evidence_store::EvidenceSpan; 0]
+    );
     assert_eq!(store.get_memory_evidence(&new).unwrap().len(), 1);
 }
 

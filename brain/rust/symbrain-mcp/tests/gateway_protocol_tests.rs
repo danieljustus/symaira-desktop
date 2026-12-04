@@ -1,3 +1,8 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "the included fixtures are sha256-sealed (brain/scripts/oracle-freeze); rewriting them breaks the freeze gate"
+)]
+
 use std::io::{self, BufWriter, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;

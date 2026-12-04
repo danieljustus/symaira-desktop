@@ -174,7 +174,7 @@ fn every_write_mode_flushes_buffered_writer() {
             "{mode:?} response was not flushed"
         );
         drop(writer);
-        assert_ne!(output, [] as [u8; 0]);
+        assert!(!output.is_empty());
     }
 }
 

@@ -32,7 +32,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 # Brain output does not depend on it (P5: sorted at every serialisation
 # boundary; canary: brain/rust/symbrain-core/tests/serde_json_order.rs).
 serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
-thiserror = "=2.0.20"
+thiserror = "=2.0.21"
 time = { version = "=0.3.55", features = ["formatting", "large-dates", "local-offset", "macros", "parsing"] }
 toml = "=1.1.5"
 noyalib = "=0.0.64"

@@ -327,10 +327,23 @@ struct VaultPromptLifecycleTests {
         tool.executableURL = URL(fileURLWithPath: path)
         tool.arguments = arguments
         tool.standardOutput = FileHandle.nullDevice
-        tool.standardError = FileHandle.nullDevice
+        // xctest injects DYLD_* search paths for the test bundle. Where SIP does
+        // not strip them (hosted CI images), they reach xcrun, which then loads a
+        // mismatched DVTFoundation and exits 72. The fixture tools need none.
+        let inherited = ProcessInfo.processInfo.environment
+        let injected = inherited.keys.filter { $0.hasPrefix("DYLD_") || $0.hasPrefix("__XPC_DYLD_") }.sorted()
+        tool.environment = inherited.filter { !injected.contains($0.key) }
+        // Keep the tool's diagnostics: a failing fixture build on a CI image
+        // is otherwise indistinguishable from a product failure.
+        let errors = Pipe()
+        tool.standardError = errors
         try tool.run()
+        let diagnostics = errors.fileHandleForReading.readDataToEndOfFile()
         tool.waitUntilExit()
-        try #require(tool.terminationStatus == 0, "Local ad-hoc fixture tool failed: \(path)")
+        try #require(
+            tool.terminationStatus == 0,
+            "Local ad-hoc fixture tool failed: \(path) \(arguments.joined(separator: " ")) exit \(tool.terminationStatus) (removed: \(injected.joined(separator: ","))): \(String(decoding: diagnostics.prefix(4096), as: UTF8.self))"
+        )
     }
 
     private static func staticHash(_ path: URL) throws -> String {

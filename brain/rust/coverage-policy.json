@@ -5,6 +5,6 @@
   "all_features": true,
   "metric": "lines",
   "minimum_percent": 80.0,
-  "cargo_llvm_cov": "0.6.21",
-  "source_filter": "cargo-llvm-cov defaults; no additional file, function or package exclusions"
+  "cargo_llvm_cov": "0.9.3",
+  "source_filter": "cargo-llvm-cov defaults (since 0.7 these also skip tests.rs, *_tests.rs and *-tests.rs); no additional file, function or package exclusions"
 }

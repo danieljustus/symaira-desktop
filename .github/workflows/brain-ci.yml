@@ -711,7 +711,7 @@ jobs:
           key: rust-coverage-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'brain/rust-toolchain.toml', 'Cargo.lock', 'brain/rust/coverage-policy.json') }}
 
       - name: Install the pinned coverage tool
-        run: cargo install cargo-llvm-cov --version 0.6.21 --locked
+        run: cargo install cargo-llvm-cov --version 0.9.3 --locked
 
       - name: Coverage failure and denominator controls
         run: python3 -m unittest discover -s scripts/rust-coverage -p test_reports.py -v

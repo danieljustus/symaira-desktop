@@ -35,7 +35,7 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-to
  && curl -fsSL https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash \
  && cargo binstall --no-confirm --locked \
       cargo-nextest@0.9.143 cargo-deny@0.20.2 cargo-audit@0.22.2 \
-      cargo-hack@0.6.45 cargo-llvm-cov@0.9.0 cargo-fuzz@0.13.2 \
+      cargo-hack@0.6.45 cargo-llvm-cov@0.9.3 cargo-fuzz@0.13.2 \
  && git config --global safe.directory '*' \
  && git --version \
  && mkdir -p /home/dev/.cargo/registry /home/dev/target

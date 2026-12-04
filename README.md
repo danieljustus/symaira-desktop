@@ -6,6 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/danieljustus/symaira)](https://github.com/danieljustus/symaira/releases)
 [![Rust](https://img.shields.io/badge/rust-1.98-orange.svg)](rust-toolchain.toml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/danieljustus/symaira/badge)](https://scorecard.dev/viewer/?uri=github.com/danieljustus/symaira)
 
 ![Symaira Desktop social preview](docs/assets/social-preview.png)
 

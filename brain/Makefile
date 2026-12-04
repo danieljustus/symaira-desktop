@@ -37,7 +37,7 @@ endif
 endif
 EXTERNAL_RUN := SYMAIRA_EXTERNAL_BASE="$(SYMAIRA_EXTERNAL_BASE)" bash "$(CURDIR)/scripts/run-external-env.sh"
 
-.PHONY: rust-coverage build build-rust parity-smoke parity-smoke-record-fixture init-differential oracle-freeze-check oracle-freeze-selftest workflow-policy-check rust-replay-checks usage-gateway-lifecycle-check rust-go-printable-check usage-oracle-check usage-opencode-check activity-cli-oracle-check policy-oracle-check xdg-oracle-check catalog-oracle-check audit-oracle-check patterns-activity-oracle-check mcp-oracle-check gateway-oracle-check broker-oracle-check managed-oracle-check skills-oracle-check skills-runner-oracle-check skills-config-toml-oracle-check skills-raw-oracle-check instructions-oracle-check adapters-oracle-check install-oracle-check profile-remove-oracle-check cli-oracle-check guard-oracle-check guard-doctor-oracle-check guard-scan-oracle-check guard-scan-oracle-test guard-scan-parity rust-guard-check memory-oracle-check rust-audit rust-deny rust-fast rust-check rust-fuzz-build rust-fuzz-smoke rust-fetch-static-slice rust-fetch-fuzz-build rust-fetch-fuzz-smoke test test-race coverage lint actionlint fmt-check fmt vet clean oracle-freeze-seal
+.PHONY: rust-coverage coverage-lcov build build-rust parity-smoke parity-smoke-record-fixture init-differential oracle-freeze-check oracle-freeze-selftest workflow-policy-check rust-replay-checks usage-gateway-lifecycle-check rust-go-printable-check usage-oracle-check usage-opencode-check activity-cli-oracle-check policy-oracle-check xdg-oracle-check catalog-oracle-check audit-oracle-check patterns-activity-oracle-check mcp-oracle-check gateway-oracle-check broker-oracle-check managed-oracle-check skills-oracle-check skills-runner-oracle-check skills-config-toml-oracle-check skills-raw-oracle-check instructions-oracle-check adapters-oracle-check install-oracle-check profile-remove-oracle-check cli-oracle-check guard-oracle-check guard-doctor-oracle-check guard-scan-oracle-check guard-scan-oracle-test guard-scan-parity rust-guard-check memory-oracle-check rust-audit rust-deny rust-fast rust-check rust-fuzz-build rust-fuzz-smoke rust-fetch-static-slice rust-fetch-fuzz-build rust-fetch-fuzz-smoke test test-race coverage lint actionlint fmt-check fmt vet clean oracle-freeze-seal
 
 ## coverage: Rust workspace line coverage (floor enforced) plus coverage.json and the badge files
 coverage: rust-coverage
@@ -178,6 +178,10 @@ rust-guard-check: guard-oracle-check
 ## rust-coverage: Enforce the tracked line-coverage floor over the Brain crates
 rust-coverage:
 	$(EXTERNAL_RUN) bash scripts/rust-coverage/run.sh "$(EXTERNAL_CARGO_TARGET_DIR)/coverage" $(BRAIN_PKGS)
+
+## coverage-lcov: Re-export the coverage measured by `coverage` as lcov.info (no rerun)
+coverage-lcov:
+	$(EXTERNAL_RUN) cargo llvm-cov report $(BRAIN_PKGS) --locked --lcov --output-path "$(EXTERNAL_CARGO_TARGET_DIR)/coverage/lcov.info"
 
 ## rust-audit: Audit the committed root lockfile (Desktop + Brain) without resolving or updating it
 rust-audit:

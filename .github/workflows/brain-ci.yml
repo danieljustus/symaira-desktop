@@ -688,12 +688,20 @@ jobs:
 
   # Rust workspace line coverage with the tracked floor; also renders the
   # badge files the publish job pushes to the coverage-data-brain branch.
+  #
+  # Codecov gets an lcov export of the same measurement (flag `brain`). The
+  # upload authenticates with the job's OIDC token because the Codecov GitHub
+  # App is not installed here, so this job — not the workflow — carries
+  # `id-token: write`; the top-level token stays read-only for Scorecard.
   coverage:
     name: Brain coverage
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.brain != 'false' && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -722,6 +730,28 @@ jobs:
       - name: Report the full denominator and per-crate diagnostics
         if: always()
         run: python3 scripts/rust-coverage/report.py --report ../target/coverage/rust.json --summary ../target/coverage/summary.json --github-summary "$GITHUB_STEP_SUMMARY"
+
+      # Export, from the profdata `make coverage` already produced, the lcov
+      # file Codecov ingests; the package selection is the same BRAIN_PKGS.
+      # Reporting only: the tracked floor above is the gate, so this must not
+      # fail the job.
+      - name: Write lcov.info for Codecov
+        continue-on-error: true
+        run: make coverage-lcov
+
+      # Default branch only: a PR or merge-queue upload would report a head
+      # commit Codecov has no base for and overwrite the main branch totals.
+      # OIDC (no token, no Codecov App) needs the job-level id-token: write.
+      - name: Upload Brain coverage to Codecov
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        continue-on-error: true
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: ../target/coverage/lcov.info
+          disable_search: true
+          flags: brain
+          fail_ci_if_error: false
 
       - name: Upload badge artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

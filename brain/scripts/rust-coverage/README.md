@@ -6,7 +6,7 @@ workspace with all features on Linux x86_64:
 
 ```sh
 rustup component add llvm-tools-preview
-cargo install cargo-llvm-cov --version 0.6.21 --locked
+cargo install cargo-llvm-cov --version 0.9.3 --locked
 make rust-coverage
 ```
 
@@ -30,9 +30,11 @@ also contains execution segments/functions; CI preserves those.
 
 Source filtering uses cargo-llvm-cov's standard exclusions for external
 Rust/toolchain dependencies, generated target files, and integration-test,
-example and benchmark source directories. Executions of those tests still
+example and benchmark source directories, plus (since 0.7) unit-test files named
+`tests.rs`, `*_tests.rs` or `*-tests.rs`. Executions of those tests still
 contribute to product source coverage. In-file unit-test code remains in LLVM's
-source aggregate. No extra file/function/package exclusions are added. The
+source aggregate. Version 0.9 is required since Rust 1.100: older releases miss
+the test binaries of Cargo's v2 build-dir layout and under-count the workspace. No extra file/function/package exclusions are added. The
 separate Browse workspace, nested Go Guard module, and other native platforms
 retain their own validation gates; these are not part of this root/Linux
 measurement. Functions and regions are reported as diagnostics, not separate

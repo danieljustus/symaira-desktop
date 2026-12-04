@@ -819,7 +819,7 @@ history is in the [contract matrix](migration/contract-matrix.csv) and
 
 The root Rust workspace enforces an 80% line-coverage floor. Run
 `make coverage` (or `make rust-coverage` without the badge files) with the
-pinned `cargo-llvm-cov 0.6.21` and LLVM tools; see [the coverage policy and
+pinned `cargo-llvm-cov 0.9.3` and LLVM tools; see [the coverage policy and
 measured scope](scripts/rust-coverage/README.md).
 
 See [AGENTS.md](AGENTS.md) for coding conventions, package layout, and the

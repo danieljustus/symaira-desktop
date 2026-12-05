@@ -1554,7 +1554,15 @@ fn build_pdf(resources: Vec<ImageResource>) -> Result<Vec<u8>, String> {
         let page_id = doc.add_object(dictionary! {
             "Type" => "Page",
             "Parent" => Object::Reference(pages_id),
-            "MediaBox" => vec![0.into(), 0.into(), Object::Real(res.width as f32), Object::Real(res.height as f32)],
+            // lopdf 0.48 widened Object::Real from f32 to f64; the f32 step keeps
+            // the exact numeric value (and thus the written PDF bytes) of the
+            // 0.47 encoding.
+            "MediaBox" => vec![
+                0.into(),
+                0.into(),
+                Object::Real(f64::from(res.width as f32)),
+                Object::Real(f64::from(res.height as f32)),
+            ],
             "Resources" => Object::Reference(resources_id),
             "Contents" => Object::Reference(content_id),
         });

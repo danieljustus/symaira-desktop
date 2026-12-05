@@ -32,10 +32,10 @@ serde = { version = "=1.0.229", features = ["derive"] }
 # Brain output does not depend on it (P5: sorted at every serialisation
 # boundary; canary: brain/rust/symbrain-core/tests/serde_json_order.rs).
 serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
-thiserror = "=2.0.21"
+thiserror = "=2.0.20"
 time = { version = "=0.3.55", features = ["formatting", "large-dates", "local-offset", "macros", "parsing"] }
 toml = "=1.1.5"
-noyalib = "=0.0.64"
+noyalib = "=0.0.60"
 # Must equal the CoreKit `symaira-core-sqlite` pin: two rusqlite versions cannot
 # link libsqlite3-sys in one graph. Defaults stay on (Brain uses them).
 rusqlite = { version = "=0.41.1", features = ["bundled", "functions"] }
@@ -69,7 +69,7 @@ tokio = { version = "=1.53.3", default-features = false, features = ["io-util", 
 tower = { version = "=0.5.3", default-features = false, features = ["timeout"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "service", "tokio"] }
 hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1", "server"] }
-rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "=1.16.0", features = ["std"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }

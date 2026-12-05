@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "count": 295,
+    "count": 293,
     "packages": [
       {
         "license": "0BSD OR MIT OR Apache-2.0",
@@ -125,7 +125,7 @@
         "license": "BSD-3-Clause AND MIT",
         "name": "brotli",
         "source": "registry",
-        "version": "9.1.3",
+        "version": "9.1.5",
         "workspace_member": false
       },
       {
@@ -154,13 +154,6 @@
         "name": "cc",
         "source": "registry",
         "version": "1.4.5",
-        "workspace_member": false
-      },
-      {
-        "license": "MIT/Apache-2.0",
-        "name": "cfg-if",
-        "source": "registry",
-        "version": "0.1.10",
         "workspace_member": false
       },
       {
@@ -381,13 +374,6 @@
         "workspace_member": false
       },
       {
-        "license": "MIT/Apache-2.0",
-        "name": "encoding_rs",
-        "source": "registry",
-        "version": "0.7.2",
-        "workspace_member": false
-      },
-      {
         "license": "(Apache-2.0 OR MIT) AND BSD-3-Clause",
         "name": "encoding_rs",
         "source": "registry",
@@ -580,7 +566,7 @@
         "license": "MIT",
         "name": "h2",
         "source": "registry",
-        "version": "0.4.20",
+        "version": "0.4.21",
         "workspace_member": false
       },
       {
@@ -615,7 +601,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "http",
         "source": "registry",
-        "version": "1.5.0",
+        "version": "1.6.0",
         "workspace_member": false
       },
       {
@@ -657,7 +643,7 @@
         "license": "MIT",
         "name": "hyper",
         "source": "registry",
-        "version": "1.12.0",
+        "version": "1.13.0",
         "workspace_member": false
       },
       {
@@ -888,7 +874,7 @@
         "license": "MIT",
         "name": "nix",
         "source": "registry",
-        "version": "0.31.3",
+        "version": "0.32.0",
         "workspace_member": false
       },
       {
@@ -1168,7 +1154,7 @@
         "license": "Apache-2.0 OR ISC OR MIT",
         "name": "rustls",
         "source": "registry",
-        "version": "0.23.46",
+        "version": "0.23.48",
         "workspace_member": false
       },
       {
@@ -1280,7 +1266,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "sha2",
         "source": "registry",
-        "version": "0.11.1",
+        "version": "0.11.3",
         "workspace_member": false
       },
       {
@@ -1497,14 +1483,14 @@
         "license": "MIT OR Apache-2.0",
         "name": "thiserror",
         "source": "registry",
-        "version": "2.0.20",
+        "version": "2.0.21",
         "workspace_member": false
       },
       {
         "license": "MIT OR Apache-2.0",
         "name": "thiserror-impl",
         "source": "registry",
-        "version": "2.0.20",
+        "version": "2.0.21",
         "workspace_member": false
       },
       {
@@ -1560,7 +1546,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "tokio-rustls",
         "source": "registry",
-        "version": "0.26.5",
+        "version": "0.26.6",
         "workspace_member": false
       },
       {
@@ -1574,7 +1560,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "toml",
         "source": "registry",
-        "version": "1.2.1+spec-1.1.0",
+        "version": "1.2.3+spec-1.1.0",
         "workspace_member": false
       },
       {
@@ -1588,7 +1574,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "toml_parser",
         "source": "registry",
-        "version": "1.1.5+spec-1.1.0",
+        "version": "1.1.7+spec-1.1.0",
         "workspace_member": false
       },
       {
@@ -1987,7 +1973,7 @@
         "license": "MIT OR Apache-2.0",
         "name": "yaml-rust2",
         "source": "registry",
-        "version": "0.13.0",
+        "version": "0.13.2",
         "workspace_member": false
       },
       {
@@ -2036,7 +2022,7 @@
         "license": "Apache-2.0 OR MIT",
         "name": "zeroize",
         "source": "registry",
-        "version": "1.9.1",
+        "version": "1.9.2",
         "workspace_member": false
       },
       {

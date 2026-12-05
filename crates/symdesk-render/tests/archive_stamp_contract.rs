@@ -199,7 +199,7 @@ fn effective_resources(doc: &Document, page: ObjectId) -> Dictionary {
 fn same(left: &Object, right: &Object) -> bool {
     let number = |object: &Object| match object {
         Object::Integer(value) => Some(*value as f64),
-        Object::Real(value) => Some(f64::from(*value)),
+        Object::Real(value) => Some(*value),
         _ => None,
     };
     if let (Some(left), Some(right)) = (number(left), number(right)) {
